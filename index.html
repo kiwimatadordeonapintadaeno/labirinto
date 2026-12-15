@@ -3,10 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Casa Trancada - Encontre as 3 Chaves</title>
+    <title>O Porão do Seu Bento</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { overflow: hidden; font-family: 'Segoe UI', sans-serif; background: #0b1020; }
+        body { overflow: hidden; font-family: 'Segoe UI', sans-serif; background: #9fd0f0; }
         #canvas-container { width: 100vw; height: 100vh; }
         #ui {
             position: fixed; top: 20px; left: 20px; right: 20px;
@@ -14,8 +14,7 @@
             pointer-events: none; z-index: 10;
         }
         .panel {
-            background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(10px);
-            border: 1px solid rgba(255, 215, 0, 0.3);
+            background: rgba(0, 0, 0, 0.75); border: 1px solid rgba(255, 215, 0, 0.3);
             border-radius: 12px; padding: 12px 20px; color: #fff;
         }
         #keys-panel { display: flex; align-items: center; gap: 12px; }
@@ -27,32 +26,47 @@
         #msg {
             position: fixed; top: 50%; left: 50%; transform: translate(-50%, 60px);
             color: #fff; font-size: 1.1rem; text-align: center; text-shadow: 0 2px 6px #000;
-            pointer-events: none; z-index: 10; opacity: 0; transition: opacity 0.3s;
+            pointer-events: none; z-index: 10; opacity: 0; transition: opacity 0.3s; width: min(90vw, 560px);
         }
         #msg.show { opacity: 1; }
+        #alert {
+            position: fixed; inset: 0; pointer-events: none; z-index: 9; opacity: 0; transition: opacity 0.25s;
+            box-shadow: inset 0 0 120px 40px rgba(200, 0, 0, 0.55);
+        }
+        #alert.on { opacity: 1; }
+        #alert span {
+            position: absolute; top: 90px; left: 50%; transform: translateX(-50%);
+            color: #ff4444; font-weight: bold; font-size: 1.4rem; text-shadow: 0 2px 6px #000;
+        }
         #crosshair {
             position: fixed; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
-            border-radius: 50%; background: rgba(255,255,255,0.7); pointer-events: none; z-index: 10;
+            border-radius: 50%; background: rgba(255,255,255,0.8); pointer-events: none; z-index: 10;
         }
         #instructions {
             position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-            background: rgba(0, 0, 0, 0.8); border: 1px solid rgba(255, 215, 0, 0.3); border-radius: 8px;
-            padding: 12px 24px; color: #ccc; font-size: 0.9rem; text-align: center;
+            background: rgba(0, 0, 0, 0.75); border: 1px solid rgba(255, 215, 0, 0.3); border-radius: 8px;
+            padding: 12px 24px; color: #ddd; font-size: 0.9rem; text-align: center; width: min(92vw, 640px);
             pointer-events: none; z-index: 10;
         }
+        #caught {
+            position: fixed; inset: 0; background: #000; color: #ff5555; z-index: 50;
+            display: flex; align-items: center; justify-content: center; font-size: 2rem; font-weight: bold;
+            opacity: 0; pointer-events: none; transition: opacity 0.3s; text-align: center; padding: 20px;
+        }
+        #caught.on { opacity: 1; }
         #win-screen {
             position: fixed; inset: 0; background: rgba(0, 0, 0, 0.9);
             display: none; flex-direction: column; align-items: center; justify-content: center;
             gap: 24px; z-index: 100; text-align: center; padding: 20px;
         }
         #win-screen.visible { display: flex; }
-        #win-screen h1 { color: #ffd700; font-size: 3rem; }
+        #win-screen h1 { color: #ffd700; font-size: 2.6rem; }
         #win-screen p { color: #fff; font-size: 1.2rem; }
         #win-screen button {
             background: #ffd700; border: none; border-radius: 8px;
             padding: 14px 40px; font-size: 1.1rem; font-weight: bold; color: #000; cursor: pointer;
         }
-        @media (max-width: 600px) { #win-screen h1 { font-size: 2rem; } .panel { padding: 10px 14px; } }
+        @media (max-width: 600px) { #win-screen h1 { font-size: 1.8rem; } .panel { padding: 10px 14px; } }
     </style>
 </head>
 <body>
@@ -66,12 +80,14 @@
         </div>
         <div id="timer" class="panel">00:00</div>
     </div>
+    <div id="alert"><span>O Seu Bento te viu! Corre!</span></div>
     <div id="crosshair"></div>
     <div id="msg"></div>
-    <div id="instructions">Clique na tela para jogar • WASD ou setas para andar • Mouse para olhar • ESC solta o mouse<br>A porta da frente tem 3 cadeados: ache as 3 chaves e fuja da casa</div>
+    <div id="caught">O Seu Bento te pegou!</div>
+    <div id="instructions">Clique na tela para jogar • WASD/setas: andar • Shift: correr • Mouse: olhar • ESC solta o mouse<br>Entre na casa do Seu Bento, ache as 3 chaves e abra os 3 cadeados do porão. Não deixe ele te ver!</div>
     <div id="win-screen">
-        <h1>Você escapou da casa!</h1>
-        <p>Tempo: <span id="final-time">00:00</span></p>
+        <h1>Você entrou no porão do Seu Bento!</h1>
+        <p>Tempo: <span id="final-time">00:00</span> • Vezes que foi pego: <span id="final-caught">0</span></p>
         <button id="again">Jogar de novo</button>
     </div>
 
@@ -79,38 +95,51 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
     <script>
     {
-        // ========== PLANTA DA CASA ==========
-        // #=parede  D=porta da frente  S=início  k=lugar possível de chave
-        // Pisos: .=madeira  ,=cozinha  :=quarto  ;=banheiro
-        // Móveis: B=cama W=guarda-roupa T=mesa C=balcão F=geladeira O=sofá V=banheira E=estante
+        // ========== MAPA ==========
+        // Fora: = rua  - calçada  g grama  f cerca  x árvore  h arbusto
+        // Casa: # parede  X porta do porão (3 cadeados)
+        // Pisos: . madeira  , cozinha  : quarto  ; banheiro
+        // Móveis: B cama W guarda-roupa T mesa C balcão F geladeira O sofá V banheira E estante
+        // S início  k lugar possível de chave
         const MAP = [
-            "###################",
-            "#WW::::#,,,,,,CCCF#",
-            "#:::::k#,,,,,,,,,,#",
-            "#BB::::#,,,TT,,,k,#",
-            "#BB::::,,,,TT,,,,,#",
-            "#::::::#,,,,,,,,,,#",
-            "####:###,,,,,,,,,,#",
-            "#;;;;;#####.#######",
-            "#V;;;;.........E..#",
-            "#V;k;;#.k.........#",
-            "#######.......OOO.#",
-            "#E....#...........#",
-            "#....k.....T.....k#",
-            "#.....#..S........#",
-            "#########D#########"
+            "=========================",
+            "=========================",
+            "------------S------------",
+            "ffffffffffff-ffffffffffff",
+            "fgxgggggggg---ggggggggxgf",
+            "fgggg#######.#######ggggf",
+            "fghgg#W::::#.#,,,CF#ggggf",
+            "fgggg#B::k:#.#,,,,,#ggggf",
+            "fgggg#B::::..,,TT,k#gghgf",
+            "fgggg#::::##.#,,TT,#ggggf",
+            "fgggg###.###.###.###ggkgf",
+            "fgggg#;;;;#.......E#ggggf",
+            "fhggg#V;k;..O.....k#ggggf",
+            "fgggg#V;;;#.O..T...#ggggf",
+            "fgggg######.O......#ghggf",
+            "fgggg#E.k..........#ggggf",
+            "fgggg#k....#######X#ggggf",
+            "fgggg###############ggggf",
+            "fggxgggggggggggggggggkggf",
+            "fgggggggggggggggggggggggf",
+            "fffffffffffffffffffffffff"
         ];
         const ROWS = MAP.length, COLS = MAP[0].length;
+        const HOUSE = { r0: 5, r1: 17, c0: 5, c1: 19 };
         const CELL = 2, WALL_H = 3, EYE = 1.6, R = 0.25;
-        const MOVE_SPEED = 4.5, LOOK_SPEED = 0.002;
+        const WALK = 4.0, RUN = 6.4, LOOK_SPEED = 0.002;
+        const NPC_PATROL = 2.2, NPC_CHASE = 4.9, NPC_VIEW = 11, NPC_FOV = Math.cos(Math.PI / 3);
         const FURN = "BWTCFOVE";
-        const FLOOR_COLORS = { '.': 0x9c6b3f, ',': 0xd2d0c4, ':': 0x6d5a7a, ';': 0x8fb6c4 };
+        const TALL = "#WFE";
+        const SOLID = "#fxh" + FURN;
+        const FLOOR_COLORS = { '.': 0x9c6b3f, ',': 0xd2d0c4, ':': 0x6d5a7a, ';': 0x8fb6c4, 'g': 0x5b9a40, '=': 0x3a3a40, '-': 0xb9b3a6 };
 
         // ========== ESTADO ==========
         let keys = [], keysFound = 0, keysUsed = 0, unlocking = false, doorOpen = false;
-        let startTime = Date.now(), gameWon = false, pointerLocked = false;
-        let door = null, padlocks = [], doorCell = null;
-        let yaw = 0, pitch = 0;
+        let startTime = Date.now(), gameWon = false, pointerLocked = false, caughtCount = 0, frozen = false;
+        let door = null, padlocks = [], doorCell = null, startPos = null;
+        let yaw = Math.PI, pitch = 0;
+        const npc = { mesh: null, x: 0, z: 0, rot: 0, path: [], target: null, mode: 'patrol', lastSeen: 0, repath: 0, start: null, legs: [] };
 
         // ========== THREE.JS ==========
         const container = document.getElementById('canvas-container');
@@ -119,21 +148,19 @@
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.useLegacyLights = true;
         container.appendChild(renderer.domElement);
-
         const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 300);
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 400);
         camera.rotation.order = 'YXZ';
 
         // ========== CONTROLES ==========
         const pressed = {};
-        const KEYMAP = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
+        const KEYMAP = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', ShiftLeft: 'run', ShiftRight: 'run' };
         document.addEventListener('keydown', e => { if (KEYMAP[e.code]) { pressed[KEYMAP[e.code]] = true; e.preventDefault(); } });
         document.addEventListener('keyup', e => { if (KEYMAP[e.code]) pressed[KEYMAP[e.code]] = false; });
         document.addEventListener('mousemove', e => {
             if (!pointerLocked || gameWon) return;
             yaw -= e.movementX * LOOK_SPEED;
-            pitch -= e.movementY * LOOK_SPEED;
-            pitch = Math.max(-1.45, Math.min(1.45, pitch));
+            pitch = Math.max(-1.45, Math.min(1.45, pitch - e.movementY * LOOK_SPEED));
         });
         function lockPointer() {
             try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {}
@@ -147,7 +174,7 @@
         // ========== MENSAGENS ==========
         const msgEl = document.getElementById('msg');
         let msgTimer = null;
-        function say(text, ms = 2200) {
+        function say(text, ms = 2400) {
             msgEl.textContent = text; msgEl.classList.add('show');
             clearTimeout(msgTimer);
             msgTimer = setTimeout(() => msgEl.classList.remove('show'), ms);
@@ -156,35 +183,37 @@
         // ========== AJUDANTES ==========
         const cx = c => (c + 0.5) * CELL;
         const cz = r => (r + 0.5) * CELL;
+        const at = (r, c) => (r >= 0 && r < ROWS && c >= 0 && c < COLS) ? MAP[r][c] : '#';
+        const inHouse = (r, c) => r >= HOUSE.r0 && r <= HOUSE.r1 && c >= HOUSE.c0 && c <= HOUSE.c1;
         const mats = {};
         function mat(color, extra) {
             const k = color + JSON.stringify(extra || {});
             return mats[k] || (mats[k] = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.8, metalness: 0.05 }, extra)));
         }
-        function box(w, h, d, color, x, y, z, extra) {
+        function box(w, h, d, color, x, y, z, extra, parent) {
             const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color, extra));
             m.position.set(x, y, z);
-            scene.add(m);
+            (parent || scene).add(m);
             return m;
         }
         function floorTypeAt(r, c) {
             const ch = MAP[r][c];
             if (FLOOR_COLORS[ch] !== undefined) return ch;
-            for (const [dr, dc] of [[0,1],[0,-1],[1,0],[-1,0]]) {
-                const n = MAP[r + dr] && MAP[r + dr][c + dc];
-                if (FLOOR_COLORS[n] !== undefined) return n;
+            for (const [dr, dc] of [[0,1],[0,-1],[1,0],[-1,0],[1,1],[-1,-1]]) {
+                const n = at(r + dr, c + dc);
+                if (FLOOR_COLORS[n] !== undefined && inHouse(r + dr, c + dc) === inHouse(r, c)) return n;
             }
-            return '.';
+            return inHouse(r, c) ? '.' : 'g';
         }
 
-        // ========== MÓVEIS ==========
+        // ========== MÓVEIS E OBJETOS ==========
         function addFurniture(ch, r, c) {
             const x = cx(c), z = cz(r), s = CELL * 0.96;
             switch (ch) {
                 case 'B':
                     box(s, 0.45, s, 0x6b4a2b, x, 0.225, z);
-                    box(s * 0.96, 0.2, s * 0.96, 0xdfe6f0, x, 0.55, z);
-                    if (MAP[r][c - 1] === '#') box(0.15, 1.1, s, 0x5a3d22, x - s / 2 + 0.07, 0.55, z);
+                    box(s * 0.96, 0.2, s * 0.96, 0xe8d9b5, x, 0.55, z);
+                    if (at(r, c - 1) === '#') box(0.15, 1.1, s, 0x5a3d22, x - s / 2 + 0.07, 0.55, z);
                     break;
                 case 'W':
                     box(s, 2.3, s * 0.9, 0x5a3d22, x, 1.15, z);
@@ -195,17 +224,17 @@
                     for (const [a, b] of [[-1,-1],[1,-1],[-1,1],[1,1]]) box(0.08, 0.72, 0.08, 0x5a3d22, x + a * s * 0.4, 0.36, z + b * s * 0.4);
                     break;
                 case 'C':
-                    box(s, 0.9, s, 0xbfbfbf, x, 0.45, z);
-                    box(s, 0.05, s, 0x333333, x, 0.92, z);
-                    box(s, 0.8, s * 0.5, 0xbfbfbf, x, 2.1, z - s * 0.25);
+                    box(s, 0.9, s, 0xe9e4d8, x, 0.45, z);
+                    box(s, 0.05, s, 0x40403a, x, 0.92, z);
+                    box(s, 0.8, s * 0.5, 0xe9e4d8, x, 2.1, z - s * 0.25);
                     break;
                 case 'F':
-                    box(s * 0.9, 1.9, s * 0.9, 0xf0f0f0, x, 0.95, z, { roughness: 0.3 });
+                    box(s * 0.9, 1.9, s * 0.9, 0xbfe3e0, x, 0.95, z, { roughness: 0.3 });
                     box(0.05, 0.6, 0.05, 0x888888, x - s * 0.3, 1.2, z + s * 0.46);
                     break;
                 case 'O':
-                    box(s, 0.45, s * 0.8, 0x8b2e2e, x, 0.225, z);
-                    box(s, 0.5, 0.2, 0x7a2626, x, 0.7, z + s * 0.3);
+                    box(s * 0.8, 0.45, s, 0x3e6e8e, x, 0.225, z);
+                    box(0.2, 0.5, s, 0x335c78, x - s * 0.3, 0.7, z);
                     break;
                 case 'V':
                     box(s, 0.6, s, 0xf4f4f4, x, 0.3, z, { roughness: 0.2 });
@@ -218,22 +247,37 @@
                         box(s * 0.16, 0.4, 0.3, colors[(i + j) % 5], x - s * 0.36 + j * s * 0.18, 0.5 + i * 0.65, z - s * 0.05);
                     }
                     break;
+                case 'x': {
+                    box(0.35, 2.2, 0.35, 0x6b4a2b, x, 1.1, z);
+                    const leaves = new THREE.Mesh(new THREE.SphereGeometry(1.4, 12, 10), mat(0x3f7f2f));
+                    leaves.position.set(x, 3.0, z); scene.add(leaves);
+                    break;
+                }
+                case 'h': {
+                    const b = new THREE.Mesh(new THREE.SphereGeometry(0.85, 10, 8), mat(0x4a8a35));
+                    b.position.set(x, 0.55, z); b.scale.y = 0.75; scene.add(b);
+                    break;
+                }
+                case 'f': {
+                    const horiz = at(r, c - 1) === 'f' || at(r, c + 1) === 'f';
+                    const w = horiz ? CELL : 0.12, d = horiz ? 0.12 : CELL;
+                    box(w, 0.12, d, 0xf4f4f0, x, 0.5, z);
+                    box(w, 0.12, d, 0xf4f4f0, x, 0.95, z);
+                    for (const o of [-0.7, 0, 0.7]) box(0.14, 1.2, 0.14, 0xf4f4f0, x + (horiz ? o : 0), 0.6, z + (horiz ? 0 : o));
+                    break;
+                }
             }
         }
 
-        // ========== CHAVE ==========
         function createKey() {
             const group = new THREE.Group();
             const m = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0xffaa00, emissiveIntensity: 0.6, roughness: 0.2, metalness: 0.8 });
-            const ring = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.04, 8, 16), m);
-            group.add(ring);
+            group.add(new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.04, 8, 16), m));
             const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 8), m);
-            shaft.rotation.z = Math.PI / 2; shaft.position.x = 0.35;
-            group.add(shaft);
+            shaft.rotation.z = Math.PI / 2; shaft.position.x = 0.35; group.add(shaft);
             for (let i = 0; i < 2; i++) {
                 const t = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, 0.04), m);
-                t.position.set(0.42 + i * 0.1, -0.06, 0);
-                group.add(t);
+                t.position.set(0.42 + i * 0.1, -0.06, 0); group.add(t);
             }
             const pg = new THREE.BufferGeometry(), n = 16, pos = new Float32Array(n * 3);
             for (let i = 0; i < n * 3; i++) pos[i] = (Math.random() - 0.5) * 0.9;
@@ -241,139 +285,169 @@
             const particles = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xffff66, size: 0.05, transparent: true, opacity: 0.9 }));
             group.add(particles);
             group.userData.particles = particles;
-            const glow = new THREE.PointLight(0xffcc33, 0.6, 3, 2);
-            group.add(glow);
+            group.add(new THREE.PointLight(0xffcc33, 0.6, 3, 2));
             return group;
         }
 
-        // ========== CADEADO ==========
         function createPadlock() {
             const g = new THREE.Group();
-            const metal = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.3, metalness: 0.9 });
-            const steel = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, roughness: 0.3, metalness: 0.9 });
-            const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, 0.08), metal);
-            g.add(body);
-            const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.018, 8, 16, Math.PI), steel);
-            shackle.position.y = 0.1;
-            g.add(shackle);
+            g.add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, 0.08), new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.3, metalness: 0.9 })));
+            const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.018, 8, 16, Math.PI), new THREE.MeshStandardMaterial({ color: 0xaaaaaa, roughness: 0.3, metalness: 0.9 }));
+            shackle.position.y = 0.1; g.add(shackle);
             const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.09, 8), new THREE.MeshStandardMaterial({ color: 0x111111 }));
-            hole.rotation.x = Math.PI / 2;
-            g.add(hole);
+            hole.rotation.x = Math.PI / 2; g.add(hole);
             g.userData.shackle = shackle;
             return g;
         }
 
-        // ========== MONTAR A CENA ==========
+        // Seu Bento: alto, suéter verde, calça marrom, óculos e cabelo grisalho
+        function createNeighbor() {
+            const g = new THREE.Group();
+            const legs = [];
+            for (const sx of [-0.13, 0.13]) {
+                const pivot = new THREE.Group(); pivot.position.set(sx, 0.95, 0); g.add(pivot);
+                box(0.18, 0.95, 0.2, 0x5a4030, 0, -0.475, 0, null, pivot);
+                box(0.2, 0.1, 0.3, 0x222222, 0, -0.92, 0.05, null, pivot);
+                legs.push(pivot);
+            }
+            box(0.56, 0.75, 0.32, 0x2f6b4a, 0, 1.33, 0, null, g);
+            box(0.6, 0.1, 0.34, 0x255a3d, 0, 1.0, 0, null, g);
+            for (const sx of [-0.36, 0.36]) {
+                box(0.14, 0.7, 0.16, 0x2f6b4a, sx, 1.33, 0, null, g);
+                box(0.12, 0.12, 0.12, 0xe0b48a, sx, 0.93, 0, null, g);
+            }
+            box(0.2, 0.1, 0.2, 0xe0b48a, 0, 1.75, 0, null, g);
+            box(0.38, 0.42, 0.36, 0xe0b48a, 0, 2.0, 0, null, g);
+            box(0.4, 0.12, 0.38, 0xb8b8b8, 0, 2.24, -0.02, null, g);
+            box(0.4, 0.3, 0.06, 0xb8b8b8, 0, 2.05, -0.19, null, g);
+            for (const sx of [-0.09, 0.09]) {
+                box(0.11, 0.08, 0.02, 0x111111, sx, 2.04, 0.19, null, g);
+                box(0.05, 0.04, 0.02, 0xffffff, sx, 2.04, 0.2, null, g);
+            }
+            box(0.08, 0.03, 0.02, 0x111111, 0, 2.05, 0.19, null, g);
+            box(0.16, 0.04, 0.02, 0x8a4a3a, 0, 1.9, 0.19, null, g);
+            g.userData.legs = legs;
+            return g;
+        }
+
+        // ========== CENA ==========
         function buildScene() {
             scene.clear();
-            scene.background = new THREE.Color(0x0b1020);
+            scene.background = new THREE.Color(0x9fd0f0);
+            scene.fog = new THREE.Fog(0x9fd0f0, 40, 120);
             keys = []; padlocks = [];
             const W = COLS * CELL, H = ROWS * CELL;
 
-            // Lado de fora: grama e estrelas
-            const grass = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), mat(0x2f5a2a));
-            grass.rotation.x = -Math.PI / 2; grass.position.set(W / 2, -0.02, H / 2);
-            scene.add(grass);
-            const sg = new THREE.BufferGeometry(), sn = 1500, sp = new Float32Array(sn * 3);
-            for (let i = 0; i < sn; i++) {
-                const rr = 120, th = Math.random() * Math.PI * 2, ph = Math.random() * Math.PI * 0.45;
-                sp[i*3] = W / 2 + rr * Math.sin(ph) * Math.cos(th);
-                sp[i*3+1] = rr * Math.cos(ph);
-                sp[i*3+2] = H / 2 + rr * Math.sin(ph) * Math.sin(th);
-            }
-            sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
-            scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 0.6 })));
+            const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat(0x5b9a40));
+            ground.rotation.x = -Math.PI / 2; ground.position.set(W / 2, -0.03, H / 2); scene.add(ground);
+            // Faixa da rua
+            for (let c = 0; c < COLS; c += 2) box(1.0, 0.01, 0.12, 0xf2d04a, cx(c), 0.005, CELL);
 
-            // Teto
-            const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, H), mat(0xf2efe8));
-            ceil.rotation.x = Math.PI / 2; ceil.position.set(W / 2, WALL_H, H / 2);
-            scene.add(ceil);
+            // Casa: teto, telhado
+            const hx0 = HOUSE.c0 * CELL, hz0 = HOUSE.r0 * CELL;
+            const hw = (HOUSE.c1 - HOUSE.c0 + 1) * CELL, hd = (HOUSE.r1 - HOUSE.r0 + 1) * CELL;
+            const ceil = new THREE.Mesh(new THREE.PlaneGeometry(hw, hd), mat(0xf2efe8));
+            ceil.rotation.x = Math.PI / 2; ceil.position.set(hx0 + hw / 2, WALL_H, hz0 + hd / 2); scene.add(ceil);
+            const tri = new THREE.Shape();
+            tri.moveTo(-hd / 2 - 0.8, 0); tri.lineTo(hd / 2 + 0.8, 0); tri.lineTo(0, 5); tri.lineTo(-hd / 2 - 0.8, 0);
+            const roofGeo = new THREE.ExtrudeGeometry(tri, { depth: hw + 1.6, bevelEnabled: false });
+            const roof = new THREE.Mesh(roofGeo, mat(0x7a2f2a, { side: THREE.DoubleSide }));
+            roof.rotation.y = Math.PI / 2;
+            roof.position.set(hx0 - 0.8, WALL_H + 0.01, hz0 + hd / 2);
+            scene.add(roof);
+            // Chaminé
+            box(1.0, 3.5, 1.0, 0x8a5a4a, hx0 + hw * 0.75, WALL_H + 2.5, hz0 + hd * 0.35);
 
-            // Paredes, pisos e móveis
-            const wallGeo = new THREE.BoxGeometry(CELL, WALL_H, CELL);
-            const wallMat = mat(0xe6dcc6);
             const floorGeo = new THREE.PlaneGeometry(CELL, CELL);
+            const wallGeo = new THREE.BoxGeometry(CELL, WALL_H, CELL);
+            const inner = mat(0xe6dcc6), siding = mat(0xd9c27a), trim = mat(0xf4f4f0);
             const keySpots = [];
             for (let r = 0; r < ROWS; r++) {
                 for (let c = 0; c < COLS; c++) {
                     const ch = MAP[r][c];
                     if (ch === '#') {
-                        const w = new THREE.Mesh(wallGeo, wallMat);
-                        w.position.set(cx(c), WALL_H / 2, cz(r));
-                        scene.add(w);
+                        const out = (dr, dc) => !inHouse(r + dr, c + dc) ? siding : inner;
+                        const w = new THREE.Mesh(wallGeo, [out(0, 1), out(0, -1), trim, inner, out(1, 0), out(-1, 0)]);
+                        w.position.set(cx(c), WALL_H / 2, cz(r)); scene.add(w);
                         continue;
                     }
-                    if (ch === 'D') { buildDoor(r, c); continue; }
+                    if (ch === 'X') { buildDoor(r, c); continue; }
                     const f = new THREE.Mesh(floorGeo, mat(FLOOR_COLORS[floorTypeAt(r, c)]));
-                    f.rotation.x = -Math.PI / 2; f.position.set(cx(c), 0, cz(r));
-                    scene.add(f);
-                    if (FURN.includes(ch)) addFurniture(ch, r, c);
+                    f.rotation.x = -Math.PI / 2; f.position.set(cx(c), 0, cz(r)); scene.add(f);
+                    if (FURN.includes(ch) || 'xhf'.includes(ch)) addFurniture(ch, r, c);
                     if (ch === 'k') keySpots.push([r, c]);
-                    if (ch === 'S') { camera.position.set(cx(c), EYE, cz(r)); }
+                    if (ch === 'S') startPos = { x: cx(c), z: cz(r) };
                 }
             }
+            // Janelas na fachada (decoração)
+            for (const c of [7, 9, 15, 17]) {
+                box(1.2, 1.0, 0.05, 0x9fd6f5, cx(c), 1.7, HOUSE.r0 * CELL - 0.02, { roughness: 0.1, metalness: 0.3 });
+                box(1.4, 0.1, 0.1, 0xf4f4f0, cx(c), 1.15, HOUSE.r0 * CELL - 0.05);
+            }
+            // Porta da frente aberta
+            const fd = new THREE.Group(); fd.position.set(cx(12) - 0.55, 0, cz(5) - CELL / 2 + 0.06);
+            const fdp = box(1.1, 2.2, 0.08, 0x3d5e8a, 0.55, 1.1, 0, null, fd);
+            fd.rotation.y = 1.9; scene.add(fd);
+            box(0.15, 0.15, 0.15, 0x1a1a1a, cx(12), 2.35, cz(5) - CELL / 2 - 0.05);
 
             // Luzes
-            scene.add(new THREE.AmbientLight(0x887766, 0.55));
-            scene.add(new THREE.HemisphereLight(0xfff4e0, 0x443322, 0.35));
-            const lamps = [[3, 3], [3, 12], [8, 3], [9, 11], [12, 3], [12, 14]];
+            scene.add(new THREE.HemisphereLight(0xdff0ff, 0x6a8a50, 0.75));
+            scene.add(new THREE.AmbientLight(0x776655, 0.35));
+            const sun = new THREE.DirectionalLight(0xfff2d6, 0.8);
+            sun.position.set(W * 0.2, 40, -20); scene.add(sun);
+            const lamps = [[7, 8], [7, 16], [12, 7], [12, 14], [14, 15], [15, 7], [8, 12]];
             for (const [r, c] of lamps) {
-                const l = new THREE.PointLight(0xffe2b0, 0.9, 14, 1);
-                l.position.set(cx(c), WALL_H - 0.4, cz(r));
-                scene.add(l);
+                const l = new THREE.PointLight(0xffe2b0, 0.8, 12, 1);
+                l.position.set(cx(c), WALL_H - 0.4, cz(r)); scene.add(l);
                 box(0.5, 0.12, 0.5, 0xfff6d8, cx(c), WALL_H - 0.06, cz(r), { emissive: 0xfff0c0, emissiveIntensity: 1 });
             }
-            const lantern = new THREE.PointLight(0xffe2b0, 0.5, 8, 2);
-            camera.add(lantern);
             scene.add(camera);
 
-            // Chaves em 3 lugares sorteados
+            // Chaves sorteadas
             keySpots.sort(() => Math.random() - 0.5);
             keySpots.slice(0, 3).forEach(([r, c], i) => {
                 const k = createKey();
                 k.position.set(cx(c), 1.0, cz(r));
                 Object.assign(k.userData, { index: i, collected: false, bob: Math.random() * Math.PI * 2 });
-                scene.add(k);
-                keys.push(k);
+                scene.add(k); keys.push(k);
             });
 
-            yaw = 0; pitch = 0;
+            // Vizinho
+            npc.mesh = createNeighbor();
+            npc.legs = npc.mesh.userData.legs;
+            npc.start = { r: 13, c: 14 };
+            scene.add(npc.mesh);
+            resetPositions();
+        }
+
+        function resetPositions() {
+            camera.position.set(startPos.x, EYE, startPos.z);
+            yaw = Math.PI; pitch = 0;
+            npc.x = cx(npc.start.c); npc.z = cz(npc.start.r); npc.rot = 0;
+            npc.mode = 'patrol'; npc.path = []; npc.target = null;
         }
 
         function buildDoor(r, c) {
             doorCell = { r, c, x: cx(c), z: cz(r) };
             const x = cx(c), z = cz(r), DW = 1.1, DH = 2.2, side = (CELL - DW) / 2;
-            const f = new THREE.Mesh(new THREE.PlaneGeometry(CELL, CELL), mat(FLOOR_COLORS['.']));
-            f.rotation.x = -Math.PI / 2; f.position.set(x, 0, z); scene.add(f);
             box(side, WALL_H, CELL, 0xe6dcc6, x - DW / 2 - side / 2, WALL_H / 2, z);
             box(side, WALL_H, CELL, 0xe6dcc6, x + DW / 2 + side / 2, WALL_H / 2, z);
             box(DW, WALL_H - DH, CELL, 0xe6dcc6, x, DH + (WALL_H - DH) / 2, z);
-            // Batente
-            box(DW + 0.16, 0.08, 0.12, 0x3b2512, x, DH + 0.04, z - CELL / 2 + 0.05);
-
+            // Escuridão do porão atrás da porta
+            const dark = new THREE.Mesh(new THREE.BoxGeometry(DW, DH, CELL * 0.85), new THREE.MeshBasicMaterial({ color: 0x050505 }));
+            dark.position.set(x, DH / 2, z + CELL * 0.08); scene.add(dark);
+            const sign = box(0.7, 0.25, 0.03, 0x222222, x, DH + 0.3, z - CELL / 2 - 0.02);
             const pivot = new THREE.Group();
             pivot.position.set(x - DW / 2, 0, z - CELL / 2 + 0.06);
             scene.add(pivot);
-            const panel = new THREE.Mesh(new THREE.BoxGeometry(DW, DH, 0.08), mat(0x5b3a1e));
-            panel.position.set(DW / 2, DH / 2, 0);
-            pivot.add(panel);
-            for (const [py, ph] of [[0.55, 0.7], [1.55, 0.9]]) {
-                const p = new THREE.Mesh(new THREE.BoxGeometry(DW * 0.7, ph, 0.02), mat(0x4a2e16));
-                p.position.set(DW / 2, py, -0.05);
-                pivot.add(p);
-            }
-            const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 12), mat(0xc9a227, { metalness: 0.9, roughness: 0.3 }));
-            knob.position.set(DW - 0.12, 1.0, -0.08);
-            pivot.add(knob);
-            // Corrente + 3 cadeados
-            const chain = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.2, 0.03), mat(0x888888, { metalness: 0.9, roughness: 0.4 }));
-            chain.position.set(DW - 0.3, 1.05, -0.07);
-            pivot.add(chain);
+            box(DW, DH, 0.08, 0x6b4423, DW / 2, DH / 2, 0, null, pivot);
+            for (let i = 0; i < 4; i++) box(DW * 0.9, 0.06, 0.02, 0x4a2e16, DW / 2, 0.3 + i * 0.55, -0.05, null, pivot);
+            box(0.06, DH * 0.9, 0.02, 0x4a2e16, DW * 0.2, DH / 2, -0.05, null, pivot);
+            const chain = box(0.04, 1.2, 0.03, 0x888888, DW - 0.3, 1.05, -0.07, { metalness: 0.9, roughness: 0.4 }, pivot);
             [1.5, 1.1, 0.7].forEach(py => {
                 const pl = createPadlock();
                 pl.position.set(DW - 0.3, py, -0.12);
-                pivot.add(pl);
-                padlocks.push(pl);
+                pivot.add(pl); padlocks.push(pl);
             });
             door = { pivot, chain };
         }
@@ -381,25 +455,117 @@
         // ========== COLISÃO ==========
         function solidAt(x, z) {
             const c = Math.floor(x / CELL), r = Math.floor(z / CELL);
-            if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return !doorOpen;
-            const ch = MAP[r][c];
-            if (ch === '#' || FURN.includes(ch)) return true;
-            if (ch === 'D') return !doorOpen || Math.abs(x - cx(c)) > 0.55;
+            const ch = at(r, c);
+            if (SOLID.includes(ch)) return true;
+            if (ch === 'X') return !doorOpen || Math.abs(x - cx(c)) > 0.55;
             return false;
         }
         function blocked(x, z) {
             return solidAt(x - R, z - R) || solidAt(x + R, z - R) || solidAt(x - R, z + R) || solidAt(x + R, z + R);
         }
 
-        // ========== PORTA ==========
-        function updateLocksHud() { document.getElementById('locks').textContent = '🔒 ' + (3 - keysUsed); }
+        // ========== IA DO VIZINHO ==========
+        const npcWalkable = (r, c) => { const ch = at(r, c); return !SOLID.includes(ch) && ch !== 'X'; };
+        function bfs(sr, sc, tr, tc) {
+            const key = (r, c) => r * COLS + c, prev = new Map([[key(sr, sc), -1]]), q = [[sr, sc]];
+            while (q.length) {
+                const [r, c] = q.shift();
+                if (r === tr && c === tc) {
+                    const path = []; let k = key(r, c);
+                    while (k !== -1) { path.unshift([Math.floor(k / COLS), k % COLS]); k = prev.get(k); }
+                    return path.slice(1);
+                }
+                for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+                    const nr = r + dr, nc = c + dc;
+                    if (npcWalkable(nr, nc) && !prev.has(key(nr, nc))) { prev.set(key(nr, nc), key(r, c)); q.push([nr, nc]); }
+                }
+            }
+            return [];
+        }
+        const patrolCells = [];
+        for (let r = HOUSE.r0; r <= HOUSE.r1; r++) for (let c = HOUSE.c0; c <= HOUSE.c1; c++) if (npcWalkable(r, c)) patrolCells.push([r, c]);
 
+        function canSee(px, pz) {
+            const dx = px - npc.x, dz = pz - npc.z, dist = Math.hypot(dx, dz);
+            if (dist < 2.2) return true; // ouve quem chega perto
+            if (dist > NPC_VIEW) return false;
+            if ((dx * Math.sin(npc.rot) + dz * Math.cos(npc.rot)) / dist < NPC_FOV) return false;
+            const steps = Math.ceil(dist / 0.25);
+            for (let i = 1; i < steps; i++) {
+                const x = npc.x + dx * i / steps, z = npc.z + dz * i / steps;
+                const ch = at(Math.floor(z / CELL), Math.floor(x / CELL));
+                if (TALL.includes(ch) || (ch === 'X' && !doorOpen)) return false;
+            }
+            return true;
+        }
+
+        function updateNpc(dt, t) {
+            const p = camera.position;
+            const sees = canSee(p.x, p.z);
+            if (sees) {
+                if (npc.mode !== 'chase') say('O Seu Bento te viu!', 1500);
+                npc.mode = 'chase'; npc.lastSeen = t;
+            } else if (npc.mode === 'chase' && t - npc.lastSeen > 3) {
+                npc.mode = 'patrol'; npc.path = []; npc.target = null;
+                say('Ufa... ele te perdeu de vista.', 1800);
+            }
+            document.getElementById('alert').classList.toggle('on', npc.mode === 'chase');
+
+            const nr = Math.floor(npc.z / CELL), nc = Math.floor(npc.x / CELL);
+            npc.repath -= dt;
+            if (npc.mode === 'chase' && npc.repath <= 0) {
+                npc.repath = 0.3;
+                npc.path = bfs(nr, nc, Math.floor(p.z / CELL), Math.floor(p.x / CELL));
+            } else if (npc.mode === 'patrol' && !npc.path.length) {
+                npc.target = patrolCells[Math.floor(Math.random() * patrolCells.length)];
+                npc.path = bfs(nr, nc, npc.target[0], npc.target[1]);
+            }
+
+            const speed = npc.mode === 'chase' ? NPC_CHASE : NPC_PATROL;
+            let moving = false;
+            let tx, tz;
+            if (npc.mode === 'chase' && npc.path.length <= 1 && sees) { tx = p.x; tz = p.z; }
+            else if (npc.path.length) { tx = cx(npc.path[0][1]); tz = cz(npc.path[0][0]); }
+            if (tx !== undefined) {
+                const dx = tx - npc.x, dz = tz - npc.z, d = Math.hypot(dx, dz);
+                if (d < 0.08) { if (npc.path.length) npc.path.shift(); }
+                else {
+                    const step = Math.min(d, speed * dt);
+                    npc.x += dx / d * step; npc.z += dz / d * step;
+                    const want = Math.atan2(dx, dz);
+                    let diff = want - npc.rot;
+                    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+                    npc.rot += diff * Math.min(1, dt * 10);
+                    moving = true;
+                }
+            }
+            npc.mesh.position.set(npc.x, 0, npc.z);
+            npc.mesh.rotation.y = npc.rot;
+            const swing = moving ? Math.sin(t * (npc.mode === 'chase' ? 14 : 8)) * 0.5 : 0;
+            npc.legs[0].rotation.x = swing; npc.legs[1].rotation.x = -swing;
+
+            if (Math.hypot(p.x - npc.x, p.z - npc.z) < 0.75) caught();
+        }
+
+        function caught() {
+            frozen = true; caughtCount++;
+            const el = document.getElementById('caught');
+            el.textContent = 'O Seu Bento te pegou!' + (keysFound ? ' (Você continua com as chaves.)' : '');
+            el.classList.add('on');
+            setTimeout(() => {
+                resetPositions();
+                el.classList.remove('on');
+                frozen = false;
+                say('Você foi jogado de volta pra rua. Tente de novo, sem ser visto!', 3000);
+            }, 1600);
+        }
+
+        // ========== PORÃO ==========
+        function updateLocksHud() { document.getElementById('locks').textContent = '🔒 ' + (3 - keysUsed); }
         function nearDoor() {
-            if (!doorCell) return false;
             const dx = camera.position.x - doorCell.x, dz = camera.position.z - (doorCell.z - CELL / 2);
             return Math.hypot(dx, dz) < 1.8;
         }
-
         function unlockNext() {
             unlocking = true;
             const pl = padlocks[keysUsed];
@@ -415,14 +581,12 @@
                 if (keysUsed === 3) openDoor();
             }, 900);
         }
-
         function openDoor() {
             doorOpen = true;
             door.pivot.remove(door.chain);
-            say('A porta abriu! Saia da casa!', 3000);
+            say('O porão está aberto! Entre!', 3000);
             gsap.to(door.pivot.rotation, { y: -Math.PI / 2 * 0.95, duration: 1.4, ease: 'power2.out' });
         }
-
         let lastDoorMsg = 0;
         function checkDoor() {
             if (!nearDoor() || doorOpen || unlocking) return;
@@ -431,29 +595,30 @@
             if (now - lastDoorMsg > 2500) {
                 lastDoorMsg = now;
                 const left = 3 - keysUsed;
-                say('A porta está trancada com ' + left + (left === 1 ? ' cadeado.' : ' cadeados.') + ' Procure as chaves pela casa.');
+                say('A porta do porão tem ' + left + (left === 1 ? ' cadeado.' : ' cadeados.') + ' Procure as chaves pela casa e pelo quintal.');
             }
         }
 
         // ========== LOOP ==========
         const clock = new THREE.Clock();
+        let started = false;
         function animate() {
             requestAnimationFrame(animate);
             const dt = Math.min(clock.getDelta(), 0.05);
             const t = clock.getElapsedTime();
 
-            if (!gameWon) {
+            if (!gameWon && !frozen) {
                 const fwd = (pressed.f ? 1 : 0) - (pressed.b ? 1 : 0);
                 const side = (pressed.r ? 1 : 0) - (pressed.l ? 1 : 0);
                 if (fwd || side) {
-                    const len = Math.hypot(fwd, side), sp = MOVE_SPEED * dt / len;
+                    started = true;
+                    const len = Math.hypot(fwd, side), sp = (pressed.run ? RUN : WALK) * dt / len;
                     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
                     const rx = Math.cos(yaw), rz = -Math.sin(yaw);
                     const mx = (fwd * fx + side * rx) * sp, mz = (fwd * fz + side * rz) * sp;
                     const p = camera.position;
                     if (!blocked(p.x + mx, p.z)) p.x += mx;
                     if (!blocked(p.x, p.z + mz)) p.z += mz;
-                    // Ajuda a passar pela porta aberta
                     if (doorOpen && Math.abs(p.x - doorCell.x) < 0.9 && p.z > doorCell.z - CELL) {
                         const nx = p.x + (doorCell.x - p.x) * Math.min(1, dt * 6);
                         if (!blocked(nx, p.z)) p.x = nx;
@@ -473,8 +638,9 @@
                     if (Math.hypot(camera.position.x - k.position.x, camera.position.z - k.position.z) < 0.9) collectKey(k);
                 }
 
+                if (started) updateNpc(dt, t);
                 checkDoor();
-                if (doorOpen && camera.position.z > doorCell.z + 0.5) winGame();
+                if (doorOpen && camera.position.z > doorCell.z - 0.3) winGame();
             }
             renderer.render(scene, camera);
         }
@@ -482,9 +648,8 @@
         function collectKey(k) {
             k.userData.collected = true;
             keysFound++;
-            const slots = document.querySelectorAll('.key-slot');
-            slots[keysFound - 1].classList.add('found');
-            say(keysFound < 3 ? 'Você achou uma chave! (' + keysFound + '/3)' : 'Você tem as 3 chaves! Vá até a porta da frente.');
+            document.querySelectorAll('.key-slot')[keysFound - 1].classList.add('found');
+            say(keysFound < 3 ? 'Você achou uma chave! (' + keysFound + '/3)' : 'Você tem as 3 chaves! Corra pra porta do porão, no fundo da sala.');
             gsap.to(k.scale, { x: 1.8, y: 1.8, z: 1.8, duration: 0.3, ease: 'back.out(2)' });
             gsap.to(k.position, { y: 2.4, duration: 0.5, ease: 'power2.out' });
             gsap.to(k.userData.particles.material, { opacity: 0, duration: 0.5 });
@@ -493,13 +658,15 @@
 
         function winGame() {
             gameWon = true;
+            document.getElementById('alert').classList.remove('on');
             document.getElementById('final-time').textContent = document.getElementById('timer').textContent;
+            document.getElementById('final-caught').textContent = caughtCount;
             document.getElementById('win-screen').classList.add('visible');
             document.exitPointerLock();
         }
 
         function resetGame() {
-            keysFound = 0; keysUsed = 0; unlocking = false; doorOpen = false; gameWon = false;
+            keysFound = 0; keysUsed = 0; unlocking = false; doorOpen = false; gameWon = false; caughtCount = 0; started = false;
             startTime = Date.now();
             document.getElementById('win-screen').classList.remove('visible');
             document.querySelectorAll('.key-slot').forEach(s => s.classList.remove('found'));
