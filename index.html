@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Labirinto 3D - Encontre as 3 Chaves</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { overflow: hidden; font-family: 'Segoe UI', sans-serif; background: #0a0a0a; }
+        #canvas-container { width: 100vw; height: 100vh; }
+        #ui {
+            position: fixed; top: 20px; left: 20px; right: 20px;
+            display: flex; justify-content: space-between; align-items: flex-start;
+            pointer-events: none; z-index: 10;
+        }
+        .panel {
+            background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 215, 0, 0.3);
+            border-radius: 12px; padding: 16px 24px;
+            color: #fff; pointer-events: auto;
+        }
+        #keys-panel { display: flex; align-items: center; gap: 12px; }
+        .key-icon { width: 28px; height: 28px; }
+        .key-slot { opacity: 0.3; transition: opacity 0.3s, transform 0.2s; }
+        .key-slot.found { opacity: 1; transform: scale(1.1); }
+        #timer { font-family: 'Courier New', monospace; font-size: 1.4rem; font-weight: bold; color: #ffd700; text-shadow: 0 0 10px rgba(255, 215, 0, 0.5); }
+        #instructions {
+            position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 215, 0, 0.3); border-radius: 8px;
+            padding: 12px 24px; color: #ccc; font-size: 0.9rem;
+            pointer-events: none; z-index: 10;
+        }
+        #win-screen {
+            position: fixed; inset: 0; background: rgba(0, 0, 0, 0.95);
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            gap: 24px; z-index: 100;
+        }
+        #win-screen.visible { display: flex; }
+        #win-screen h1 { color: #ffd700; font-size: 3rem; text-shadow: 0 0 30px rgba(255, 215, 0, 0.6); }
+        #win-screen p { color: #fff; font-size: 1.2rem; }
+        #win-screen button {
+            background: #ffd700; border: none; border-radius: 8px;
+            padding: 14px 40px; font-size: 1.1rem; font-weight: bold;
+            color: #000; cursor: pointer; transition: transform 0.1s, box-shadow 0.2s;
+        }
+        #win-screen button:hover { transform: scale(1.05); box-shadow: 0 0 20px rgba(255, 215, 0, 0.5); }
+        #win-screen button:active { transform: scale(0.98); }
+        @media (max-width: 600px) {
+            #win-screen h1 { font-size: 2rem; }
+            .panel { padding: 12px 16px; }
+            #timer { font-size: 1.1rem; }
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+    <div id="ui">
+        <div id="keys-panel" class="panel">
+            <svg class="key-icon key-slot" viewBox="0 0 24 24" fill="none" stroke="#ffd700" stroke-width="2"><path d="M12 20h.01M16.5 5.5a4.5 4.5 0 0 1 0 6.364M10 14.5a6 6 0 0 0 12 0"/></svg>
+            <svg class="key-icon key-slot" viewBox="0 0 24 24" fill="none" stroke="#ffd700" stroke-width="2"><path d="M12 20h.01M16.5 5.5a4.5 4.5 0 0 1 0 6.364M10 14.5a6 6 0 0 0 12 0"/></svg>
+            <svg class="key-icon key-slot" viewBox="0 0 24 24" fill="none" stroke="#ffd700" stroke-width="2"><path d="M12 20h.01M16.5 5.5a4.5 4.5 0 0 1 0 6.364M10 14.5a6 6 0 0 0 12 0"/></svg>
+        </div>
+        <div id="timer" class="panel">00:00</div>
+    </div>
+    <div id="instructions">WASD para mover • Mouse para olhar • ESC para liberar mouse</div>
+    <div id="win-screen">
+        <h1>🎉 VOCÊ VENCEU!</h1>
+        <p>Tempo: <span id="final-time">00:00</span></p>
+        <button onclick="resetGame()">Jogar Novamente</button>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r158/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script>
+        // ========== CONFIGURAÇÃO ==========
+        const MAZE_SIZE = 15; // Tamanho ímpar para algoritmo perfeito
+        const CELL_SIZE = 8;
+        const WALL_HEIGHT = 10;
+        const PLAYER_HEIGHT = 2.5;
+        const MOVE_SPEED = 12;
+        const LOOK_SPEED = 0.002;
+
+        // ========== ESTADO DO JOGO ==========
+        let maze = [];
+        let keys = [];
+        let keysFound = 0;
+        let startTime = Date.now();
+        let gameWon = false;
+        let pointerLocked = false;
+
+        // ========== THREE.JS SETUP ==========
+        const container = document.getElementById('canvas-container');
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.2;
+        container.appendChild(renderer.domElement);
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050508);
+        scene.fog = new THREE.FogExp2(0x050508, 0.015);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 500);
+        camera.position.y = PLAYER_HEIGHT;
+
+        // ========== CONTROLES ==========
+        const keysPressed = { w: false, a: false, s: false, d: false };
+        const velocity = new THREE.Vector3();
+        const direction = new THREE.Vector3();
+
+        document.addEventListener('keydown', (e) => {
+            if (gameWon) return;
+            const k = e.key.toLowerCase();
+            if (k in keysPressed) keysPressed[k] = true;
+            if (e.key === 'Escape') releasePointerLock();
+        });
+        document.addEventListener('keyup', (e) => {
+            const k = e.key.toLowerCase();
+            if (k in keysPressed) keysPressed[k] = false;
+        });
+
+        let yaw = 0, pitch = 0;
+        function onMouseMove(e) {
+            if (!pointerLocked || gameWon) return;
+            yaw -= e.movementX * LOOK_SPEED;
+            pitch -= e.movementY * LOOK_SPEED;
+            pitch = Math.max(-Math.PI/2, Math.min(Math.PI/2, pitch));
+        }
+        document.addEventListener('mousemove', onMouseMove);
+
+        function requestPointerLock() {
+            renderer.domElement.requestPointerLock().catch(() => {});
+        }
+        function releasePointerLock() {
+            document.exitPointerLock();
+        }
+        renderer.domElement.addEventListener('click', requestPointerLock);
+        document.addEventListener('pointerlockchange', () => {
+            pointerLocked = document.pointerLockElement === renderer.domElement;
+        });
+
+        // ========== GERAÇÃO DO LABIRINTO (Recursive Backtracker) ==========
+        function generateMaze() {
+            const size = MAZE_SIZE;
+            maze = Array(size).fill(null).map(() => Array(size).fill(1)); // 1 = parede, 0 = caminho
+
+            function carve(x, z) {
+                maze[z][x] = 0;
+                const dirs = [[0,-2],[2,0],[0,2],[-2,0]].sort(() => Math.random() - 0.5);
+                for (const [dx, dz] of dirs) {
+                    const nx = x + dx, nz = z + dz;
+                    if (nx > 0 && nx < size-1 && nz > 0 && nz < size-1 && maze[nz][nx] === 1) {
+                        maze[z + dz/2][x + dx/2] = 0;
+                        carve(nx, nz);
+                    }
+                }
+            }
+            carve(1, 1);
+            return maze;
+        }
+
+        // ========== CRIAÇÃO DA CENA 3D ==========
+        function buildScene() {
+            // Limpar cena anterior
+            scene.clear();
+
+            // Chão
+            const floorGeo = new THREE.PlaneGeometry(MAZE_SIZE * CELL_SIZE, MAZE_SIZE * CELL_SIZE);
+            const floorMat = new THREE.MeshStandardMaterial({
+                color: 0x1a1a2e, roughness: 0.9, metalness: 0.1
+            });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            // Paredes
+            const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
+            const wallMat = new THREE.MeshStandardMaterial({
+                color: 0x2d2d44, roughness: 0.7, metalness: 0.2
+            });
+
+            const wallGroup = new THREE.Group();
+            for (let z = 0; z < MAZE_SIZE; z++) {
+                for (let x = 0; x < MAZE_SIZE; x++) {
+                    if (maze[z][x] === 1) {
+                        const wall = new THREE.Mesh(wallGeo, wallMat);
+                        wall.position.set(
+                            (x - MAZE_SIZE/2 + 0.5) * CELL_SIZE,
+                            WALL_HEIGHT / 2,
+                            (z - MAZE_SIZE/2 + 0.5) * CELL_SIZE
+                        );
+                        wall.castShadow = true;
+                        wall.receiveShadow = true;
+                        wallGroup.add(wall);
+                    }
+                }
+            }
+            scene.add(wallGroup);
+
+            // Teto (opcional, para sombreamento)
+            const ceilingGeo = new THREE.PlaneGeometry(MAZE_SIZE * CELL_SIZE, MAZE_SIZE * CELL_SIZE);
+            const ceilingMat = new THREE.MeshStandardMaterial({
+                color: 0x0a0a12, side: THREE.BackSide
+            });
+            const ceiling = new THREE.Mesh(ceilingGeo, ceilingMat);
+            ceiling.rotation.x = -Math.PI / 2;
+            ceiling.position.y = WALL_HEIGHT;
+            scene.add(ceiling);
+
+            // Iluminação
+            const ambient = new THREE.AmbientLight(0x444466, 0.4);
+            scene.add(ambient);
+
+            const hemi = new THREE.HemisphereLight(0x6666aa, 0x111122, 0.6);
+            scene.add(hemi);
+
+            // Luzes pontuais nas esquinas para atmosfera
+            const lightPositions = [
+                [-1, -1], [1, -1], [-1, 1], [1, 1]
+            ].map(([x, z]) => [x * (MAZE_SIZE/2) * CELL_SIZE * 0.8, z * (MAZE_SIZE/2) * CELL_SIZE * 0.8]);
+
+            lightPositions.forEach(([x, z]) => {
+                const light = new THREE.PointLight(0xffd700, 0.8, 60, 2);
+                light.position.set(x, 8, z);
+                light.castShadow = true;
+                light.shadow.mapSize.set(512, 512);
+                scene.add(light);
+            });
+
+            // Luz central
+            const centerLight = new THREE.PointLight(0xffaa00, 1.5, 80, 2);
+            centerLight.position.set(0, 10, 0);
+            centerLight.castShadow = true;
+            centerLight.shadow.mapSize.set(1024, 1024);
+            scene.add(centerLight);
+
+            // Skybox simples (estrelas)
+            const starsGeo = new THREE.BufferGeometry();
+            const starsCount = 2000;
+            const positions = new Float32Array(starsCount * 3);
+            for (let i = 0; i < starsCount; i++) {
+                const r = 200 + Math.random() * 100;
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos(2 * Math.random() - 1);
+                positions[i*3] = r * Math.sin(phi) * Math.cos(theta);
+                positions[i*3+1] = r * Math.sin(phi) * Math.sin(theta) + 50;
+                positions[i*3+2] = r * Math.cos(phi);
+            }
+            starsGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const starsMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.5, transparent: true, opacity: 0.6 });
+            const stars = new THREE.Points(starsGeo, starsMat);
+            scene.add(stars);
+
+            // ========== POSICIONAR CHAVES ==========
+            keys = [];
+            const keyPositions = getValidKeyPositions(3);
+
+            keyPositions.forEach((pos, i) => {
+                const key = createKey();
+                key.position.set(pos.x, 2, pos.z);
+                key.userData = { index: i, collected: false, bobOffset: Math.random() * Math.PI * 2 };
+                scene.add(key);
+                keys.push(key);
+            });
+
+            // Posicionar jogador no início (célula 1,1)
+            const startX = (1 - MAZE_SIZE/2 + 0.5) * CELL_SIZE;
+            const startZ = (1 - MAZE_SIZE/2 + 0.5) * CELL_SIZE;
+            camera.position.set(startX, PLAYER_HEIGHT, startZ);
+            yaw = 0; pitch = 0;
+        }
+
+        function getValidKeyPositions(count) {
+            const valid = [];
+            for (let z = 2; z < MAZE_SIZE-2; z++) {
+                for (let x = 2; x < MAZE_SIZE-2; x++) {
+                    if (maze[z][x] === 0) {
+                        // Verificar se tem espaço ao redor
+                        let space = 0;
+                        for (let dz = -1; dz <= 1; dz++) {
+                            for (let dx = -1; dx <= 1; dx++) {
+                                if (maze[z+dz][x+dx] === 0) space++;
+                            }
+                        }
+                        if (space >= 5) {
+                            valid.push({
+                                x: (x - MAZE_SIZE/2 + 0.5) * CELL_SIZE,
+                                z: (z - MAZE_SIZE/2 + 0.5) * CELL_SIZE
+                            });
+                        }
+                    }
+                }
+            }
+            // Embaralhar e pegar os mais distantes do início
+            valid.sort((a, b) => (b.x**2 + b.z**2) - (a.x**2 + a.z**2));
+            return valid.slice(0, count);
+        }
+
+        function createKey() {
+            const group = new THREE.Group();
+
+            // Corpo da chave
+            const keyGeo = new THREE.TorusGeometry(0.6, 0.15, 8, 16);
+            const keyMat = new THREE.MeshStandardMaterial({
+                color: 0xffd700, emissive: 0xffaa00, emissiveIntensity: 0.5,
+                roughness: 0.2, metalness: 0.8
+            });
+            const ring = new THREE.Mesh(keyGeo, keyMat);
+            ring.rotation.x = -Math.PI / 2;
+            group.add(ring);
+
+            // Haste
+            const shaftGeo = new THREE.CylinderGeometry(0.1, 0.1, 1.5, 8);
+            const shaft = new THREE.Mesh(shaftGeo, keyMat);
+            shaft.position.set(0, 0.75, 0.6);
+            shaft.rotation.x = Math.PI / 2;
+            group.add(shaft);
+
+            // Dentes
+            for (let i = 0; i < 3; i++) {
+                const toothGeo = new THREE.BoxGeometry(0.15, 0.3, 0.4);
+                const tooth = new THREE.Mesh(toothGeo, keyMat);
+                tooth.position.set(0, 0.15, 1.1 + i * 0.35);
+                group.add(tooth);
+            }
+
+            // Partículas brilhantes
+            const particlesGeo = new THREE.BufferGeometry();
+            const partCount = 20;
+            const partPos = new Float32Array(partCount * 3);
+            for (let i = 0; i < partCount; i++) {
+                partPos[i*3] = (Math.random()-0.5)*2;
+                partPos[i*3+1] = (Math.random()-0.5)*2 + 1;
+                partPos[i*3+2] = (Math.random()-0.5)*2;
+            }
+            particlesGeo.setAttribute('position', new THREE.BufferAttribute(partPos, 3));
+            const particlesMat = new THREE.PointsMaterial({ color: 0xffff00, size: 0.15, transparent: true, opacity: 0.8 });
+            const particles = new THREE.Points(particlesGeo, particlesMat);
+            group.add(particles);
+            group.userData.particles = particles;
+
+            return group;
+        }
+
+        // ========== COLISÃO ==========
+        function checkCollision(x, z) {
+            const halfCell = CELL_SIZE / 2 - 0.5; // Margem de segurança
+            const gx = Math.floor((x + MAZE_SIZE/2 * CELL_SIZE) / CELL_SIZE);
+            const gz = Math.floor((z + MAZE_SIZE/2 * CELL_SIZE) / CELL_SIZE);
+
+            // Verificar célula atual e adjacentes
+            for (let dz = -1; dz <= 1; dz++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                    const cx = gx + dx, cz = gz + dz;
+                    if (cx >= 0 && cx < MAZE_SIZE && cz >= 0 && cz < MAZE_SIZE) {
+                        if (maze[cz][cx] === 1) {
+                            const wx = (cx - MAZE_SIZE/2 + 0.5) * CELL_SIZE;
+                            const wz = (cz - MAZE_SIZE/2 + 0.5) * CELL_SIZE;
+                            if (Math.abs(x - wx) < halfCell && Math.abs(z - wz) < halfCell) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        // ========== LOOP DO JOGO ==========
+        let lastTime = performance.now();
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+            const elapsed = clock.getElapsedTime();
+
+            if (!gameWon) {
+                // Movimento
+                const moveSpeed = MOVE_SPEED * delta;
+                direction.set(0, 0, 0);
+                if (keysPressed.w) direction.z -= 1;
+                if (keysPressed.s) direction.z += 1;
+                if (keysPressed.a) direction.x -= 1;
+                if (keysPressed.d) direction.x += 1;
+                direction.normalize();
+
+                // Aplicar rotação da câmera
+                const forward = new THREE.Vector3(
+                    Math.sin(yaw), 0, Math.cos(yaw)
+                ).normalize();
+                const right = new THREE.Vector3(
+                    Math.sin(yaw + Math.PI/2), 0, Math.cos(yaw + Math.PI/2)
+                ).normalize();
+
+                const moveX = (direction.z * forward.x + direction.x * right.x) * moveSpeed;
+                const moveZ = (direction.z * forward.z + direction.x * right.z) * moveSpeed;
+
+                // Verificar colisão separadamente para X e Z
+                const newX = camera.position.x + moveX;
+                const newZ = camera.position.z + moveZ;
+
+                if (!checkCollision(newX, camera.position.z)) {
+                    camera.position.x = newX;
+                }
+                if (!checkCollision(camera.position.x, newZ)) {
+                    camera.position.z = newZ;
+                }
+
+                // Atualizar rotação da câmera
+                camera.rotation.set(pitch, yaw, 0, 'YXZ');
+
+                // Timer
+                const time = Math.floor((Date.now() - startTime) / 1000);
+                const m = String(Math.floor(time / 60)).padStart(2, '0');
+                const s = String(time % 60).padStart(2, '0');
+                document.getElementById('timer').textContent = `${m}:${s}`;
+
+                // Animação das chaves
+                keys.forEach(key => {
+                    if (!key.userData.collected) {
+                        key.rotation.y += delta;
+                        key.position.y = 2 + Math.sin(elapsed * 2 + key.userData.bobOffset) * 0.3;
+                        key.userData.particles.rotation.y -= delta * 0.5;
+                    }
+                });
+
+                // Verificar coleta de chaves
+                keys.forEach(key => {
+                    if (!key.userData.collected) {
+                        const dist = camera.position.distanceTo(key.position);
+                        if (dist < 3) {
+                            collectKey(key);
+                        }
+                    }
+                });
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function collectKey(key) {
+            key.userData.collected = true;
+            keysFound++;
+
+            // Atualizar UI
+            const slots = document.querySelectorAll('.key-slot');
+            if (slots[key.userData.index]) {
+                slots[key.userData.index].classList.add('found');
+            }
+
+            // Animação de coleta
+            gsap.to(key.scale, { x: 2, y: 2, z: 2, duration: 0.3, ease: 'back.out(2)' });
+            gsap.to(key.position, { y: 6, duration: 0.5, ease: 'power2.out' });
+            gsap.to(key.userData.particles.material, { opacity: 0, duration: 0.5 });
+            gsap.to(key.rotation, { y: key.rotation.y + Math.PI * 4, duration: 0.5 });
+
+            setTimeout(() => {
+                scene.remove(key);
+            }, 500);
+
+            // Verificar vitória
+            if (keysFound >= 3) {
+                winGame();
+            }
+        }
+
+        function winGame() {
+            gameWon = true;
+            const finalTime = document.getElementById('timer').textContent;
+            document.getElementById('final-time').textContent = finalTime;
+            document.getElementById('win-screen').classList.add('visible');
+            releasePointerLock();
+        }
+
+        function resetGame() {
+            keysFound = 0;
+            gameWon = false;
+            startTime = Date.now();
+            document.getElementById('win-screen').classList.remove('visible');
+            document.querySelectorAll('.key-slot').forEach(s => s.classList.remove('found'));
+            generateMaze();
+            buildScene();
+            requestPointerLock();
+        }
+
+        // ========== REDIMENSIONAMENTO ==========
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ========== INICIAR ==========
+        generateMaze();
+        buildScene();
+        animate();
+
+        // Auto-lock pointer on first interaction
+        document.body.addEventListener('click', () => {
+            if (!pointerLocked && !gameWon) requestPointerLock();
+        }, { once: true });
+    </script>
+</body>
+</html>
