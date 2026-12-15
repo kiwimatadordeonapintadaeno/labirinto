@@ -142,7 +142,7 @@
         let jumpHeight = 0, jumpVelocity = 0, jumpQueued = false;
         let playerFloorY = 0;
         const EYE_STAND = EYE, EYE_CROUCH = 1.0, GRAVITY = 18, JUMP_FORCE = 7.2;
-        const STAIR_X = cx(12), STAIR_TOP_Z = cz(11) - 0.9, STAIR_BOTTOM_Z = cz(15) + 0.9, SECOND_FLOOR_Y = 3.2;
+        const STAIR_X = (12.5) * CELL, STAIR_TOP_Z = (11.5) * CELL - 0.9, STAIR_BOTTOM_Z = (15.5) * CELL + 0.9, SECOND_FLOOR_Y = 3.2;
         const npc = { mesh: null, x: 0, z: 0, rot: 0, path: [], target: null, mode: 'patrol', lastSeen: 0, repath: 0, start: null, legs: [] };
 
         // ========== THREE.JS ==========
