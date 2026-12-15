@@ -63,14 +63,14 @@
         </div>
         <div id="timer" class="panel">00:00</div>
     </div>
-    <div id="instructions">WASD para mover • Mouse para olhar • ESC para liberar mouse</div>
+    <div id="instructions">Clique na tela para jogar • WASD para mover • Mouse para olhar • ESC para liberar mouse</div>
     <div id="win-screen">
         <h1>🎉 VOCÊ VENCEU!</h1>
         <p>Tempo: <span id="final-time">00:00</span></p>
         <button onclick="resetGame()">Jogar Novamente</button>
     </div>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r158/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
     <script>
         // ========== CONFIGURAÇÃO ==========
@@ -98,11 +98,12 @@
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.2;
+        renderer.useLegacyLights = true;
         container.appendChild(renderer.domElement);
 
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x050508);
-        scene.fog = new THREE.FogExp2(0x050508, 0.015);
+        scene.fog = new THREE.FogExp2(0x050508, 0.012);
 
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 500);
         camera.position.y = PLAYER_HEIGHT;
@@ -132,7 +133,7 @@
         document.addEventListener('mousemove', onMouseMove);
 
         function requestPointerLock() {
-            renderer.domElement.requestPointerLock().catch(() => {});
+            try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {}
         }
         function releasePointerLock() {
             document.exitPointerLock();
@@ -140,6 +141,7 @@
         renderer.domElement.addEventListener('click', requestPointerLock);
         document.addEventListener('pointerlockchange', () => {
             pointerLocked = document.pointerLockElement === renderer.domElement;
+            if (!pointerLocked) for (const k in keysPressed) keysPressed[k] = false;
         });
 
         // ========== GERAÇÃO DO LABIRINTO (Recursive Backtracker) ==========
@@ -182,7 +184,7 @@
             // Chão
             const floorGeo = new THREE.PlaneGeometry(MAZE_SIZE * CELL_SIZE, MAZE_SIZE * CELL_SIZE);
             const floorMat = new THREE.MeshStandardMaterial({
-                color: 0x1a1a2e, roughness: 0.9, metalness: 0.1
+                color: 0x34344f, roughness: 0.9, metalness: 0.1
             });
             const floor = new THREE.Mesh(floorGeo, floorMat);
             floor.rotation.x = -Math.PI / 2;
@@ -192,7 +194,7 @@
             // Paredes
             const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
             const wallMat = new THREE.MeshStandardMaterial({
-                color: 0x2d2d44, roughness: 0.7, metalness: 0.2
+                color: 0x6a6a90, roughness: 0.7, metalness: 0.2
             });
 
             const wallGroup = new THREE.Group();
@@ -227,10 +229,10 @@
             scene.add(ceiling);
 
             // Iluminação
-            const ambient = new THREE.AmbientLight(0x444466, 0.6);
+            const ambient = new THREE.AmbientLight(0x8888aa, 0.9);
             scene.add(ambient);
 
-            const hemi = new THREE.HemisphereLight(0x6666aa, 0x111122, 0.8);
+            const hemi = new THREE.HemisphereLight(0x9999dd, 0x222233, 0.9);
             scene.add(hemi);
 
             // Luzes pontuais nas esquinas
@@ -252,6 +254,11 @@
             centerLight.castShadow = true;
             centerLight.shadow.mapSize.set(1024, 1024);
             scene.add(centerLight);
+
+            // Lanterna que acompanha o jogador
+            const lantern = new THREE.PointLight(0xffe2b0, 1.6, 45, 2);
+            camera.add(lantern);
+            scene.add(camera);
 
             // Skybox simples (estrelas)
             const starsGeo = new THREE.BufferGeometry();
@@ -278,7 +285,7 @@
             keyPositions.forEach((pos, i) => {
                 const key = createKey();
                 key.position.set(pos.x, 2, pos.z);
-                key.userData = { index: i, collected: false, bobOffset: Math.random() * Math.PI * 2 };
+                Object.assign(key.userData, { index: i, collected: false, bobOffset: Math.random() * Math.PI * 2 });
                 scene.add(key);
                 keys.push(key);
             });
@@ -291,7 +298,7 @@
             const startX = (1 - MAZE_SIZE/2 + 0.5) * CELL_SIZE;
             const startZ = (1 - MAZE_SIZE/2 + 0.5) * CELL_SIZE;
             camera.position.set(startX, PLAYER_HEIGHT, startZ);
-            yaw = 0; pitch = 0;
+            yaw = maze[1][2] === 0 ? -Math.PI / 2 : Math.PI; pitch = 0;
             console.log('Posição inicial do player:', startX, startZ);
         }
 
