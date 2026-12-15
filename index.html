@@ -74,7 +74,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
     <script>
         // ========== CONFIGURAÇÃO ==========
-        const MAZE_SIZE = 15; // Tamanho ímpar para algoritmo perfeito
+        const MAZE_SIZE = 15;
         const CELL_SIZE = 8;
         const WALL_HEIGHT = 10;
         const PLAYER_HEIGHT = 2.5;
@@ -109,7 +109,6 @@
 
         // ========== CONTROLES ==========
         const keysPressed = { w: false, a: false, s: false, d: false };
-        const velocity = new THREE.Vector3();
         const direction = new THREE.Vector3();
 
         document.addEventListener('keydown', (e) => {
@@ -146,7 +145,7 @@
         // ========== GERAÇÃO DO LABIRINTO (Recursive Backtracker) ==========
         function generateMaze() {
             const size = MAZE_SIZE;
-            maze = Array(size).fill(null).map(() => Array(size).fill(1)); // 1 = parede, 0 = caminho
+            maze = Array(size).fill(null).map(() => Array(size).fill(1));
 
             function carve(x, z) {
                 maze[z][x] = 0;
@@ -154,19 +153,31 @@
                 for (const [dx, dz] of dirs) {
                     const nx = x + dx, nz = z + dz;
                     if (nx > 0 && nx < size-1 && nz > 0 && nz < size-1 && maze[nz][nx] === 1) {
+                        maze[nz][nx] = 0;
                         maze[z + dz/2][x + dx/2] = 0;
                         carve(nx, nz);
                     }
                 }
             }
             carve(1, 1);
+
+            // Debug: contar células de caminho
+            let pathCount = 0;
+            for (let z = 0; z < size; z++) {
+                for (let x = 0; x < size; x++) {
+                    if (maze[z][x] === 0) pathCount++;
+                }
+            }
+            console.log('Labirinto gerado:', pathCount, 'células de caminho');
             return maze;
         }
 
         // ========== CRIAÇÃO DA CENA 3D ==========
         function buildScene() {
-            // Limpar cena anterior
-            scene.clear();
+            // Limpar cena anterior mantendo luzes básicas
+            while(scene.children.length > 0) {
+                scene.remove(scene.children[0]);
+            }
 
             // Chão
             const floorGeo = new THREE.PlaneGeometry(MAZE_SIZE * CELL_SIZE, MAZE_SIZE * CELL_SIZE);
@@ -185,6 +196,7 @@
             });
 
             const wallGroup = new THREE.Group();
+            let wallCount = 0;
             for (let z = 0; z < MAZE_SIZE; z++) {
                 for (let x = 0; x < MAZE_SIZE; x++) {
                     if (maze[z][x] === 1) {
@@ -197,12 +209,14 @@
                         wall.castShadow = true;
                         wall.receiveShadow = true;
                         wallGroup.add(wall);
+                        wallCount++;
                     }
                 }
             }
             scene.add(wallGroup);
+            console.log('Paredes criadas:', wallCount);
 
-            // Teto (opcional, para sombreamento)
+            // Teto
             const ceilingGeo = new THREE.PlaneGeometry(MAZE_SIZE * CELL_SIZE, MAZE_SIZE * CELL_SIZE);
             const ceilingMat = new THREE.MeshStandardMaterial({
                 color: 0x0a0a12, side: THREE.BackSide
@@ -213,19 +227,19 @@
             scene.add(ceiling);
 
             // Iluminação
-            const ambient = new THREE.AmbientLight(0x444466, 0.4);
+            const ambient = new THREE.AmbientLight(0x444466, 0.6);
             scene.add(ambient);
 
-            const hemi = new THREE.HemisphereLight(0x6666aa, 0x111122, 0.6);
+            const hemi = new THREE.HemisphereLight(0x6666aa, 0x111122, 0.8);
             scene.add(hemi);
 
-            // Luzes pontuais nas esquinas para atmosfera
+            // Luzes pontuais nas esquinas
             const lightPositions = [
                 [-1, -1], [1, -1], [-1, 1], [1, 1]
             ].map(([x, z]) => [x * (MAZE_SIZE/2) * CELL_SIZE * 0.8, z * (MAZE_SIZE/2) * CELL_SIZE * 0.8]);
 
             lightPositions.forEach(([x, z]) => {
-                const light = new THREE.PointLight(0xffd700, 0.8, 60, 2);
+                const light = new THREE.PointLight(0xffd700, 1, 80, 2);
                 light.position.set(x, 8, z);
                 light.castShadow = true;
                 light.shadow.mapSize.set(512, 512);
@@ -233,8 +247,8 @@
             });
 
             // Luz central
-            const centerLight = new THREE.PointLight(0xffaa00, 1.5, 80, 2);
-            centerLight.position.set(0, 10, 0);
+            const centerLight = new THREE.PointLight(0xffaa00, 2, 100, 2);
+            centerLight.position.set(0, 12, 0);
             centerLight.castShadow = true;
             centerLight.shadow.mapSize.set(1024, 1024);
             scene.add(centerLight);
@@ -259,6 +273,7 @@
             // ========== POSICIONAR CHAVES ==========
             keys = [];
             const keyPositions = getValidKeyPositions(3);
+            console.log('Posições das chaves:', keyPositions);
 
             keyPositions.forEach((pos, i) => {
                 const key = createKey();
@@ -268,11 +283,16 @@
                 keys.push(key);
             });
 
-            // Posicionar jogador no início (célula 1,1)
+            // Posicionar jogador no início (célula 1,1) - GARANTIR que é caminho
+            if (maze[1][1] !== 0) {
+                console.error('ERRO: Posição inicial (1,1) não é caminho!');
+                maze[1][1] = 0;
+            }
             const startX = (1 - MAZE_SIZE/2 + 0.5) * CELL_SIZE;
             const startZ = (1 - MAZE_SIZE/2 + 0.5) * CELL_SIZE;
             camera.position.set(startX, PLAYER_HEIGHT, startZ);
             yaw = 0; pitch = 0;
+            console.log('Posição inicial do player:', startX, startZ);
         }
 
         function getValidKeyPositions(count) {
@@ -280,7 +300,6 @@
             for (let z = 2; z < MAZE_SIZE-2; z++) {
                 for (let x = 2; x < MAZE_SIZE-2; x++) {
                     if (maze[z][x] === 0) {
-                        // Verificar se tem espaço ao redor
                         let space = 0;
                         for (let dz = -1; dz <= 1; dz++) {
                             for (let dx = -1; dx <= 1; dx++) {
@@ -296,7 +315,6 @@
                     }
                 }
             }
-            // Embaralhar e pegar os mais distantes do início
             valid.sort((a, b) => (b.x**2 + b.z**2) - (a.x**2 + a.z**2));
             return valid.slice(0, count);
         }
@@ -304,7 +322,6 @@
         function createKey() {
             const group = new THREE.Group();
 
-            // Corpo da chave
             const keyGeo = new THREE.TorusGeometry(0.6, 0.15, 8, 16);
             const keyMat = new THREE.MeshStandardMaterial({
                 color: 0xffd700, emissive: 0xffaa00, emissiveIntensity: 0.5,
@@ -314,14 +331,12 @@
             ring.rotation.x = -Math.PI / 2;
             group.add(ring);
 
-            // Haste
             const shaftGeo = new THREE.CylinderGeometry(0.1, 0.1, 1.5, 8);
             const shaft = new THREE.Mesh(shaftGeo, keyMat);
             shaft.position.set(0, 0.75, 0.6);
             shaft.rotation.x = Math.PI / 2;
             group.add(shaft);
 
-            // Dentes
             for (let i = 0; i < 3; i++) {
                 const toothGeo = new THREE.BoxGeometry(0.15, 0.3, 0.4);
                 const tooth = new THREE.Mesh(toothGeo, keyMat);
@@ -329,7 +344,6 @@
                 group.add(tooth);
             }
 
-            // Partículas brilhantes
             const particlesGeo = new THREE.BufferGeometry();
             const partCount = 20;
             const partPos = new Float32Array(partCount * 3);
@@ -349,11 +363,10 @@
 
         // ========== COLISÃO ==========
         function checkCollision(x, z) {
-            const halfCell = CELL_SIZE / 2 - 0.5; // Margem de segurança
+            const halfCell = CELL_SIZE / 2 - 0.5;
             const gx = Math.floor((x + MAZE_SIZE/2 * CELL_SIZE) / CELL_SIZE);
             const gz = Math.floor((z + MAZE_SIZE/2 * CELL_SIZE) / CELL_SIZE);
 
-            // Verificar célula atual e adjacentes
             for (let dz = -1; dz <= 1; dz++) {
                 for (let dx = -1; dx <= 1; dx++) {
                     const cx = gx + dx, cz = gz + dz;
@@ -372,7 +385,6 @@
         }
 
         // ========== LOOP DO JOGO ==========
-        let lastTime = performance.now();
         const clock = new THREE.Clock();
 
         function animate() {
@@ -390,7 +402,6 @@
                 if (keysPressed.d) direction.x += 1;
                 direction.normalize();
 
-                // Aplicar rotação da câmera
                 const forward = new THREE.Vector3(
                     Math.sin(yaw), 0, Math.cos(yaw)
                 ).normalize();
@@ -401,7 +412,6 @@
                 const moveX = (direction.z * forward.x + direction.x * right.x) * moveSpeed;
                 const moveZ = (direction.z * forward.z + direction.x * right.z) * moveSpeed;
 
-                // Verificar colisão separadamente para X e Z
                 const newX = camera.position.x + moveX;
                 const newZ = camera.position.z + moveZ;
 
@@ -448,13 +458,11 @@
             key.userData.collected = true;
             keysFound++;
 
-            // Atualizar UI
             const slots = document.querySelectorAll('.key-slot');
             if (slots[key.userData.index]) {
                 slots[key.userData.index].classList.add('found');
             }
 
-            // Animação de coleta
             gsap.to(key.scale, { x: 2, y: 2, z: 2, duration: 0.3, ease: 'back.out(2)' });
             gsap.to(key.position, { y: 6, duration: 0.5, ease: 'power2.out' });
             gsap.to(key.userData.particles.material, { opacity: 0, duration: 0.5 });
@@ -464,7 +472,6 @@
                 scene.remove(key);
             }, 500);
 
-            // Verificar vitória
             if (keysFound >= 3) {
                 winGame();
             }
@@ -497,11 +504,11 @@
         });
 
         // ========== INICIAR ==========
+        console.log('Iniciando jogo...');
         generateMaze();
         buildScene();
         animate();
 
-        // Auto-lock pointer on first interaction
         document.body.addEventListener('click', () => {
             if (!pointerLocked && !gameWon) requestPointerLock();
         }, { once: true });
