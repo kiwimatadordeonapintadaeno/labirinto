@@ -84,7 +84,7 @@
     <div id="crosshair"></div>
     <div id="msg"></div>
     <div id="caught">O Seu Bento te pegou!</div>
-    <div id="instructions">Clique na tela para jogar • WASD/setas: andar • Shift: correr • Mouse: olhar • ESC solta o mouse<br>Entre na casa do Seu Bento, ache as 3 chaves e abra os 3 cadeados do porão. Não deixe ele te ver!</div>
+    <div id="instructions">Clique na tela para jogar • WASD/setas: andar • Shift: correr • Espaço: pular • Ctrl: agachar • Mouse: olhar • ESC solta o mouse<br>Explore o quintal, entre pelas janelas ou pela porta e encontre as 3 chaves.</div>
     <div id="win-screen">
         <h1>Você entrou no porão do Seu Bento!</h1>
         <p>Tempo: <span id="final-time">00:00</span> • Vezes que foi pego: <span id="final-caught">0</span></p>
@@ -107,7 +107,7 @@
             "------------S------------",
             "ffffffffffff-ffffffffffff",
             "fgxgggggggg---ggggggggxgf",
-            "fgggg#######.#######ggggf",
+            "fgggg##w#w##.##w#w#ggggf",
             "fghgg#W::::#.#,,,CF#ggggf",
             "fgggg#B::k:#.#,,,,,#ggggf",
             "fgggg#B::::..,,TT,k#gghgf",
@@ -139,6 +139,10 @@
         let startTime = Date.now(), gameWon = false, pointerLocked = false, caughtCount = 0, frozen = false;
         let door = null, padlocks = [], doorCell = null, startPos = null;
         let yaw = Math.PI, pitch = 0;
+        let jumpHeight = 0, jumpVelocity = 0, jumpQueued = false;
+        let playerFloorY = 0;
+        const EYE_STAND = EYE, EYE_CROUCH = 1.0, GRAVITY = 18, JUMP_FORCE = 7.2;
+        const STAIR_X = cx(12), STAIR_TOP_Z = cz(11) - 0.9, STAIR_BOTTOM_Z = cz(15) + 0.9, SECOND_FLOOR_Y = 3.2;
         const npc = { mesh: null, x: 0, z: 0, rot: 0, path: [], target: null, mode: 'patrol', lastSeen: 0, repath: 0, start: null, legs: [] };
 
         // ========== THREE.JS ==========
@@ -154,8 +158,11 @@
 
         // ========== CONTROLES ==========
         const pressed = {};
-        const KEYMAP = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', ShiftLeft: 'run', ShiftRight: 'run' };
-        document.addEventListener('keydown', e => { if (KEYMAP[e.code]) { pressed[KEYMAP[e.code]] = true; e.preventDefault(); } });
+        const KEYMAP = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', ShiftLeft: 'run', ShiftRight: 'run', ControlLeft: 'crouch', ControlRight: 'crouch' };
+        document.addEventListener('keydown', e => {
+            if (KEYMAP[e.code]) { pressed[KEYMAP[e.code]] = true; e.preventDefault(); }
+            if (e.code === 'Space') { if (!e.repeat) jumpQueued = true; e.preventDefault(); }
+        });
         document.addEventListener('keyup', e => { if (KEYMAP[e.code]) pressed[KEYMAP[e.code]] = false; });
         document.addEventListener('mousemove', e => {
             if (!pointerLocked || gameWon) return;
@@ -379,11 +386,34 @@
                     if (ch === 'S') startPos = { x: cx(c), z: cz(r) };
                 }
             }
-            // Janelas na fachada (decoração)
+            // Janelas atravessáveis na fachada: moldura e peitoril baixo.
             for (const c of [7, 9, 15, 17]) {
-                box(1.2, 1.0, 0.05, 0x9fd6f5, cx(c), 1.7, HOUSE.r0 * CELL - 0.02, { roughness: 0.1, metalness: 0.3 });
-                box(1.4, 0.1, 0.1, 0xf4f4f0, cx(c), 1.15, HOUSE.r0 * CELL - 0.05);
+                const wx = cx(c), wz = HOUSE.r0 * CELL - 0.02;
+                box(1.25, 0.10, 0.16, 0xf4f4f0, wx, 0.72, wz);
+                box(0.10, 1.55, 0.14, 0xf4f4f0, wx - 0.62, 1.45, wz);
+                box(0.10, 1.55, 0.14, 0xf4f4f0, wx + 0.62, 1.45, wz);
+                box(1.35, 0.10, 0.14, 0xf4f4f0, wx, 2.22, wz);
+                box(1.08, 1.25, 0.025, 0x9fd6f5, wx, 1.48, wz + 0.08, { transparent: true, opacity: 0.18, roughness: 0.1, metalness: 0.2 });
             }
+
+            // Segundo andar: piso elevado, guarda-corpo e escada no corredor central.
+            const upperFloor = new THREE.Mesh(new THREE.PlaneGeometry(hw - 0.25, hd - 0.25), mat(0x9c6b3f));
+            upperFloor.rotation.x = -Math.PI / 2;
+            upperFloor.position.set(hx0 + hw / 2, SECOND_FLOOR_Y, hz0 + hd / 2);
+            scene.add(upperFloor);
+            box(hw - 0.4, 0.12, 0.12, 0x5a3d22, hx0 + hw / 2, SECOND_FLOOR_Y + 0.65, hz0 + 0.25);
+            box(hw - 0.4, 0.12, 0.12, 0x5a3d22, hx0 + hw / 2, SECOND_FLOOR_Y + 0.65, hz0 + hd - 0.25);
+            box(0.12, 0.12, hd - 0.5, 0x5a3d22, hx0 + 0.25, SECOND_FLOOR_Y + 0.65, hz0 + hd / 2);
+            box(0.12, 0.12, hd - 0.5, 0x5a3d22, hx0 + hw - 0.25, SECOND_FLOOR_Y + 0.65, hz0 + hd / 2);
+            const stairStart = STAIR_BOTTOM_Z, stairEnd = STAIR_TOP_Z, stairCount = 9;
+            for (let i = 0; i < stairCount; i++) {
+                const progress = (i + 1) / stairCount;
+                const stepZ = stairStart - (stairStart - stairEnd) * (i + 0.5) / stairCount;
+                const stepY = SECOND_FLOOR_Y * progress;
+                box(1.45, 0.16, (stairStart - stairEnd) / stairCount + 0.04, 0x80532f, STAIR_X, stepY - 0.08, stepZ);
+            }
+            box(0.12, SECOND_FLOOR_Y, 0.12, 0x5a3d22, STAIR_X - 0.78, SECOND_FLOOR_Y / 2, (stairStart + stairEnd) / 2);
+            box(0.12, SECOND_FLOOR_Y, 0.12, 0x5a3d22, STAIR_X + 0.78, SECOND_FLOOR_Y / 2, (stairStart + stairEnd) / 2);
             // Porta da frente aberta
             const fd = new THREE.Group(); fd.position.set(cx(12) - 0.55, 0, cz(5) - CELL / 2 + 0.06);
             const fdp = box(1.1, 2.2, 0.08, 0x3d5e8a, 0.55, 1.1, 0, null, fd);
@@ -421,7 +451,8 @@
         }
 
         function resetPositions() {
-            camera.position.set(startPos.x, EYE, startPos.z);
+            playerFloorY = 0; jumpHeight = 0; jumpVelocity = 0; jumpQueued = false;
+            camera.position.set(startPos.x, EYE_STAND, startPos.z);
             yaw = Math.PI; pitch = 0;
             npc.x = cx(npc.start.c); npc.z = cz(npc.start.r); npc.rot = 0;
             npc.mode = 'patrol'; npc.path = []; npc.target = null;
@@ -453,15 +484,24 @@
         }
 
         // ========== COLISÃO ==========
-        function solidAt(x, z) {
+        function solidAt(x, z, level = playerFloorY) {
             const c = Math.floor(x / CELL), r = Math.floor(z / CELL);
             const ch = at(r, c);
+            if (level > 1.5) return !inHouse(r, c);
             if (SOLID.includes(ch)) return true;
             if (ch === 'X') return !doorOpen || Math.abs(x - cx(c)) > 0.55;
             return false;
         }
-        function blocked(x, z) {
-            return solidAt(x - R, z - R) || solidAt(x + R, z - R) || solidAt(x - R, z + R) || solidAt(x + R, z + R);
+        function blocked(x, z, level = playerFloorY) {
+            return solidAt(x - R, z - R, level) || solidAt(x + R, z - R, level) || solidAt(x - R, z + R, level) || solidAt(x + R, z + R, level);
+        }
+        function floorHeightAt(x, z) {
+            if (Math.abs(x - STAIR_X) < 0.92 && z >= STAIR_TOP_Z && z <= STAIR_BOTTOM_Z) {
+                const progress = (STAIR_BOTTOM_Z - z) / (STAIR_BOTTOM_Z - STAIR_TOP_Z);
+                return Math.max(0, Math.min(SECOND_FLOOR_Y, progress * SECOND_FLOOR_Y));
+            }
+            const r = Math.floor(z / CELL), c = Math.floor(x / CELL);
+            return playerFloorY > 2.7 && inHouse(r, c) ? SECOND_FLOOR_Y : 0;
         }
 
         // ========== IA DO VIZINHO ==========
@@ -610,20 +650,30 @@
             if (!gameWon && !frozen) {
                 const fwd = (pressed.f ? 1 : 0) - (pressed.b ? 1 : 0);
                 const side = (pressed.r ? 1 : 0) - (pressed.l ? 1 : 0);
+                if (jumpQueued && jumpHeight <= 0.001 && !pressed.crouch) jumpVelocity = JUMP_FORCE;
+                jumpQueued = false;
+                const crouching = !!pressed.crouch;
                 if (fwd || side) {
                     started = true;
-                    const len = Math.hypot(fwd, side), sp = (pressed.run ? RUN : WALK) * dt / len;
+                    const len = Math.hypot(fwd, side), baseSpeed = crouching ? 1.7 : (pressed.run ? RUN : WALK), sp = baseSpeed * dt / len;
                     const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
                     const rx = Math.cos(yaw), rz = -Math.sin(yaw);
                     const mx = (fwd * fx + side * rx) * sp, mz = (fwd * fz + side * rz) * sp;
                     const p = camera.position;
                     if (!blocked(p.x + mx, p.z)) p.x += mx;
                     if (!blocked(p.x, p.z + mz)) p.z += mz;
+                    playerFloorY = floorHeightAt(p.x, p.z);
                     if (doorOpen && Math.abs(p.x - doorCell.x) < 0.9 && p.z > doorCell.z - CELL) {
                         const nx = p.x + (doorCell.x - p.x) * Math.min(1, dt * 6);
                         if (!blocked(nx, p.z)) p.x = nx;
                     }
                 }
+                if (jumpVelocity !== 0 || jumpHeight > 0) {
+                    jumpVelocity -= GRAVITY * dt;
+                    jumpHeight += jumpVelocity * dt;
+                    if (jumpHeight < 0) { jumpHeight = 0; jumpVelocity = 0; }
+                }
+                camera.position.y = playerFloorY + (crouching ? EYE_CROUCH : EYE_STAND) + jumpHeight;
                 camera.rotation.set(pitch, yaw, 0);
 
                 const time = Math.floor((Date.now() - startTime) / 1000);
@@ -640,7 +690,7 @@
 
                 if (started) updateNpc(dt, t);
                 checkDoor();
-                if (doorOpen && camera.position.z > doorCell.z - 0.3) winGame();
+                if (doorOpen && camera.position.z > doorCell.z - 0.3 && playerFloorY < 1.5) winGame();
             }
             renderer.render(scene, camera);
         }
