@@ -226,14 +226,91 @@
             "                                 ",
             "                                 "
         ];
-        const MAPS = [M0, M1];
+
+        // Melhoria #4: Mapa do Quarto Secreto do Bento (acessível movendo estante)
+        const M_SECRET = [
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "     #################     ",
+            "     #.................#     ",
+            "     #.###############.#     ",
+            "     #.#.............#.#     ",
+            "     #.#.###########.#.#     ",
+            "     #.#.#.........#.#.#     ",
+            "     #.#.#.#######.#.#.#     ",
+            "     #.#.#.#.....#.#.#.#     ",
+            "     #.#.#.#.###.#.#.#.#     ",
+            "     #...#.#.#...#...#...#     ",
+            "     #####.#.#.#.#.#.#####     ",
+            "     #.....#.#...#.#.....#     ",
+            "     #.#######.###.#######.#     ",
+            "     #.#...............#.#     ",
+            "     #.#################.#     ",
+            "     #...................#     ",
+            "     #####################     ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 "
+        ];
+
+        // Melhoria #4: Mapa do porão (nível -1) - área secreta
+        const M_BASEMENT = [
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "     #######################     ",
+            "     #.....................#     ",
+            "     #.###########.#########     ",
+            "     #.#.........#.#......##     ",
+            "     #.#.#######.#.#.####.##     ",
+            "     #.#.#.....#.#.#.#....##     ",
+            "     #.#.#.###.#.#.#.####.##     ",
+            "     #.#.#.#...#...#.#....##     ",
+            "     #...#.#.#.#.###.#.####.##     ",
+            "     #####.#.#.#.....#......##     ",
+            "     #.....#.#.#######.######     ",
+            "     #.#######.#............#     ",
+            "     #.#.......#########.####     ",
+            "     #.#.###############.#..#     ",
+            "     #.....................#     ",
+            "     #######################     ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 "
+        ];
+
+        const MAPS = [M_BASEMENT, M0, M1, M_SECRET]; // 0=porão, 1=térreo, 2=1º andar, 3=quarto secreto
         const ROWS = M0.length, COLS = M0[0].length;
         const HOUSE = { r0: 6, r1: 24, c0: 5, c1: 27 };
         const CELL = 2, FH = 3.2, R = 0.25;
+        // Escada térreo -> 1º andar
         const STAIR = { z0: 9 * CELL, z1: 13 * CELL };
-        const START = { r: 2, c: 16 }, BENTO_START = { L: 0, r: 16, c: 15 };
+        // Escada térreo -> porão (no escritório, onde fica a porta X)
+        const BASEMENT_STAIR = { z0: 22 * CELL, z1: 26 * CELL, x: cx(22) };
+        const START = { r: 2, c: 16 }, BENTO_START = { L: 2, r: 16, c: 15 }; // Bento começa no 1º andar (índice 2)
         const LOOK_SPEED = 0.002, GRAVITY = 18, JUMP_FORCE = 6.5;
-        const SPEED = { invasor: { walk: 4.0, run: 6.4, crouch: 1.8 }, vizinho: { walk: 4.0, run: 6.0, crouch: 1.8 } };
+        // Melhoria #4: Velocidades diferentes por andar (verticalidade)
+        const SPEED = {
+            invasor: { walk: 4.0, run: 6.4, crouch: 1.8 },
+            vizinho: { walk: 4.0, run: 6.0, crouch: 1.8 }
+        };
         const EYES = { invasor: { stand: 1.6, crouch: 1.0 }, vizinho: { stand: 2.0, crouch: 1.3 } };
         const NPC_PATROL = 2.0, NPC_CHASE = 4.9, NPC_FOV = Math.cos(Math.PI / 3);
         const LIVES = 3;
@@ -241,9 +318,19 @@
         const WALLISH = "#wv|X";
         const SOLID = "#fxh|v " + FURN;
         const TALL = "#v|WFE";
-        const FLOOR_COLORS = { '.': 0x3b2a1e, ',': 0x3a3936, ':': 0x3a2433, ';': 0x2a3a40, 'g': 0x1d3319, '=': 0x17171b, '-': 0x46433e, 'U': 0x3b2a1e };
+        const FLOOR_COLORS = { '.': 0x3b2a1e, ',': 0x3a3936, ':': 0x3a2433, ';': 0x2a3a40, 'g': 0x1d3319, '=': 0x17171b, '-': 0x46433e, 'U': 0x3b2a1e, 'D': 0x2a1a10 };
         const $ = id => document.getElementById(id);
+        // Níveis: 0=porão, 1=térreo, 2=1º andar, 3=quarto secreto
+        const LEVEL_BASEMENT = 0, LEVEL_GROUND = 1, LEVEL_UPPER = 2, LEVEL_SECRET = 3;
+        const MAPS = [M_BASEMENT, M0, M1, M_SECRET];
 
+        // Melhoria #4: Gameplay differences per floor
+        const LEVEL_MODIFIERS = {
+            [LEVEL_BASEMENT]: { bentoSpeedMult: 1.3, visibilityMult: 0.6, fogDensity: 0.08, safeRoom: false },
+            [LEVEL_GROUND]: { bentoSpeedMult: 1.0, visibilityMult: 1.0, fogDensity: 0.04, safeRoom: false },
+            [LEVEL_UPPER]: { bentoSpeedMult: 0.9, visibilityMult: 1.2, fogDensity: 0.03, safeRoom: false },
+            [LEVEL_SECRET]: { bentoSpeedMult: 0.0, visibilityMult: 1.5, fogDensity: 0.02, safeRoom: true } // Bento não entra
+        };
         // ========== ESTADO ==========
         let mode = 'solo', role = 'invasor', isHost = true, running = false;
         let keys = [], spots = [], keysFound = 0, keysUsed = 0, unlocking = false, doorOpen = false;
@@ -256,6 +343,9 @@
         let flashOn = true, bentoMesh = null, kidMesh = null, flicker = null;
         let hiding = false; // Melhoria #2: jogador escondido (debaixo da cama / no guarda-roupa)
         let hideSpot = null; // { L, r, c, type: 'B'|'W' }
+        // Melhoria #4: Quarto secreto
+        let secretRoomOpen = false;
+        let secretRoomProgress = 0; // 0 a 1, animação da estante abrindo
         const npc = { x: 0, y: 0, z: 0, rot: 0, path: [], mode: 'patrol', lastSeen: 0, repath: 0 };
         const remote = { x: 0, y: 0, z: 0, rot: 0, crouch: false, moving: false, light: true, seen: false };
         const pending = {};
@@ -293,6 +383,10 @@
             }
             if (e.code === 'KeyG' && !e.repeat && running && role === 'invasor' && !frozen) {
                 useWireCutters();
+            }
+            // Melhoria #4: Interagir com estante para abrir quarto secreto
+            if (e.code === 'KeyR' && !e.repeat && running && role === 'invasor' && !frozen) {
+                tryOpenSecretRoom();
             }
         });
         document.addEventListener('keyup', e => { if (KEYMAP[e.code]) pressed[KEYMAP[e.code]] = false; });
@@ -367,13 +461,26 @@
         // ========== AJUDANTES ==========
         const cx = c => (c + 0.5) * CELL;
         const cz = r => (r + 0.5) * CELL;
-        const at = (L, r, c) => (r >= 0 && r < ROWS && c >= 0 && c < COLS) ? MAPS[L][r][c] : (L ? ' ' : '#');
+        const at = (L, r, c) => (r >= 0 && r < ROWS && c >= 0 && c < COLS && L >= 0 && L < MAPS.length) ? MAPS[L][r][c] : '#';
         const inHouse = (r, c) => r >= HOUSE.r0 && r <= HOUSE.r1 && c >= HOUSE.c0 && c <= HOUSE.c1;
-        const lvlOf = y => y > FH / 2 ? 1 : 0;
+        // Níveis: 0=porão, 1=térreo, 2=1º andar, 3=quarto secreto
+        const lvlOf = y => {
+            if (y < FH / 2) return LEVEL_BASEMENT;
+            if (y < FH * 1.5) return LEVEL_GROUND;
+            if (y < FH * 2.5) return LEVEL_UPPER;
+            return LEVEL_SECRET;
+        };
         const stairH = z => Math.max(0, Math.min(1, (z - STAIR.z0) / (STAIR.z1 - STAIR.z0))) * FH;
+        const basementStairH = z => Math.max(0, Math.min(1, (z - BASEMENT_STAIR.z0) / (BASEMENT_STAIR.z1 - BASEMENT_STAIR.z0))) * FH;
         function floorH(x, z, y) {
-            const L = lvlOf(y), ch = at(L, Math.floor(z / CELL), Math.floor(x / CELL));
-            return ch === 'U' ? stairH(z) : L * FH;
+            const L = lvlOf(y);
+            const r = Math.floor(z / CELL), c = Math.floor(x / CELL);
+            const ch = at(L, r, c);
+            if (ch === 'U') return stairH(z);
+            // Escada do porão (marcar com 'D' no mapa do porão)
+            if (L === LEVEL_BASEMENT && ch === 'D') return basementStairH(z);
+            // Escada do quarto secreto (não tem, é acesso lateral)
+            return L * FH;
         }
         const mats = {};
         function mat(color, extra) {
@@ -665,7 +772,8 @@
             const walls = [], floors = [], slabs = [];
             const hz0 = HOUSE.r0 * CELL, hx0 = HOUSE.c0 * CELL;
             const hw = (HOUSE.c1 - HOUSE.c0 + 1) * CELL, hd = (HOUSE.r1 - HOUSE.r0 + 1) * CELL;
-            for (let L = 0; L < 2; L++) {
+            // Agora 3 níveis: 0=porão, 1=térreo, 2=1º andar
+            for (let L = 0; L < 3; L++) {
                 const base = L * FH;
                 for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
                     const ch = MAPS[L][r][c], x = cx(c), z = cz(r);
@@ -673,36 +781,53 @@
                     const edge = r === HOUSE.r0 || r === HOUSE.r1 || c === HOUSE.c0 || c === HOUSE.c1;
                     if (ch === '#') { walls.push([x, base + FH / 2, z, CELL, FH, CELL, edge ? 0x2e2620 : 0x4a4538]); continue; }
                     if (ch === '|') {
-                        if (L === 0) walls.push([x, FH / 2, z, CELL, FH, CELL, 0x2e2620]);
-                        else { walls.push([x, base + 0.5, z, 0.12, 1.0, CELL, 0x24170e]); walls.push([x, base + 1.0, z, 0.2, 0.08, CELL, 0x24170e]); }
+                        if (L === 1) walls.push([x, FH / 2, z, CELL, FH, CELL, 0x2e2620]);
+                        else if (L === 2) { walls.push([x, base + 0.5, z, 0.12, 1.0, CELL, 0x24170e]); walls.push([x, base + 1.0, z, 0.2, 0.08, CELL, 0x24170e]); }
                         continue;
                     }
                     if (ch === 'w' || ch === 'v') { buildWindow(L, r, c, ch === 'v'); continue; }
-                    if (ch === 'X') { buildDoor(r, c); continue; }
-                    if (L === 0 && ch !== 'U') floors.push([x, -0.01, z, CELL, 0.02, CELL, FLOOR_COLORS[floorTypeAt(0, r, c)]]);
+                    if (ch === 'X') { if (L === 1) buildDoor(r, c); continue; }
+                    if (ch === 'D') { /* escada do porão - tratada separadamente */ continue; }
+                    if (L === 0) floors.push([x, -0.01, z, CELL, 0.02, CELL, FLOOR_COLORS[floorTypeAt(0, r, c)]]);
+                    else if (L === 1 && ch !== 'U') floors.push([x, FH - 0.01, z, CELL, 0.02, CELL, FLOOR_COLORS[floorTypeAt(1, r, c)]]);
+                    else if (L === 2) floors.push([x, 2*FH - 0.01, z, CELL, 0.02, CELL, FLOOR_COLORS[floorTypeAt(2, r, c)]]);
                     if (FURN.includes(ch)) addFurniture(L, ch, r, c);
-                    else if (L === 0 && 'xhf'.includes(ch)) addOutdoor(ch, r, c);
+                    else if (L === 1 && 'xhf'.includes(ch)) addOutdoor(ch, r, c);
                 }
             }
-            // Laje entre os andares (piso de cima e forro de baixo), com o vão da escada aberto
+            // Lajes entre andares
+            // Laje térreo/porão (com vão para escada do porão)
             for (let r = HOUSE.r0; r <= HOUSE.r1; r++) for (let c = HOUSE.c0; c <= HOUSE.c1; c++) {
-                const ch = at(1, r, c);
-                if (ch === 'U') continue;
+                const ch1 = at(1, r, c), ch0 = at(0, r, c);
+                if (ch1 === 'U' || ch0 === 'D') continue; // vão das escadas
                 slabs.push([cx(c), FH - 0.1, cz(r), CELL, 0.2, CELL, FLOOR_COLORS[floorTypeAt(1, r, c)] || 0x3b2a1e]);
+            }
+            // Laje 1º andar/térreo (com vão para escada principal)
+            for (let r = HOUSE.r0; r <= HOUSE.r1; r++) for (let c = HOUSE.c0; c <= HOUSE.c1; c++) {
+                const ch = at(2, r, c);
+                if (ch === 'U') continue;
+                slabs.push([cx(c), 2*FH - 0.1, cz(r), CELL, 0.2, CELL, FLOOR_COLORS[floorTypeAt(2, r, c)] || 0x3b2a1e]);
             }
             instBoxes(walls); instBoxes(floors); instBoxes(slabs);
             // Forro do 1º andar e telhado
-            box(hw, 0.2, hd, 0x2a2622, hx0 + hw / 2, 2 * FH + 0.1, hz0 + hd / 2);
+            box(hw, 0.2, hd, 0x2a2622, hx0 + hw / 2, 3 * FH + 0.1, hz0 + hd / 2);
             const tri = new THREE.Shape();
             tri.moveTo(-hd / 2 - 0.8, 0); tri.lineTo(hd / 2 + 0.8, 0); tri.lineTo(0, 6); tri.lineTo(-hd / 2 - 0.8, 0);
             const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(tri, { depth: hw + 1.6, bevelEnabled: false }), mat(0x2a1512, { side: THREE.DoubleSide }));
-            roof.rotation.y = Math.PI / 2; roof.position.set(hx0 - 0.8, 2 * FH + 0.2, hz0 + hd / 2); scene.add(roof);
-            box(1.2, 4, 1.2, 0x3a2620, hx0 + hw * 0.78, 2 * FH + 3, hz0 + hd * 0.3);
-            // Escada: degraus subindo para o fundo da casa
+            roof.rotation.y = Math.PI / 2; roof.position.set(hx0 - 0.8, 3 * FH + 0.2, hz0 + hd / 2); scene.add(roof);
+            box(1.2, 4, 1.2, 0x3a2620, hx0 + hw * 0.78, 3 * FH + 3, hz0 + hd * 0.3);
+            // Escada principal: térreo -> 1º andar
             const steps = 10, sc = 17;
             for (let i = 0; i < steps; i++) {
                 const z0 = STAIR.z0 + (STAIR.z1 - STAIR.z0) * i / steps, h = FH * (i + 1) / steps;
-                box(CELL * 0.95, h, (STAIR.z1 - STAIR.z0) / steps + 0.02, 0x3b2a1e, cx(sc), h / 2, z0 + (STAIR.z1 - STAIR.z0) / steps / 2);
+                box(CELL * 0.95, h, (STAIR.z1 - STAIR.z0) / steps + 0.02, 0x3b2a1e, cx(sc), FH + h / 2, z0 + (STAIR.z1 - STAIR.z0) / steps / 2);
+            }
+            // Escada do porão: térreo -> porão
+            const bsteps = 10, bx = BASEMENT_STAIR.x;
+            for (let i = 0; i < bsteps; i++) {
+                const z0 = BASEMENT_STAIR.z0 + (BASEMENT_STAIR.z1 - BASEMENT_STAIR.z0) * i / bsteps;
+                const h = FH * (i + 1) / bsteps;
+                box(CELL * 0.95, h, (BASEMENT_STAIR.z1 - BASEMENT_STAIR.z0) / bsteps + 0.02, 0x2a1a10, bx, h / 2, z0 + (BASEMENT_STAIR.z1 - BASEMENT_STAIR.z0) / bsteps / 2);
             }
             // Porta da frente entreaberta
             const fd = new THREE.Group(); fd.position.set(cx(16) - 0.55, 0, cz(6) - CELL / 2 + 0.06);
@@ -718,14 +843,37 @@
             scene.add(new THREE.HemisphereLight(0x2a3550, 0x07070a, 0.22));
             scene.add(new THREE.AmbientLight(0x141420, 0.25));
             const moonL = new THREE.DirectionalLight(0x8fa3d9, 0.16); moonL.position.set(-30, 60, -60); scene.add(moonL);
-            const lamps = [[0, 10, 9], [0, 10, 22], [1, 18, 16], [1, 10, 22]];
+            // Lâmpadas em todos os 3 níveis
+            const lamps = [
+                [0, 10, 9], [0, 10, 22], // porão
+                [1, 10, 9], [1, 10, 22], [1, 18, 16], // térreo
+                [2, 10, 22] // 1º andar
+            ];
             lamps.forEach(([L, r, c], i) => {
                 const l = new THREE.PointLight(0xffa860, 0.55, 9, 2);
                 l.position.set(cx(c), L * FH + FH - 0.5, cz(r)); scene.add(l);
                 box(0.3, 0.15, 0.3, 0xffd8a0, cx(c), L * FH + FH - 0.3, cz(r), { emissive: 0xffb070, emissiveIntensity: 0.8 });
-                if (i === 2) flicker = l;
+                if (i === 2) flicker = l; // a que pisca no térreo
             });
             scene.add(camera);
+
+            // Melhoria #4: Renderizar quarto secreto se aberto
+            if (secretRoomOpen) {
+                const base = LEVEL_SECRET * FH;
+                for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+                    const ch = MAPS[LEVEL_SECRET][r][c], x = cx(c), z = cz(r);
+                    if (ch === ' ') continue;
+                    if (ch === '#') {
+                        box(CELL, FH, CELL, 0x1a100e, x, base + FH / 2, z);
+                        continue;
+                    }
+                    if (ch === '.') {
+                        box(CELL, 0.02, CELL, 0x2a1a10, x, base - 0.01, z);
+                    }
+                }
+                // Itens especiais no quarto secreto: diário, foto, etc.
+                addSecretRoomProps(base);
+            }
 
             spots.forEach((si, i) => {
                 const [L, r, c] = keySpotsAll[si];
@@ -760,6 +908,44 @@
                 box(w, 0.12, d, 0x7a776e, x, 0.95, z);
                 for (const o of [-0.7, 0, 0.7]) box(0.14, 1.2, 0.14, 0x7a776e, x + (horiz ? o : 0), 0.6, z + (horiz ? 0 : o));
             }
+        }
+
+        // Melhoria #4: Props narrativos no quarto secreto
+        function addSecretRoomProps(baseY) {
+            const g = new THREE.Group();
+            g.position.set(cx(16), baseY + 1.0, cz(16)); // centro aproximado
+            scene.add(g);
+            // Diário sobre a mesa
+            const bookMat = new THREE.MeshStandardMaterial({ color: 0x3a2a1a, roughness: 0.8 });
+            const book = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.4), bookMat);
+            book.position.set(-0.5, 1.0, 0);
+            g.add(book);
+            // Páginas
+            const pageMat = new THREE.MeshStandardMaterial({ color: 0xf5f0e0, roughness: 0.9 });
+            for (let i = 0; i < 5; i++) {
+                const p = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.005, 0.38), pageMat);
+                p.position.set(-0.5, 1.02 + i * 0.01, 0);
+                g.add(p);
+            }
+            // Foto rasgada na parede
+            const photoMat = new THREE.MeshStandardMaterial({
+                color: 0x8a7a6a, roughness: 0.7,
+                map: null // poderia carregar textura
+            });
+            const photo = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.5), photoMat);
+            photo.position.set(0, 1.5, -0.95);
+            photo.rotation.y = Math.PI;
+            g.add(photo);
+            // Bilhete no chão
+            const noteMat = new THREE.MeshStandardMaterial({ color: 0xe8e0c8, roughness: 0.9 });
+            const note = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.2), noteMat);
+            note.position.set(0.6, 0.03, 0.3);
+            note.rotation.x = -Math.PI / 2;
+            g.add(note);
+            // Luz suave no quarto
+            const secretLight = new THREE.PointLight(0xff6644, 0.4, 6, 2);
+            secretLight.position.set(cx(16), baseY + FH - 0.5, cz(16));
+            scene.add(secretLight);
         }
 
         function buildDoor(r, c) {
@@ -869,6 +1055,15 @@
             }
 
             const speed = npc.mode === 'chase' ? NPC_CHASE : NPC_PATROL;
+            // Melhoria #4: Modificadores por andar
+            const playerLevel = lvlOf(feetY + 0.2);
+            const mod = LEVEL_MODIFIERS[playerLevel] || LEVEL_MODIFIERS[LEVEL_GROUND];
+            const adjustedSpeed = speed * mod.bentoSpeedMult;
+            // Quarto secreto = safe room (Bento não entra)
+            if (playerLevel === LEVEL_SECRET && mod.safeRoom) {
+                npc.mode = 'patrol'; npc.path = [];
+            }
+
             let moving = false, tx, tz;
             while (npc.path.length && npc.path[0][1] === me[1] && npc.path[0][2] === me[2] && npc.path[0][0] !== me[0]) npc.path.shift();
             if (npc.mode === 'chase' && npc.path.length <= 1 && sees) { tx = p.x; tz = p.z; }
@@ -877,7 +1072,7 @@
                 const dx = tx - npc.x, dz = tz - npc.z, d = Math.hypot(dx, dz);
                 if (d < 0.08) { if (npc.path.length) npc.path.shift(); }
                 else {
-                    const step = Math.min(d, speed * dt);
+                    const step = Math.min(d, adjustedSpeed * dt);
                     npc.x += dx / d * step; npc.z += dz / d * step;
                     let diff = Math.atan2(dx, dz) - npc.rot;
                     npc.rot += Math.atan2(Math.sin(diff), Math.cos(diff)) * Math.min(1, dt * 10);
@@ -1017,6 +1212,25 @@
             // Vitória alternativa: se chegou na rua (fora da casa) com cerca cortada
             // Isso será verificado no loop principal
         }
+
+        // Melhoria #4: Tentar abrir quarto secreto (estante no 1º andar)
+        function tryOpenSecretRoom() {
+            if (secretRoomOpen) return;
+            const L = lvlOf(feetY + 0.2);
+            if (L !== LEVEL_UPPER) { say('Procure uma estante suspeita no 1º andar...'); return; }
+            const r = Math.floor(camera.position.z / CELL);
+            const c = Math.floor(camera.position.x / CELL);
+            // Procura estante 'E' adjacente
+            let found = false;
+            for (const [dr, dc] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]) {
+                if (at(LEVEL_UPPER, r+dr, c+dc) === 'E') { found = true; break; }
+            }
+            if (!found) { say('Nenhuma estante por perto para mover.'); return; }
+            secretRoomOpen = true;
+            say('A estante range e se move... revelando uma passagem secreta!', 3000);
+            // Reconstroi a cena para mostrar o quarto secreto
+            buildScene();
+        }
         function caught() {
             frozen = true; caughtCount++;
             if (mode === 'online') lives--;
@@ -1055,6 +1269,7 @@
             hiding = false; hideSpot = null; // Melhoria #2
             hasMasterKey = false; hasFuse = false; hasWireCutters = false; // Melhoria #3
             fuseUsed = false; wireCuttersUsed = false;
+            secretRoomOpen = false; secretRoomProgress = 0; // Melhoria #4
             $('hide-indicator').style.display = 'none';
             if (role === 'invasor') { camera.position.set(cx(START.c), EYES.invasor.stand, cz(START.r)); yaw = Math.PI; }
             else { camera.position.set(cx(BENTO_START.c), EYES.vizinho.stand, cz(BENTO_START.r)); yaw = 0; }
@@ -1081,9 +1296,9 @@
             running = true;
             $('role').textContent = mode === 'solo' ? 'Sozinho: você é o invasor' : (role === 'invasor' ? 'Online: você é o INVASOR' : 'Online: você é o SEU BENTO');
             $('instructions').style.opacity = 1;
-            $('instructions').innerHTML = 'Clique na tela • WASD: andar • Shift: correr • Espaço: pular • C: agachar • <b>F: lanterna</b> • <b>E: esconder</b> • <b>Q: fusível</b> • <b>G: cortador</b> • ESC solta o mouse<br>' +
+            $('instructions').innerHTML = 'Clique na tela • WASD: andar • Shift: correr • Espaço: pular • C: agachar • <b>F: lanterna</b> • <b>E: esconder</b> • <b>Q: fusível</b> • <b>G: cortador</b> • <b>R: interagir</b> • ESC solta o mouse<br>' +
                 (role === 'invasor'
-                    ? 'Ache os 3 itens: <b>Chave Mestra</b> (abre porão), <b>Fusível</b> (liga luz, Bento fica agressivo), <b>Cortador</b> (foge pela cerca). <b>Camas (B) e Guarda-roupas (W) = esconderijo.</b>'
+                    ? 'Ache os 3 itens: <b>Chave Mestra</b> (abre porão), <b>Fusível</b> (liga luz, Bento fica agressivo), <b>Cortador</b> (foge pela cerca). <b>Camas (B) e Guarda-roupas (W) = esconderijo.</b> Procure estantes suspeitas!'
                     : 'Você é o Seu Bento! Pegue o invasor ' + LIVES + ' vezes antes que ele abra o porão. Fique de olho nas lanternas.');
             setTimeout(() => { if (running) $('instructions').style.opacity = 0; }, 12000);
             say(role === 'invasor' ? 'Entre na casa sem ser visto...' : 'Proteja o porão!', 2500);
