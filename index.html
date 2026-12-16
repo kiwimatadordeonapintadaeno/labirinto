@@ -523,11 +523,16 @@
             m.userData.bulb.material = mat(on ? 0xfff1d0 : 0x333333, on ? { emissive: 0xfff1d0, emissiveIntensity: 1 } : null);
         }
         function createBento() {
-            return createPerson({ leg: 0.95, torso: 0.75, pants: 0x3a2a20, shoes: 0x111111, shirt: 0x1f4a33, extra: (g, y) => {
-                box(0.38, 0.12, 0.36, 0x9a9a9a, 0, y + 0.22, -0.02, null, g);
-                box(0.38, 0.3, 0.06, 0x9a9a9a, 0, y + 0.03, -0.18, null, g);
-                for (const sx of [-0.09, 0.09]) box(0.12, 0.09, 0.02, 0x111111, sx, y + 0.03, 0.185, null, g);
-                box(0.16, 0.04, 0.02, 0x6a3a2a, 0, y - 0.12, 0.18, null, g);
+            // Estética de vizinho assustador: cores desbotadas, proporções desequilibradas
+            return createPerson({ leg: 0.95, torso: 0.75, pants: 0x332820, shoes: 0x1a1510, shirt: 0x3e3e35, extra: (g, y) => {
+                // Chapéu ou cabelo desgrenhado
+                box(0.42, 0.15, 0.4, 0x1a1510, 0, y + 0.22, 0, null, g);
+                // Rosto mais "caído" / sujo
+                box(0.38, 0.3, 0.1, 0x9a8a7a, 0, y + 0.03, -0.18, null, g);
+                // Olhos fundos (olheiras)
+                for (const sx of [-0.09, 0.09]) box(0.12, 0.08, 0.02, 0x050505, sx, y + 0.03, 0.185, null, g);
+                // "Boca" ou expressão de resmungo
+                box(0.16, 0.04, 0.02, 0x4a2a2a, 0, y - 0.12, 0.18, null, g);
             }});
         }
         function createKid() {
