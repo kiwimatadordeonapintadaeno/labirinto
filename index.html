@@ -343,6 +343,34 @@
         let flashOn = true, bentoMesh = null, kidMesh = null, flicker = null;
         let hiding = false; // Melhoria #2: jogador escondido (debaixo da cama / no guarda-roupa)
         let hideSpot = null; // { L, r, c, type: 'B'|'W' }
+        // Melhoria #5: Sistema de áudio espacial
+        let audioContext = null;
+        let footstepsStep = 0; // contador para passos
+        let bentoBreathing = { low: 0, high: 0 }; // pulso da respiração
+        const ambientGain = { value: 0.1 }; // ganho geral ambiental
+        // Melhores para manter referência entre loops
+        const soundEffects = {
+            // Sons gravados como osciladores (fallback quando não há arquivos de áudio)
+            footsteps: new Map(), // armazenará oscilladores por tipo de superfície
+            bentoBreath: null,
+            tensionMusic: null,
+            doorSlam: null,
+            keyPick: null
+        };
+        const npc = { x: 0, y: 0, z: 0, rot: 0, path: [], mode: 'patrol', lastSeen: 0, repath: 0 };
+        const remote = { x: 0, y: 0, z: 0, rot: 0, crouch: false, moving: false, light: true, seen: false };
+        const pending = {};
+        let mode = 'solo', role = 'invasor', isHost = true, running = false;
+        let keys = [], spots = [], keysFound = 0, keysUsed = 0, unlocking = false, doorOpen = false;
+        // Melhoria #3: Itens únicos com propósito
+        let hasMasterKey = false, hasFuse = false, hasWireCutters = false;
+        let fuseUsed = false, wireCuttersUsed = false;
+        let lives = LIVES, over = false, frozen = false, caughtCount = 0, startTime = Date.now();
+        let door = null, padlocks = [], doorCell = null;
+        let yaw = Math.PI, pitch = 0, feetY = 0, jumpH = 0, jumpV = 0, jumpQueued = false, pointerLocked = false, started = false;
+        let flashOn = true, bentoMesh = null, kidMesh = null, flicker = null;
+        let hiding = false; // Melhoria #2: jogador escondido (debaixo da cama / no guarda-roupa)
+        let hideSpot = null; // { L, r, c, type: 'B'|'W' }
         // Melhoria #4: Quarto secreto
         let secretRoomOpen = false;
         let secretRoomProgress = 0; // 0 a 1, animação da estante abrindo
@@ -873,6 +901,21 @@
                 }
                 // Itens especiais no quarto secreto: diário, foto, etc.
                 addSecretRoomProps(base);
+            }
+
+            // Melhoria #5: Motor de áudio espacial
+            if (!audioContext) {
+                try { audioContext = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audioContext = null; }
+            }
+            if (audioContext && soundEffects.footsteps.size === 0) {
+                const stepFrequencies = { '#': { low: 120, high: 80 }, 'w': { low: 150, high: 100 }, 'v': { low: 200, high: 130 }, 'g': { low: 90, high: 60 }, '.': { low: 180, high: 110 }, 'f': { low: 220, high: 150 } };
+                for (const [surface, freqs] of Object.entries(stepFrequencies)) {
+                    const osc = audioContext.createOscillator();
+                    osc.type = 'sine'; osc.frequency.value = freqs.low;
+                    const gain = audioContext.createGain(); gain.gain.value = 0.05;
+                    osc.connect(gain); gain.connect(audioContext.destination); osc.start();
+                    soundEffects.footsteps.set(surface, { osc, gain });
+                }
             }
 
             spots.forEach((si, i) => {
