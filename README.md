@@ -1,6 +1,6 @@
 # O Porão do Seu Bento
 
-Jogo de furtividade em primeira pessoa: entre escondido na casa do vizinho, o Seu Bento, ache as 3 chaves douradas e abra os 3 cadeados da porta do porão. Se ele te vir, ele corre atrás de você!
+Jogo de terror e furtividade em primeira pessoa, à noite: entre escondido na casa de dois andares do vizinho, o Seu Bento, ache as 3 chaves douradas e abra os 3 cadeados da porta do porão. Se ele te vir, ele corre atrás de você!
 
 ## Modos
 
@@ -11,13 +11,15 @@ O online usa PeerJS (conexão direta entre os navegadores). Funciona pelo GitHub
 
 ## Controles
 
-- **WASD** ou **setas**: andar • **Shift**: correr • **Espaço**: pular • **C**: agachar
+- **WASD** ou **setas**: andar • **Shift**: correr • **Espaço**: pular • **C**: agachar • **F**: ligar/desligar a lanterna
 - **Mouse**: olhar • **ESC**: soltar o mouse
 
 ## Regras
 
-- Ache as **3 chaves** (sorteadas entre a casa e o quintal) e vá até a porta do porão, no fundo da sala: cada chave abre um cadeado.
-- O invasor pode entrar pelas **janelas** da frente e dos fundos; o Seu Bento não passa por elas.
+- A casa tem **térreo e 1º andar**, ligados por uma escada no corredor. O porão fica no escritório, no fundo do térreo.
+- Ache as **3 chaves** (sorteadas nos dois andares e no quintal, sempre pelo menos uma em cada andar) e vá até a porta do porão, no fundo da sala: cada chave abre um cadeado.
+- O invasor pode entrar pelas **janelas** abertas do térreo; o Seu Bento não passa por elas.
+- Está escuro: a **lanterna** ajuda a enxergar, mas o Seu Bento te vê de muito mais longe com ela ligada. A lanterna dos dois jogadores aparece para o outro no online.
 - O Seu Bento do computador enxerga à frente e ouve quem chega perto. Agachado, você faz menos barulho e é visto de mais perto.
 
 ## Outros jogos

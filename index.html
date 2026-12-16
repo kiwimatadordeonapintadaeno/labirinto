@@ -6,7 +6,7 @@
     <title>O Porão do Seu Bento</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { overflow: hidden; font-family: 'Segoe UI', sans-serif; background: #9fd0f0; }
+        body { overflow: hidden; font-family: 'Segoe UI', sans-serif; background: #05070d; }
         #canvas-container { width: 100vw; height: 100vh; }
         #ui {
             position: fixed; top: 20px; left: 20px; right: 20px;
@@ -14,26 +14,27 @@
             pointer-events: none; z-index: 10; gap: 10px;
         }
         .panel {
-            background: rgba(0, 0, 0, 0.75); border: 1px solid rgba(255, 215, 0, 0.3);
-            border-radius: 12px; padding: 12px 20px; color: #fff;
+            background: rgba(0, 0, 0, 0.7); border: 1px solid rgba(255, 190, 90, 0.25);
+            border-radius: 12px; padding: 12px 20px; color: #ddd;
         }
         #keys-panel { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
         .key-icon { width: 28px; height: 28px; }
-        .key-slot { opacity: 0.3; transition: opacity 0.3s, transform 0.2s; }
+        .key-slot { opacity: 0.25; transition: opacity 0.3s, transform 0.2s; }
         .key-slot.found { opacity: 1; transform: scale(1.1); }
-        #locks, #lives { color: #ffd700; font-weight: bold; margin-left: 6px; }
+        #locks, #lives, #lamp { color: #ffcf7a; font-weight: bold; margin-left: 6px; }
+        #lamp.off { color: #777; }
         #right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-        #timer { font-family: 'Courier New', monospace; font-size: 1.4rem; font-weight: bold; color: #ffd700; }
-        #role { font-size: 0.9rem; color: #ddd; }
+        #timer { font-family: 'Courier New', monospace; font-size: 1.4rem; font-weight: bold; color: #ffcf7a; }
+        #role { font-size: 0.9rem; color: #bbb; }
         #msg {
             position: fixed; top: 50%; left: 50%; transform: translate(-50%, 60px);
-            color: #fff; font-size: 1.1rem; text-align: center; text-shadow: 0 2px 6px #000;
+            color: #eee; font-size: 1.1rem; text-align: center; text-shadow: 0 2px 6px #000;
             pointer-events: none; z-index: 10; opacity: 0; transition: opacity 0.3s; width: min(90vw, 560px);
         }
         #msg.show { opacity: 1; }
         #alert {
             position: fixed; inset: 0; pointer-events: none; z-index: 9; opacity: 0; transition: opacity 0.25s;
-            box-shadow: inset 0 0 120px 40px rgba(200, 0, 0, 0.55);
+            box-shadow: inset 0 0 140px 50px rgba(160, 0, 0, 0.6);
         }
         #alert.on { opacity: 1; }
         #alert span {
@@ -41,14 +42,14 @@
             color: #ff4444; font-weight: bold; font-size: 1.4rem; text-shadow: 0 2px 6px #000; white-space: nowrap;
         }
         #crosshair {
-            position: fixed; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
-            border-radius: 50%; background: rgba(255,255,255,0.8); pointer-events: none; z-index: 10;
+            position: fixed; top: 50%; left: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px;
+            border-radius: 50%; background: rgba(255,255,255,0.6); pointer-events: none; z-index: 10;
         }
         #instructions {
             position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-            background: rgba(0, 0, 0, 0.75); border: 1px solid rgba(255, 215, 0, 0.3); border-radius: 8px;
-            padding: 12px 24px; color: #ddd; font-size: 0.9rem; text-align: center; width: min(92vw, 680px);
-            pointer-events: none; z-index: 10;
+            background: rgba(0, 0, 0, 0.7); border: 1px solid rgba(255, 190, 90, 0.25); border-radius: 8px;
+            padding: 12px 24px; color: #ccc; font-size: 0.9rem; text-align: center; width: min(92vw, 720px);
+            pointer-events: none; z-index: 10; transition: opacity 1s;
         }
         #caught {
             position: fixed; inset: 0; background: #000; color: #ff5555; z-index: 50;
@@ -57,31 +58,31 @@
         }
         #caught.on { opacity: 1; }
         .overlay {
-            position: fixed; inset: 0; background: rgba(5, 10, 20, 0.88);
+            position: fixed; inset: 0; background: rgba(3, 4, 8, 0.9);
             display: none; flex-direction: column; align-items: center; justify-content: center;
-            gap: 18px; z-index: 100; text-align: center; padding: 20px; color: #fff;
+            gap: 18px; z-index: 100; text-align: center; padding: 20px; color: #eee;
         }
         .overlay.visible { display: flex; }
-        .overlay h1 { color: #ffd700; font-size: 2.6rem; line-height: 1.1; }
-        .overlay p { font-size: 1.1rem; max-width: 560px; color: #ddd; }
+        .overlay h1 { color: #ffcf7a; font-size: 2.6rem; line-height: 1.1; }
+        .overlay p { font-size: 1.1rem; max-width: 560px; color: #bbb; }
         .card {
-            background: rgba(255,255,255,0.06); border: 1px solid rgba(255,215,0,0.25); border-radius: 12px;
+            background: rgba(255,255,255,0.05); border: 1px solid rgba(255,190,90,0.2); border-radius: 12px;
             padding: 16px; width: min(92vw, 460px); display: flex; flex-direction: column; gap: 10px;
         }
-        .card h2 { font-size: 1.05rem; color: #ffd700; }
+        .card h2 { font-size: 1.05rem; color: #ffcf7a; }
         .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
         button {
-            background: #ffd700; border: none; border-radius: 8px; min-height: 44px;
+            background: #ffcf7a; border: none; border-radius: 8px; min-height: 44px;
             padding: 10px 22px; font-size: 1rem; font-weight: bold; color: #000; cursor: pointer;
         }
-        button.alt { background: #2c3e5a; color: #fff; }
+        button.alt { background: #2a2f3d; color: #fff; }
         button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
         input {
             font-size: 16px; padding: 10px 12px; border-radius: 8px; border: 1px solid #556; min-height: 44px;
             width: 9em; text-transform: uppercase; text-align: center; letter-spacing: 0.2em; font-weight: bold;
         }
-        #net-status { min-height: 1.4em; color: #9fd0f0; font-size: 0.95rem; }
-        #room-code { font-size: 2rem; letter-spacing: 0.25em; color: #ffd700; font-weight: bold; }
+        #net-status { min-height: 1.4em; color: #9fb7e0; font-size: 0.95rem; }
+        #room-code { font-size: 2rem; letter-spacing: 0.25em; color: #ffcf7a; font-weight: bold; }
         @media (max-width: 600px) { .overlay h1 { font-size: 1.8rem; } .panel { padding: 10px 14px; } }
     </style>
 </head>
@@ -89,11 +90,12 @@
     <div id="canvas-container"></div>
     <div id="ui">
         <div id="keys-panel" class="panel">
-            <svg class="key-icon key-slot" viewBox="0 0 24 24" fill="none" stroke="#ffd700" stroke-width="2"><circle cx="7" cy="12" r="4"/><path d="M11 12h10M17 12v4M20 12v3"/></svg>
-            <svg class="key-icon key-slot" viewBox="0 0 24 24" fill="none" stroke="#ffd700" stroke-width="2"><circle cx="7" cy="12" r="4"/><path d="M11 12h10M17 12v4M20 12v3"/></svg>
-            <svg class="key-icon key-slot" viewBox="0 0 24 24" fill="none" stroke="#ffd700" stroke-width="2"><circle cx="7" cy="12" r="4"/><path d="M11 12h10M17 12v4M20 12v3"/></svg>
+            <svg class="key-icon key-slot" viewBox="0 0 24 24" fill="none" stroke="#ffcf7a" stroke-width="2"><circle cx="7" cy="12" r="4"/><path d="M11 12h10M17 12v4M20 12v3"/></svg>
+            <svg class="key-icon key-slot" viewBox="0 0 24 24" fill="none" stroke="#ffcf7a" stroke-width="2"><circle cx="7" cy="12" r="4"/><path d="M11 12h10M17 12v4M20 12v3"/></svg>
+            <svg class="key-icon key-slot" viewBox="0 0 24 24" fill="none" stroke="#ffcf7a" stroke-width="2"><circle cx="7" cy="12" r="4"/><path d="M11 12h10M17 12v4M20 12v3"/></svg>
             <span id="locks">🔒 3</span>
             <span id="lives"></span>
+            <span id="lamp">🔦 F</span>
         </div>
         <div id="right">
             <div id="timer" class="panel">00:00</div>
@@ -108,7 +110,7 @@
 
     <div id="menu" class="overlay visible">
         <h1>O Porão do Seu Bento</h1>
-        <p>Um jogador é o invasor: ache as 3 chaves e abra os 3 cadeados do porão. O outro é o vizinho, Seu Bento: pegue o invasor antes disso.</p>
+        <p>É noite. Um jogador é o invasor: ache as 3 chaves e abra os 3 cadeados do porão. O outro é o vizinho, Seu Bento: pegue o invasor antes disso.</p>
         <div class="card">
             <h2>Sozinho</h2>
             <div class="row"><button id="btn-solo">Jogar contra o computador</button></div>
@@ -152,59 +154,104 @@
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script>
     {
-        // ========== MAPA ==========
+        // ========== PLANTAS ==========
+        // M0 = térreo e lado de fora, M1 = 1º andar (espaço = vazio)
         // Fora: = rua  - calçada  g grama  f cerca  x árvore  h arbusto
-        // Casa: # parede  w janela (o invasor passa, o vizinho não)  X porta do porão (3 cadeados)
-        // Pisos: . madeira  , cozinha  : quarto  ; banheiro
-        // Móveis: B cama W guarda-roupa T mesa C balcão F geladeira O sofá V banheira E estante
-        // S início do invasor  k lugar possível de chave
-        const MAP = [
-            "=========================",
-            "=========================",
-            "------------S------------",
-            "ffffffffffff-ffffffffffff",
-            "fgxgggggggg---ggggggggxgf",
-            "fgggg##w#w##.##w####ggggf",
-            "fghgg#W::::#.#,,,CF#ggggf",
-            "fgggg#B::k:#.#,,,,,#ggggf",
-            "fgggg#B::::..,,TT,k#gghgf",
-            "fgggg#::::##.#,,TT,#ggggf",
-            "fgggg###.###.###.###ggkgf",
-            "fgggg#;;;;#.......E#ggggf",
-            "fhggg#V;k;..O.....k#ggggf",
-            "fgggg#V;;;#.O..T...#ggggf",
-            "fgggg######.O......#ghggf",
-            "fgggg#E.k..........#ggggf",
-            "fgggg#k....#######X#ggggf",
-            "fgggg###w###########ggggf",
-            "fggxgggggggggggggggggkggf",
-            "fgggggggggggggggggggggggf",
-            "fffffffffffffffffffffffff"
+        // Casa: # parede  w janela aberta (o invasor passa)  v janela com vidro  | parede/corrimão da escada
+        //       U escada  X porta do porão (3 cadeados)
+        // Pisos: . madeira  , cozinha/lavanderia  : quarto  ; banheiro
+        // Móveis (sempre encostados na parede): O sofá K TV E estante C balcão G fogão F geladeira
+        //       P vaso N pia V banheira M máquina de lavar D escrivaninha B cama W guarda-roupa
+        // k lugar possível de chave
+        const M0 = [
+            "=================================",
+            "=================================",
+            "---------------------------------",
+            "ffffffffffffffff-ffffffffffffffff",
+            "fggxgggggggggggg-ggggggggggggxggf",
+            "fgkggggghggggggg-ggggggghgggggggf",
+            "fgggg###w##w####.####w##w###ggggf",
+            "fgggg#E..K..E.#....,CCGC,F,#ggggf",
+            "fghgg#k.......#...#,,,,,,,C#ggggf",
+            "fgggg#........#.|U#,,,,,,,C#ggggf",
+            "fggggw..........|U#,,,,,,,,wggggf",
+            "fgggg#..........|U#,,,,,,,,#ggggf",
+            "fgggg#........#.|U#,,,,,,,,#gghgf",
+            "fgggg#.......k#..##,,,,,,,,#ggggf",
+            "fgxgg#..OOO...#....,,,,,,,k#ggggf",
+            "fgggg##########...##########ggggf",
+            "fgggg#;N;P#,MM#...#....DD.E#ggggf",
+            "fgggg#;;;;.,,,....#........#ggggf",
+            "fgggg#VV;;#,,k#............wggggf",
+            "fgggg##########...#.......k#ggggf",
+            "fgggg#...OO...#...#........#ggxgf",
+            "fggggw.....................#ggggf",
+            "fghgg#..k.....#...#.....#X##ggggf",
+            "fgggg#E...K...#...#EE...####ggggf",
+            "fgggg####w###########w######ggggf",
+            "fgggggggggggggggggggggggggggggggf",
+            "fggxggggggxgggggggggggggggggggkgf",
+            "fgggggggggggggggggggggggxgggggggf",
+            "fffffffffffffffffffffffffffffffff"
         ];
-        const ROWS = MAP.length, COLS = MAP[0].length;
-        const HOUSE = { r0: 5, r1: 17, c0: 5, c1: 19 };
-        const BENTO_START = { r: 13, c: 14 };
-        const CELL = 2, WALL_H = 3, R = 0.25;
+        const M1 = [
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "     ###v##v#########v##v###     ",
+            "     #:::::WW:#k..#W:::::::#     ",
+            "     #::::::::#..|#::::::BB#     ",
+            "     #::::::::#.|U#::::::::#     ",
+            "     vBB::::::#.|U#::::::::v     ",
+            "     #::::::::..|U#::::::::#     ",
+            "     #::::::::#.|U#:::::::k#     ",
+            "     #::::::::#...#::::::::#     ",
+            "     #Ek::::::#....:D:::E::#     ",
+            "     ##########...##########     ",
+            "     #:::::::E#...#;N;P#..k#     ",
+            "     #::::::::#....;;;;#...#     ",
+            "     #::::::::#...#VV;;#...#     ",
+            "     #BB::::::#...#######.##     ",
+            "     #::::::::#...#.OO.....#     ",
+            "     v::::::::.............#     ",
+            "     #::::::::#...#........v     ",
+            "     #::k:::W:#...#...k..K.#     ",
+            "     ####v###########v######     ",
+            "                                 ",
+            "                                 ",
+            "                                 ",
+            "                                 "
+        ];
+        const MAPS = [M0, M1];
+        const ROWS = M0.length, COLS = M0[0].length;
+        const HOUSE = { r0: 6, r1: 24, c0: 5, c1: 27 };
+        const CELL = 2, FH = 3.2, R = 0.25;
+        const STAIR = { z0: 9 * CELL, z1: 13 * CELL };
+        const START = { r: 2, c: 16 }, BENTO_START = { L: 0, r: 16, c: 15 };
         const LOOK_SPEED = 0.002, GRAVITY = 18, JUMP_FORCE = 6.5;
         const SPEED = { invasor: { walk: 4.0, run: 6.4, crouch: 1.8 }, vizinho: { walk: 4.0, run: 6.0, crouch: 1.8 } };
         const EYES = { invasor: { stand: 1.6, crouch: 1.0 }, vizinho: { stand: 2.0, crouch: 1.3 } };
-        const NPC_PATROL = 2.2, NPC_CHASE = 4.9, NPC_FOV = Math.cos(Math.PI / 3);
+        const NPC_PATROL = 2.0, NPC_CHASE = 4.9, NPC_FOV = Math.cos(Math.PI / 3);
         const LIVES = 3;
-        const FURN = "BWTCFOVE";
-        const TALL = "#WFE";
-        const SOLID = "#fxh" + FURN;
-        const FLOOR_COLORS = { '.': 0x9c6b3f, ',': 0xd2d0c4, ':': 0x6d5a7a, ';': 0x8fb6c4, 'g': 0x5b9a40, '=': 0x3a3a40, '-': 0xb9b3a6 };
+        const FURN = "OKECGFPNVMDBW";
+        const WALLISH = "#wv|X";
+        const SOLID = "#fxh|v " + FURN;
+        const TALL = "#v|WFE";
+        const FLOOR_COLORS = { '.': 0x3b2a1e, ',': 0x3a3936, ':': 0x3a2433, ';': 0x2a3a40, 'g': 0x1d3319, '=': 0x17171b, '-': 0x46433e, 'U': 0x3b2a1e };
         const $ = id => document.getElementById(id);
 
         // ========== ESTADO ==========
         let mode = 'solo', role = 'invasor', isHost = true, running = false;
-        let keys = [], keySpotsAll = [], spots = [], keysFound = 0, keysUsed = 0, unlocking = false, doorOpen = false;
+        let keys = [], spots = [], keysFound = 0, keysUsed = 0, unlocking = false, doorOpen = false;
         let lives = LIVES, over = false, frozen = false, caughtCount = 0, startTime = Date.now();
-        let door = null, padlocks = [], doorCell = null, startPos = null;
-        let yaw = Math.PI, pitch = 0, jumpH = 0, jumpV = 0, jumpQueued = false, pointerLocked = false, started = false;
-        let bentoMesh = null, kidMesh = null;
-        const npc = { x: 0, z: 0, rot: 0, path: [], mode: 'patrol', lastSeen: 0, repath: 0 };
-        const remote = { x: 0, y: 0, z: 0, rot: 0, crouch: false, moving: false, seen: false };
+        let door = null, padlocks = [], doorCell = null;
+        let yaw = Math.PI, pitch = 0, feetY = 0, jumpH = 0, jumpV = 0, jumpQueued = false, pointerLocked = false, started = false;
+        let flashOn = true, bentoMesh = null, kidMesh = null, flicker = null;
+        const npc = { x: 0, y: 0, z: 0, rot: 0, path: [], mode: 'patrol', lastSeen: 0, repath: 0 };
+        const remote = { x: 0, y: 0, z: 0, rot: 0, crouch: false, moving: false, light: true, seen: false };
         const pending = {};
 
         // ========== THREE.JS ==========
@@ -214,8 +261,13 @@
         renderer.useLegacyLights = true;
         $('canvas-container').appendChild(renderer.domElement);
         const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 400);
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 300);
         camera.rotation.order = 'YXZ';
+        // Lanterna do jogador
+        const flash = new THREE.SpotLight(0xfff1d0, 3.2, 28, 0.5, 0.45, 1.2);
+        flash.position.set(0.2, -0.15, 0);
+        const flashTarget = new THREE.Object3D(); flashTarget.position.set(0, -0.1, -1);
+        camera.add(flash); camera.add(flashTarget); flash.target = flashTarget;
 
         // ========== CONTROLES ==========
         const pressed = {};
@@ -224,6 +276,7 @@
             if (e.target.tagName === 'INPUT') return;
             if (KEYMAP[e.code]) { pressed[KEYMAP[e.code]] = true; e.preventDefault(); }
             if (e.code === 'Space') { if (!e.repeat) jumpQueued = true; e.preventDefault(); }
+            if (e.code === 'KeyF' && !e.repeat && running) setFlash(!flashOn);
         });
         document.addEventListener('keyup', e => { if (KEYMAP[e.code]) pressed[KEYMAP[e.code]] = false; });
         document.addEventListener('mousemove', e => {
@@ -239,6 +292,12 @@
             pointerLocked = document.pointerLockElement === renderer.domElement;
             if (!pointerLocked) for (const k in pressed) pressed[k] = false;
         });
+        function setFlash(on) {
+            flashOn = on;
+            flash.intensity = on ? 3.2 : 0;
+            $('lamp').classList.toggle('off', !on);
+            $('lamp').textContent = on ? '🔦 F' : '🔦 off';
+        }
 
         // ========== MENSAGENS ==========
         let msgTimer = null;
@@ -251,12 +310,18 @@
         // ========== AJUDANTES ==========
         const cx = c => (c + 0.5) * CELL;
         const cz = r => (r + 0.5) * CELL;
-        const at = (r, c) => (r >= 0 && r < ROWS && c >= 0 && c < COLS) ? MAP[r][c] : '#';
+        const at = (L, r, c) => (r >= 0 && r < ROWS && c >= 0 && c < COLS) ? MAPS[L][r][c] : (L ? ' ' : '#');
         const inHouse = (r, c) => r >= HOUSE.r0 && r <= HOUSE.r1 && c >= HOUSE.c0 && c <= HOUSE.c1;
+        const lvlOf = y => y > FH / 2 ? 1 : 0;
+        const stairH = z => Math.max(0, Math.min(1, (z - STAIR.z0) / (STAIR.z1 - STAIR.z0))) * FH;
+        function floorH(x, z, y) {
+            const L = lvlOf(y), ch = at(L, Math.floor(z / CELL), Math.floor(x / CELL));
+            return ch === 'U' ? stairH(z) : L * FH;
+        }
         const mats = {};
         function mat(color, extra) {
             const k = color + JSON.stringify(extra || {});
-            return mats[k] || (mats[k] = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.8, metalness: 0.05 }, extra)));
+            return mats[k] || (mats[k] = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.85, metalness: 0.05 }, extra)));
         }
         function box(w, h, d, color, x, y, z, extra, parent) {
             const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color, extra));
@@ -264,102 +329,134 @@
             (parent || scene).add(m);
             return m;
         }
-        function floorTypeAt(r, c) {
-            const ch = MAP[r][c];
+        // Muitas caixas iguais num só desenho (paredes, pisos, lajes)
+        const unitBox = new THREE.BoxGeometry(1, 1, 1);
+        function instBoxes(list) {
+            if (!list.length) return;
+            const m = new THREE.InstancedMesh(unitBox, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), list.length);
+            const o = new THREE.Object3D(), col = new THREE.Color();
+            list.forEach((b, i) => {
+                o.position.set(b[0], b[1], b[2]); o.scale.set(b[3], b[4], b[5]); o.updateMatrix();
+                m.setMatrixAt(i, o.matrix); m.setColorAt(i, col.setHex(b[6]));
+            });
+            scene.add(m);
+        }
+        function floorTypeAt(L, r, c) {
+            const ch = at(L, r, c);
             if (FLOOR_COLORS[ch] !== undefined) return ch;
-            for (const [dr, dc] of [[0,1],[0,-1],[1,0],[-1,0],[1,1],[-1,-1]]) {
-                const n = at(r + dr, c + dc);
-                if (FLOOR_COLORS[n] !== undefined && inHouse(r + dr, c + dc) === inHouse(r, c)) return n;
+            for (const [dr, dc] of [[0,1],[0,-1],[1,0],[-1,0],[1,1],[-1,-1],[1,-1],[-1,1]]) {
+                const n = at(L, r + dr, c + dc);
+                if (FLOOR_COLORS[n] !== undefined && n !== 'U' && inHouse(r + dr, c + dc) === inHouse(r, c)) return n;
             }
             return inHouse(r, c) ? '.' : 'g';
         }
-        for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (MAP[r][c] === 'k') keySpotsAll.push([r, c]);
+        const keySpotsAll = [];
+        for (let L = 0; L < 2; L++) for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (MAPS[L][r][c] === 'k') keySpotsAll.push([L, r, c]);
         function pickSpots() {
-            const idx = keySpotsAll.map((_, i) => i).sort(() => Math.random() - 0.5);
-            return idx.slice(0, 3);
-        }
-
-        // ========== MÓVEIS E OBJETOS ==========
-        function addFurniture(ch, r, c) {
-            const x = cx(c), z = cz(r), s = CELL * 0.96;
-            switch (ch) {
-                case 'B':
-                    box(s, 0.45, s, 0x6b4a2b, x, 0.225, z);
-                    box(s * 0.96, 0.2, s * 0.96, 0xe8d9b5, x, 0.55, z);
-                    if (at(r, c - 1) === '#') box(0.15, 1.1, s, 0x5a3d22, x - s / 2 + 0.07, 0.55, z);
-                    break;
-                case 'W':
-                    box(s, 2.3, s * 0.9, 0x5a3d22, x, 1.15, z);
-                    box(0.04, 2.0, 0.04, 0xc9a227, x, 1.15, z + s * 0.45, { metalness: 0.8 });
-                    break;
-                case 'T':
-                    box(s * 0.9, 0.08, s * 0.9, 0x8a5a33, x, 0.76, z);
-                    for (const [a, b] of [[-1,-1],[1,-1],[-1,1],[1,1]]) box(0.08, 0.72, 0.08, 0x5a3d22, x + a * s * 0.4, 0.36, z + b * s * 0.4);
-                    break;
-                case 'C':
-                    box(s, 0.9, s, 0xe9e4d8, x, 0.45, z);
-                    box(s, 0.05, s, 0x40403a, x, 0.92, z);
-                    box(s, 0.8, s * 0.5, 0xe9e4d8, x, 2.1, z - s * 0.25);
-                    break;
-                case 'F':
-                    box(s * 0.9, 1.9, s * 0.9, 0xbfe3e0, x, 0.95, z, { roughness: 0.3 });
-                    box(0.05, 0.6, 0.05, 0x888888, x - s * 0.3, 1.2, z + s * 0.46);
-                    break;
-                case 'O':
-                    box(s * 0.8, 0.45, s, 0x3e6e8e, x, 0.225, z);
-                    box(0.2, 0.5, s, 0x335c78, x - s * 0.3, 0.7, z);
-                    break;
-                case 'V':
-                    box(s, 0.6, s, 0xf4f4f4, x, 0.3, z, { roughness: 0.2 });
-                    box(s * 0.8, 0.02, s * 0.8, 0x5aa9d6, x, 0.55, z, { roughness: 0.1 });
-                    break;
-                case 'E':
-                    box(s, 2.2, s * 0.5, 0x4a3020, x, 1.1, z - s * 0.2);
-                    for (let i = 0; i < 3; i++) for (let j = 0; j < 5; j++) {
-                        const colors = [0xb03a2e, 0x2e6bb0, 0x3a9a4a, 0xd4a017, 0x7a3ab0];
-                        box(s * 0.16, 0.4, 0.3, colors[(i + j) % 5], x - s * 0.36 + j * s * 0.18, 0.5 + i * 0.65, z - s * 0.05);
-                    }
-                    break;
-                case 'x': {
-                    box(0.35, 2.2, 0.35, 0x6b4a2b, x, 1.1, z);
-                    const leaves = new THREE.Mesh(new THREE.SphereGeometry(1.4, 12, 10), mat(0x3f7f2f));
-                    leaves.position.set(x, 3.0, z); scene.add(leaves);
-                    break;
-                }
-                case 'h': {
-                    const b = new THREE.Mesh(new THREE.SphereGeometry(0.85, 10, 8), mat(0x4a8a35));
-                    b.position.set(x, 0.55, z); b.scale.y = 0.75; scene.add(b);
-                    break;
-                }
-                case 'f': {
-                    const horiz = at(r, c - 1) === 'f' || at(r, c + 1) === 'f';
-                    const w = horiz ? CELL : 0.12, d = horiz ? 0.12 : CELL;
-                    box(w, 0.12, d, 0xf4f4f0, x, 0.5, z);
-                    box(w, 0.12, d, 0xf4f4f0, x, 0.95, z);
-                    for (const o of [-0.7, 0, 0.7]) box(0.14, 1.2, 0.14, 0xf4f4f0, x + (horiz ? o : 0), 0.6, z + (horiz ? 0 : o));
-                    break;
-                }
+            // Pelo menos uma chave em cada andar
+            for (;;) {
+                const idx = keySpotsAll.map((_, i) => i).sort(() => Math.random() - 0.5).slice(0, 3);
+                const lv = idx.map(i => keySpotsAll[i][0]);
+                if (lv.includes(0) && lv.includes(1)) return idx;
             }
         }
 
-        // Janela aberta numa parede horizontal: peitoril baixo, laterais e verga
-        function buildWindow(r, c) {
-            const x = cx(c), z = cz(r), side = 0.4, sill = 0.45, top = 2.2;
-            const outerZ = at(r - 1, c) !== '#' && !inHouse(r - 1, c) ? z - CELL / 2 : z + CELL / 2;
-            box(CELL, sill, CELL, 0xd9c27a, x, sill / 2, z);
-            box(side, WALL_H, CELL, 0xd9c27a, x - CELL / 2 + side / 2, WALL_H / 2, z);
-            box(side, WALL_H, CELL, 0xd9c27a, x + CELL / 2 - side / 2, WALL_H / 2, z);
-            box(CELL, WALL_H - top, CELL, 0xd9c27a, x, top + (WALL_H - top) / 2, z);
-            const fz = outerZ + (outerZ < z ? -0.03 : 0.03);
-            box(CELL - 2 * side + 0.2, 0.1, 0.08, 0xf4f4f0, x, sill, fz);
-            box(CELL - 2 * side + 0.2, 0.1, 0.08, 0xf4f4f0, x, top, fz);
-            box(0.1, top - sill, 0.08, 0xf4f4f0, x - CELL / 2 + side, (top + sill) / 2, fz);
-            box(0.1, top - sill, 0.08, 0xf4f4f0, x + CELL / 2 - side, (top + sill) / 2, fz);
+        // ========== MÓVEIS (encostados na parede) ==========
+        function wallRot(L, r, c) {
+            if (WALLISH.includes(at(L, r - 1, c))) return 0;
+            if (WALLISH.includes(at(L, r + 1, c))) return Math.PI;
+            if (WALLISH.includes(at(L, r, c - 1))) return Math.PI / 2;
+            if (WALLISH.includes(at(L, r, c + 1))) return -Math.PI / 2;
+            return null;
+        }
+        function addFurniture(L, ch, r, c) {
+            const rot = wallRot(L, r, c);
+            const g = new THREE.Group();
+            g.position.set(cx(c), L * FH, cz(r));
+            g.rotation.y = rot === null ? 0 : rot;
+            scene.add(g);
+            const b = (w, h, d, color, x, y, z, extra) => box(w, h, d, color, x, y, z, extra, g);
+            const back = -0.95, wall = rot !== null;
+            switch (ch) {
+                case 'O': // sofá
+                    b(1.9, 0.45, 1.0, 0x4a1c1c, 0, 0.225, back + 0.6);
+                    b(1.9, 0.6, 0.25, 0x3d1616, 0, 0.7, back + 0.15);
+                    break;
+                case 'K': // rack com TV ligada fraquinha
+                    b(1.7, 0.5, 0.5, 0x2a1d14, 0, 0.25, back + 0.3);
+                    b(1.3, 0.75, 0.06, 0x111111, 0, 1.0, back + 0.3);
+                    b(1.2, 0.65, 0.01, 0x1a2a44, 0, 1.0, back + 0.34, { emissive: 0x24406a, emissiveIntensity: 0.7 });
+                    break;
+                case 'E': // estante
+                    b(1.8, 2.2, 0.5, 0x2e1f15, 0, 1.1, back + 0.25);
+                    for (let i = 0; i < 3; i++) b(1.5, 0.38, 0.3, [0x5a2020, 0x203a5a, 0x3a4a22][i], 0, 0.55 + i * 0.6, back + 0.35);
+                    break;
+                case 'C': // balcão
+                    b(1.95, 0.9, 0.7, 0x4a4438, 0, 0.45, back + 0.35);
+                    b(1.95, 0.05, 0.72, 0x1c1c1a, 0, 0.92, back + 0.36);
+                    b(1.95, 0.7, 0.4, 0x4a4438, 0, 2.2, back + 0.2);
+                    break;
+                case 'G': // fogão
+                    b(0.9, 0.9, 0.7, 0x2a2a2a, 0, 0.45, back + 0.35);
+                    for (const sx of [-0.2, 0.2]) b(0.22, 0.03, 0.22, 0x111111, sx, 0.92, back + 0.35);
+                    break;
+                case 'F': // geladeira
+                    b(0.85, 1.9, 0.75, 0x8a8f8c, 0, 0.95, back + 0.4, { roughness: 0.4 });
+                    b(0.04, 0.6, 0.04, 0x333333, -0.3, 1.2, back + 0.8);
+                    break;
+                case 'P': // vaso
+                    b(0.4, 0.42, 0.55, 0xc8c8c0, 0, 0.21, back + 0.35, { roughness: 0.3 });
+                    b(0.45, 0.5, 0.18, 0xc8c8c0, 0, 0.65, back + 0.1, { roughness: 0.3 });
+                    break;
+                case 'N': // pia com espelho
+                    b(0.8, 0.85, 0.5, 0x3a3a3a, 0, 0.425, back + 0.25);
+                    b(0.7, 0.8, 0.03, 0x8fa3b8, 0, 1.6, back + 0.02, { roughness: 0.05, metalness: 0.9 });
+                    break;
+                case 'V': // banheira
+                    b(1.9, 0.6, 1.4, 0xbdbdb5, 0, 0.3, back + 0.7, { roughness: 0.3 });
+                    b(1.6, 0.02, 1.1, 0x2f4a55, 0, 0.55, back + 0.7, { roughness: 0.1 });
+                    break;
+                case 'M': // máquina de lavar
+                    b(0.75, 0.9, 0.7, 0xb5b5ad, 0, 0.45, back + 0.35);
+                    b(0.4, 0.4, 0.02, 0x1a1a22, 0, 0.5, back + 0.71);
+                    break;
+                case 'D': // escrivaninha
+                    b(1.8, 0.06, 0.75, 0x3a2618, 0, 0.75, back + 0.38);
+                    for (const sx of [-0.8, 0.8]) b(0.06, 0.72, 0.7, 0x2a1a10, sx, 0.36, back + 0.38);
+                    break;
+                case 'B': // cama
+                    b(1.9, 0.4, 1.9, 0x2a1a10, 0, 0.2, 0);
+                    b(1.8, 0.2, 1.8, 0x5a5048, 0, 0.5, 0);
+                    if (wall) b(1.9, 1.1, 0.12, 0x2a1a10, 0, 0.55, back + 0.06);
+                    break;
+                case 'W': // guarda-roupa
+                    b(1.8, 2.3, 0.7, 0x24170e, 0, 1.15, back + 0.35);
+                    b(0.03, 2.0, 0.02, 0x0e0905, 0, 1.15, back + 0.71);
+                    break;
+            }
+        }
+
+        // Janela: peitoril, laterais e verga. Aberta ('w', o invasor passa) ou com vidro ('v')
+        function buildWindow(L, r, c, glass) {
+            const horiz = WALLISH.includes(at(L, r, c - 1)) || WALLISH.includes(at(L, r, c + 1));
+            const g = new THREE.Group(); g.position.set(cx(c), L * FH, cz(r)); g.rotation.y = horiz ? 0 : Math.PI / 2; scene.add(g);
+            const sill = glass ? 0.9 : 0.45, top = 2.2, side = 0.4, col = 0x3a3029, trim = 0x6a6258;
+            box(CELL, sill, CELL, col, 0, sill / 2, 0, null, g);
+            box(side, FH, CELL, col, -CELL / 2 + side / 2, FH / 2, 0, null, g);
+            box(side, FH, CELL, col, CELL / 2 - side / 2, FH / 2, 0, null, g);
+            box(CELL, FH - top, CELL, col, 0, top + (FH - top) / 2, 0, null, g);
+            const ow = CELL - 2 * side;
+            box(ow + 0.16, 0.08, CELL + 0.04, trim, 0, sill, 0, null, g);
+            box(ow + 0.16, 0.08, CELL + 0.04, trim, 0, top, 0, null, g);
+            if (glass) {
+                box(ow, top - sill, 0.02, 0x7a90b0, 0, (top + sill) / 2, 0, { transparent: true, opacity: 0.25, roughness: 0.05, metalness: 0.6 }, g);
+                box(0.05, top - sill, 0.05, trim, 0, (top + sill) / 2, 0, null, g);
+            }
         }
 
         function createKey() {
             const group = new THREE.Group();
-            const m = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0xffaa00, emissiveIntensity: 0.6, roughness: 0.2, metalness: 0.8 });
+            const m = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0xffaa00, emissiveIntensity: 0.9, roughness: 0.2, metalness: 0.8 });
             group.add(new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.04, 8, 16), m));
             const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 8), m);
             shaft.rotation.z = Math.PI / 2; shaft.position.x = 0.35; group.add(shaft);
@@ -370,10 +467,11 @@
             const pg = new THREE.BufferGeometry(), n = 16, pos = new Float32Array(n * 3);
             for (let i = 0; i < n * 3; i++) pos[i] = (Math.random() - 0.5) * 0.9;
             pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-            const particles = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xffff66, size: 0.05, transparent: true, opacity: 0.9 }));
+            const particles = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xffdd66, size: 0.05, transparent: true, opacity: 0.9 }));
             group.add(particles);
-            group.userData.particles = particles;
-            group.add(new THREE.PointLight(0xffcc33, 0.6, 3, 2));
+            const glow = new THREE.PointLight(0xffaa33, 0.5, 3, 2);
+            group.add(glow);
+            group.userData.particles = particles; group.userData.glow = glow;
             return group;
         }
 
@@ -388,111 +486,153 @@
             return g;
         }
 
-        // Boneco genérico: pernas articuladas, tronco, braços, cabeça
+        // Boneco com lanterna na mão
         function createPerson(o) {
             const g = new THREE.Group(), legs = [];
             const hip = o.leg + 0.05;
             for (const sx of [-0.12, 0.12]) {
                 const pivot = new THREE.Group(); pivot.position.set(sx, hip, 0); g.add(pivot);
                 box(0.17, o.leg, 0.19, o.pants, 0, -o.leg / 2, 0, null, pivot);
-                box(0.19, 0.1, 0.3, o.shoes, 0, -o.leg + 0.0, 0.05, null, pivot);
+                box(0.19, 0.1, 0.3, o.shoes, 0, -o.leg, 0.05, null, pivot);
                 legs.push(pivot);
             }
             const torsoY = hip + o.torso / 2;
             box(0.52, o.torso, 0.3, o.shirt, 0, torsoY, 0, null, g);
             for (const sx of [-0.33, 0.33]) {
                 box(0.13, o.torso * 0.95, 0.15, o.shirt, sx, torsoY, 0, null, g);
-                box(0.11, 0.11, 0.11, 0xe0b48a, sx, torsoY - o.torso * 0.52, 0, null, g);
+                box(0.11, 0.11, 0.11, 0xc49a74, sx, torsoY - o.torso * 0.52, 0, null, g);
             }
             const headY = hip + o.torso + 0.27;
-            box(0.18, 0.08, 0.18, 0xe0b48a, 0, hip + o.torso + 0.04, 0, null, g);
-            box(0.36, 0.4, 0.34, 0xe0b48a, 0, headY, 0, null, g);
+            box(0.18, 0.08, 0.18, 0xc49a74, 0, hip + o.torso + 0.04, 0, null, g);
+            box(0.36, 0.4, 0.34, 0xc49a74, 0, headY, 0, null, g);
             for (const sx of [-0.08, 0.08]) box(0.06, 0.06, 0.02, 0x111111, sx, headY + 0.03, 0.18, null, g);
             o.extra && o.extra(g, headY);
-            g.userData.legs = legs;
+            // lanterna na mão direita
+            const handY = torsoY - o.torso * 0.4;
+            box(0.07, 0.07, 0.25, 0x222222, 0.33, handY, 0.15, null, g);
+            const bulb = box(0.08, 0.08, 0.02, 0xfff1d0, 0.33, handY, 0.28, { emissive: 0xfff1d0, emissiveIntensity: 1 }, g);
+            const spot = new THREE.SpotLight(0xfff1d0, 2.6, 24, 0.5, 0.5, 1.2);
+            spot.position.set(0.33, handY, 0.3);
+            const tgt = new THREE.Object3D(); tgt.position.set(0.33, handY - 0.6, 5);
+            g.add(spot); g.add(tgt); spot.target = tgt;
+            g.userData.legs = legs; g.userData.spot = spot; g.userData.bulb = bulb;
             return g;
         }
-        // Seu Bento: alto, suéter verde, óculos, cabelo grisalho
+        function setPersonLight(m, on) {
+            m.userData.spot.intensity = on ? 2.6 : 0;
+            m.userData.bulb.material = mat(on ? 0xfff1d0 : 0x333333, on ? { emissive: 0xfff1d0, emissiveIntensity: 1 } : null);
+        }
         function createBento() {
-            return createPerson({ leg: 0.95, torso: 0.75, pants: 0x5a4030, shoes: 0x222222, shirt: 0x2f6b4a, extra: (g, y) => {
-                box(0.38, 0.12, 0.36, 0xb8b8b8, 0, y + 0.22, -0.02, null, g);
-                box(0.38, 0.3, 0.06, 0xb8b8b8, 0, y + 0.03, -0.18, null, g);
+            return createPerson({ leg: 0.95, torso: 0.75, pants: 0x3a2a20, shoes: 0x111111, shirt: 0x1f4a33, extra: (g, y) => {
+                box(0.38, 0.12, 0.36, 0x9a9a9a, 0, y + 0.22, -0.02, null, g);
+                box(0.38, 0.3, 0.06, 0x9a9a9a, 0, y + 0.03, -0.18, null, g);
                 for (const sx of [-0.09, 0.09]) box(0.12, 0.09, 0.02, 0x111111, sx, y + 0.03, 0.185, null, g);
-                box(0.16, 0.04, 0.02, 0x8a4a3a, 0, y - 0.12, 0.18, null, g);
+                box(0.16, 0.04, 0.02, 0x6a3a2a, 0, y - 0.12, 0.18, null, g);
             }});
         }
-        // Invasor: moletom laranja, calça jeans, gorro preto
         function createKid() {
-            return createPerson({ leg: 0.75, torso: 0.6, pants: 0x2f4f8a, shoes: 0xf0f0f0, shirt: 0xe07a2a, extra: (g, y) => {
-                box(0.4, 0.16, 0.38, 0x1a1a1a, 0, y + 0.2, 0, null, g);
-                box(0.3, 0.04, 0.02, 0xe07a2a, 0, y - 0.1, 0.18, null, g);
+            return createPerson({ leg: 0.75, torso: 0.6, pants: 0x1f3560, shoes: 0xd0d0d0, shirt: 0xb85a1a, extra: (g, y) => {
+                box(0.4, 0.16, 0.38, 0x111111, 0, y + 0.2, 0, null, g);
             }});
+        }
+        function placePerson(m, x, y, z, rot, crouch, moving, t, fast) {
+            m.position.set(x, y, z);
+            m.rotation.y = rot;
+            m.scale.y = crouch ? 0.7 : 1;
+            const swing = moving ? Math.sin(t * (fast ? 14 : 8)) * 0.5 : 0;
+            m.userData.legs[0].rotation.x = swing; m.userData.legs[1].rotation.x = -swing;
         }
 
         // ========== CENA ==========
         function buildScene() {
             scene.clear();
-            scene.background = new THREE.Color(0x9fd0f0);
-            scene.fog = new THREE.Fog(0x9fd0f0, 40, 120);
+            scene.background = new THREE.Color(0x05070d);
+            scene.fog = new THREE.FogExp2(0x05070d, 0.04);
             keys = []; padlocks = [];
             const W = COLS * CELL, H = ROWS * CELL;
 
-            const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat(0x5b9a40));
-            ground.rotation.x = -Math.PI / 2; ground.position.set(W / 2, -0.03, H / 2); scene.add(ground);
-            for (let c = 0; c < COLS; c += 2) box(1.0, 0.01, 0.12, 0xf2d04a, cx(c), 0.005, CELL);
+            box(400, 0.02, 400, 0x101c0e, W / 2, -0.04, H / 2);
+            // Céu: estrelas e lua
+            const sg = new THREE.BufferGeometry(), sn = 1200, sp = new Float32Array(sn * 3);
+            for (let i = 0; i < sn; i++) {
+                const th = Math.random() * Math.PI * 2, ph = Math.random() * Math.PI * 0.42, rr = 150;
+                sp[i*3] = W / 2 + rr * Math.sin(ph) * Math.cos(th); sp[i*3+1] = rr * Math.cos(ph); sp[i*3+2] = H / 2 + rr * Math.sin(ph) * Math.sin(th);
+            }
+            sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+            scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xaab4cc, size: 0.7, fog: false })));
+            const moon = new THREE.Mesh(new THREE.SphereGeometry(5, 20, 16), new THREE.MeshBasicMaterial({ color: 0xd8dde8, fog: false }));
+            moon.position.set(W / 2 - 60, 70, -90); scene.add(moon);
 
-            const hx0 = HOUSE.c0 * CELL, hz0 = HOUSE.r0 * CELL;
+            const walls = [], floors = [], slabs = [];
+            const hz0 = HOUSE.r0 * CELL, hx0 = HOUSE.c0 * CELL;
             const hw = (HOUSE.c1 - HOUSE.c0 + 1) * CELL, hd = (HOUSE.r1 - HOUSE.r0 + 1) * CELL;
-            const ceil = new THREE.Mesh(new THREE.PlaneGeometry(hw, hd), mat(0xf2efe8));
-            ceil.rotation.x = Math.PI / 2; ceil.position.set(hx0 + hw / 2, WALL_H, hz0 + hd / 2); scene.add(ceil);
-            const tri = new THREE.Shape();
-            tri.moveTo(-hd / 2 - 0.8, 0); tri.lineTo(hd / 2 + 0.8, 0); tri.lineTo(0, 5); tri.lineTo(-hd / 2 - 0.8, 0);
-            const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(tri, { depth: hw + 1.6, bevelEnabled: false }), mat(0x7a2f2a, { side: THREE.DoubleSide }));
-            roof.rotation.y = Math.PI / 2;
-            roof.position.set(hx0 - 0.8, WALL_H + 0.01, hz0 + hd / 2);
-            scene.add(roof);
-            box(1.0, 3.5, 1.0, 0x8a5a4a, hx0 + hw * 0.75, WALL_H + 2.5, hz0 + hd * 0.35);
-
-            const floorGeo = new THREE.PlaneGeometry(CELL, CELL);
-            const wallGeo = new THREE.BoxGeometry(CELL, WALL_H, CELL);
-            const inner = mat(0xe6dcc6), siding = mat(0xd9c27a), trim = mat(0xf4f4f0);
-            for (let r = 0; r < ROWS; r++) {
-                for (let c = 0; c < COLS; c++) {
-                    const ch = MAP[r][c];
-                    if (ch === '#') {
-                        const out = (dr, dc) => !inHouse(r + dr, c + dc) ? siding : inner;
-                        const w = new THREE.Mesh(wallGeo, [out(0, 1), out(0, -1), trim, inner, out(1, 0), out(-1, 0)]);
-                        w.position.set(cx(c), WALL_H / 2, cz(r)); scene.add(w);
+            for (let L = 0; L < 2; L++) {
+                const base = L * FH;
+                for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+                    const ch = MAPS[L][r][c], x = cx(c), z = cz(r);
+                    if (ch === ' ') continue;
+                    const edge = r === HOUSE.r0 || r === HOUSE.r1 || c === HOUSE.c0 || c === HOUSE.c1;
+                    if (ch === '#') { walls.push([x, base + FH / 2, z, CELL, FH, CELL, edge ? 0x2e2620 : 0x4a4538]); continue; }
+                    if (ch === '|') {
+                        if (L === 0) walls.push([x, FH / 2, z, CELL, FH, CELL, 0x2e2620]);
+                        else { walls.push([x, base + 0.5, z, 0.12, 1.0, CELL, 0x24170e]); walls.push([x, base + 1.0, z, 0.2, 0.08, CELL, 0x24170e]); }
                         continue;
                     }
+                    if (ch === 'w' || ch === 'v') { buildWindow(L, r, c, ch === 'v'); continue; }
                     if (ch === 'X') { buildDoor(r, c); continue; }
-                    if (ch === 'w') { buildWindow(r, c); continue; }
-                    const f = new THREE.Mesh(floorGeo, mat(FLOOR_COLORS[floorTypeAt(r, c)]));
-                    f.rotation.x = -Math.PI / 2; f.position.set(cx(c), 0, cz(r)); scene.add(f);
-                    if (FURN.includes(ch) || 'xhf'.includes(ch)) addFurniture(ch, r, c);
-                    if (ch === 'S') startPos = { x: cx(c), z: cz(r) };
+                    if (L === 0 && ch !== 'U') floors.push([x, -0.01, z, CELL, 0.02, CELL, FLOOR_COLORS[floorTypeAt(0, r, c)]]);
+                    if (FURN.includes(ch)) addFurniture(L, ch, r, c);
+                    else if (L === 0 && 'xhf'.includes(ch)) addOutdoor(ch, r, c);
                 }
             }
-            const fd = new THREE.Group(); fd.position.set(cx(12) - 0.55, 0, cz(5) - CELL / 2 + 0.06);
-            box(1.1, 2.2, 0.08, 0x3d5e8a, 0.55, 1.1, 0, null, fd);
-            fd.rotation.y = 1.9; scene.add(fd);
-
-            scene.add(new THREE.HemisphereLight(0xdff0ff, 0x6a8a50, 0.75));
-            scene.add(new THREE.AmbientLight(0x776655, 0.35));
-            const sun = new THREE.DirectionalLight(0xfff2d6, 0.8);
-            sun.position.set(W * 0.2, 40, -20); scene.add(sun);
-            for (const [r, c] of [[7, 8], [7, 16], [12, 7], [12, 14], [14, 15], [15, 7], [8, 12]]) {
-                const l = new THREE.PointLight(0xffe2b0, 0.8, 12, 1);
-                l.position.set(cx(c), WALL_H - 0.4, cz(r)); scene.add(l);
-                box(0.5, 0.12, 0.5, 0xfff6d8, cx(c), WALL_H - 0.06, cz(r), { emissive: 0xfff0c0, emissiveIntensity: 1 });
+            // Laje entre os andares (piso de cima e forro de baixo), com o vão da escada aberto
+            for (let r = HOUSE.r0; r <= HOUSE.r1; r++) for (let c = HOUSE.c0; c <= HOUSE.c1; c++) {
+                const ch = at(1, r, c);
+                if (ch === 'U') continue;
+                slabs.push([cx(c), FH - 0.1, cz(r), CELL, 0.2, CELL, FLOOR_COLORS[floorTypeAt(1, r, c)] || 0x3b2a1e]);
             }
+            instBoxes(walls); instBoxes(floors); instBoxes(slabs);
+            // Forro do 1º andar e telhado
+            box(hw, 0.2, hd, 0x2a2622, hx0 + hw / 2, 2 * FH + 0.1, hz0 + hd / 2);
+            const tri = new THREE.Shape();
+            tri.moveTo(-hd / 2 - 0.8, 0); tri.lineTo(hd / 2 + 0.8, 0); tri.lineTo(0, 6); tri.lineTo(-hd / 2 - 0.8, 0);
+            const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(tri, { depth: hw + 1.6, bevelEnabled: false }), mat(0x2a1512, { side: THREE.DoubleSide }));
+            roof.rotation.y = Math.PI / 2; roof.position.set(hx0 - 0.8, 2 * FH + 0.2, hz0 + hd / 2); scene.add(roof);
+            box(1.2, 4, 1.2, 0x3a2620, hx0 + hw * 0.78, 2 * FH + 3, hz0 + hd * 0.3);
+            // Escada: degraus subindo para o fundo da casa
+            const steps = 10, sc = 17;
+            for (let i = 0; i < steps; i++) {
+                const z0 = STAIR.z0 + (STAIR.z1 - STAIR.z0) * i / steps, h = FH * (i + 1) / steps;
+                box(CELL * 0.95, h, (STAIR.z1 - STAIR.z0) / steps + 0.02, 0x3b2a1e, cx(sc), h / 2, z0 + (STAIR.z1 - STAIR.z0) / steps / 2);
+            }
+            // Porta da frente entreaberta
+            const fd = new THREE.Group(); fd.position.set(cx(16) - 0.55, 0, cz(6) - CELL / 2 + 0.06);
+            box(1.1, 2.2, 0.08, 0x2a1d14, 0.55, 1.1, 0, null, fd);
+            fd.rotation.y = 1.3; scene.add(fd);
+            box(DOORW(), 0.12, 0.12, 0x6a6258, cx(16), 2.26, cz(6) - CELL / 2);
+            // Poste na rua
+            box(0.15, 5, 0.15, 0x222222, cx(9), 2.5, cz(2) - 0.8);
+            box(0.6, 0.12, 0.3, 0x333333, cx(9) + 0.2, 5, cz(2) - 0.8);
+            const pole = new THREE.PointLight(0xffb070, 0.9, 16, 2); pole.position.set(cx(9) + 0.2, 4.8, cz(2) - 0.8); scene.add(pole);
+
+            // Luz ambiente bem baixa, lua fraca e poucas lâmpadas (uma pisca)
+            scene.add(new THREE.HemisphereLight(0x2a3550, 0x07070a, 0.22));
+            scene.add(new THREE.AmbientLight(0x141420, 0.25));
+            const moonL = new THREE.DirectionalLight(0x8fa3d9, 0.16); moonL.position.set(-30, 60, -60); scene.add(moonL);
+            const lamps = [[0, 10, 9], [0, 10, 22], [1, 18, 16], [1, 10, 22]];
+            lamps.forEach(([L, r, c], i) => {
+                const l = new THREE.PointLight(0xffa860, 0.55, 9, 2);
+                l.position.set(cx(c), L * FH + FH - 0.5, cz(r)); scene.add(l);
+                box(0.3, 0.15, 0.3, 0xffd8a0, cx(c), L * FH + FH - 0.3, cz(r), { emissive: 0xffb070, emissiveIntensity: 0.8 });
+                if (i === 2) flicker = l;
+            });
             scene.add(camera);
 
             spots.forEach((si, i) => {
-                const [r, c] = keySpotsAll[si];
+                const [L, r, c] = keySpotsAll[si];
                 const k = createKey();
-                k.position.set(cx(c), 1.0, cz(r));
-                Object.assign(k.userData, { index: i, collected: false, bob: Math.random() * Math.PI * 2 });
+                k.position.set(cx(c), L * FH + 1.0, cz(r));
+                Object.assign(k.userData, { index: i, collected: false, bob: Math.random() * Math.PI * 2, L });
                 scene.add(k); keys.push(k);
             });
 
@@ -500,23 +640,42 @@
             kidMesh = createKid(); scene.add(kidMesh);
             bentoMesh.visible = !(mode === 'online' && role === 'vizinho');
             kidMesh.visible = mode === 'online' && role === 'vizinho';
+            setPersonLight(kidMesh, false);
+        }
+        const DOORW = () => 1.3;
+
+        function addOutdoor(ch, r, c) {
+            const x = cx(c), z = cz(r);
+            if (ch === 'x') {
+                box(0.35, 2.4, 0.35, 0x24170e, x, 1.2, z);
+                const leaves = new THREE.Mesh(new THREE.SphereGeometry(1.5, 10, 8), mat(0x13240f));
+                leaves.position.set(x, 3.2, z); scene.add(leaves);
+            } else if (ch === 'h') {
+                const b = new THREE.Mesh(new THREE.SphereGeometry(0.85, 10, 8), mat(0x162a12));
+                b.position.set(x, 0.55, z); b.scale.y = 0.75; scene.add(b);
+            } else if (ch === 'f') {
+                const horiz = at(0, r, c - 1) === 'f' || at(0, r, c + 1) === 'f';
+                const w = horiz ? CELL : 0.12, d = horiz ? 0.12 : CELL;
+                box(w, 0.12, d, 0x7a776e, x, 0.5, z);
+                box(w, 0.12, d, 0x7a776e, x, 0.95, z);
+                for (const o of [-0.7, 0, 0.7]) box(0.14, 1.2, 0.14, 0x7a776e, x + (horiz ? o : 0), 0.6, z + (horiz ? 0 : o));
+            }
         }
 
         function buildDoor(r, c) {
             doorCell = { r, c, x: cx(c), z: cz(r) };
             const x = cx(c), z = cz(r), DW = 1.1, DH = 2.2, side = (CELL - DW) / 2;
-            box(side, WALL_H, CELL, 0xe6dcc6, x - DW / 2 - side / 2, WALL_H / 2, z);
-            box(side, WALL_H, CELL, 0xe6dcc6, x + DW / 2 + side / 2, WALL_H / 2, z);
-            box(DW, WALL_H - DH, CELL, 0xe6dcc6, x, DH + (WALL_H - DH) / 2, z);
-            const dark = new THREE.Mesh(new THREE.BoxGeometry(DW, DH, CELL * 0.85), new THREE.MeshBasicMaterial({ color: 0x050505 }));
+            box(side, FH, CELL, 0x4a4538, x - DW / 2 - side / 2, FH / 2, z);
+            box(side, FH, CELL, 0x4a4538, x + DW / 2 + side / 2, FH / 2, z);
+            box(DW, FH - DH, CELL, 0x4a4538, x, DH + (FH - DH) / 2, z);
+            const dark = new THREE.Mesh(new THREE.BoxGeometry(DW, DH, CELL * 0.85), new THREE.MeshBasicMaterial({ color: 0x000000 }));
             dark.position.set(x, DH / 2, z + CELL * 0.08); scene.add(dark);
             const pivot = new THREE.Group();
             pivot.position.set(x - DW / 2, 0, z - CELL / 2 + 0.06);
             scene.add(pivot);
-            box(DW, DH, 0.08, 0x6b4423, DW / 2, DH / 2, 0, null, pivot);
-            for (let i = 0; i < 4; i++) box(DW * 0.9, 0.06, 0.02, 0x4a2e16, DW / 2, 0.3 + i * 0.55, -0.05, null, pivot);
-            box(0.06, DH * 0.9, 0.02, 0x4a2e16, DW * 0.2, DH / 2, -0.05, null, pivot);
-            const chain = box(0.04, 1.2, 0.03, 0x888888, DW - 0.3, 1.05, -0.07, { metalness: 0.9, roughness: 0.4 }, pivot);
+            box(DW, DH, 0.08, 0x3a2414, DW / 2, DH / 2, 0, null, pivot);
+            for (let i = 0; i < 4; i++) box(DW * 0.9, 0.06, 0.02, 0x24160c, DW / 2, 0.3 + i * 0.55, -0.05, null, pivot);
+            const chain = box(0.04, 1.2, 0.03, 0x777777, DW - 0.3, 1.05, -0.07, { metalness: 0.9, roughness: 0.4 }, pivot);
             [1.5, 1.1, 0.7].forEach(py => {
                 const pl = createPadlock();
                 pl.position.set(DW - 0.3, py, -0.12);
@@ -526,110 +685,112 @@
         }
 
         // ========== COLISÃO ==========
-        function solidAt(x, z, who) {
+        function solidAt(x, z, who, L) {
             const c = Math.floor(x / CELL), r = Math.floor(z / CELL);
-            const ch = at(r, c);
+            const ch = at(L, r, c);
             if (SOLID.includes(ch)) return true;
-            if (ch === 'w') return who !== 'invasor' || Math.abs(x - cx(c)) > 0.6;
+            if (ch === 'w') {
+                if (who !== 'invasor') return true;
+                const horiz = WALLISH.includes(at(L, r, c - 1)) || WALLISH.includes(at(L, r, c + 1));
+                return horiz ? Math.abs(x - cx(c)) > 0.6 : Math.abs(z - cz(r)) > 0.6;
+            }
             if (ch === 'X') return who !== 'invasor' || !doorOpen || Math.abs(x - cx(c)) > 0.55;
             return false;
         }
-        function blocked(x, z, who) {
-            return solidAt(x - R, z - R, who) || solidAt(x + R, z - R, who) || solidAt(x - R, z + R, who) || solidAt(x + R, z + R, who);
+        function blocked(x, z, who, L) {
+            return solidAt(x - R, z - R, who, L) || solidAt(x + R, z - R, who, L) || solidAt(x - R, z + R, who, L) || solidAt(x + R, z + R, who, L);
         }
 
-        // ========== IA DO VIZINHO (modo sozinho) ==========
-        const npcWalkable = (r, c) => { const ch = at(r, c); return !SOLID.includes(ch) && ch !== 'X' && ch !== 'w'; };
-        function bfs(sr, sc, tr, tc) {
-            const key = (r, c) => r * COLS + c, prev = new Map([[key(sr, sc), -1]]), q = [[sr, sc]];
-            while (q.length) {
-                const [r, c] = q.shift();
-                if (r === tr && c === tc) {
-                    const path = []; let k = key(r, c);
-                    while (k !== -1) { path.unshift([Math.floor(k / COLS), k % COLS]); k = prev.get(k); }
+        // ========== IA DO SEU BENTO (modo sozinho) ==========
+        const NODE = (L, r, c) => (L * ROWS + r) * COLS + c;
+        const npcWalk = (L, r, c) => { const ch = at(L, r, c); return !SOLID.includes(ch) && ch !== 'X' && ch !== 'w'; };
+        function bfs(s, t) {
+            const prev = new Map([[NODE(...s), -1]]), q = [s];
+            for (let qi = 0; qi < q.length; qi++) {
+                const [L, r, c] = q[qi];
+                if (L === t[0] && r === t[1] && c === t[2]) {
+                    const path = []; let k = NODE(L, r, c);
+                    while (k !== -1) { const cc = k % COLS, rr = Math.floor(k / COLS) % ROWS, LL = Math.floor(k / (COLS * ROWS)); path.unshift([LL, rr, cc]); k = prev.get(k); }
                     return path.slice(1);
                 }
-                for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
-                    const nr = r + dr, nc = c + dc;
-                    if (npcWalkable(nr, nc) && !prev.has(key(nr, nc))) { prev.set(key(nr, nc), key(r, c)); q.push([nr, nc]); }
+                const nb = [[L, r + 1, c], [L, r - 1, c], [L, r, c + 1], [L, r, c - 1]];
+                if (at(L, r, c) === 'U') nb.push([1 - L, r, c]);
+                for (const n of nb) {
+                    const k = NODE(...n);
+                    if (!prev.has(k) && npcWalk(...n)) { prev.set(k, NODE(L, r, c)); q.push(n); }
                 }
             }
             return [];
         }
         const patrolCells = [];
-        for (let r = HOUSE.r0; r <= HOUSE.r1; r++) for (let c = HOUSE.c0; c <= HOUSE.c1; c++) if (npcWalkable(r, c)) patrolCells.push([r, c]);
+        for (let L = 0; L < 2; L++) for (let r = HOUSE.r0; r <= HOUSE.r1; r++) for (let c = HOUSE.c0; c <= HOUSE.c1; c++) if (npcWalk(L, r, c) && at(L, r, c) !== 'U') patrolCells.push([L, r, c]);
 
-        function canSee(px, pz, crouch) {
+        function canSee(px, py, pz, opts) {
             const dx = px - npc.x, dz = pz - npc.z, dist = Math.hypot(dx, dz);
-            if (dist < (crouch ? 1.2 : 2.2)) return true;
-            if (dist > (crouch ? 7 : 11)) return false;
+            const hear = opts.crouch ? 1.2 : opts.run ? 4.5 : 2.4;
+            if (Math.abs(py - npc.y) > 1.6) return dist < 1.2;
+            if (dist < hear && opts.moving) return true;
+            if (dist < 1.0) return true;
+            const view = opts.light ? 16 : opts.crouch ? 3.5 : 6.5;
+            if (dist > view) return false;
             if ((dx * Math.sin(npc.rot) + dz * Math.cos(npc.rot)) / dist < NPC_FOV) return false;
-            const steps = Math.ceil(dist / 0.25);
+            const L = lvlOf(npc.y + 0.2), steps = Math.ceil(dist / 0.25);
             for (let i = 1; i < steps; i++) {
                 const x = npc.x + dx * i / steps, z = npc.z + dz * i / steps;
-                const ch = at(Math.floor(z / CELL), Math.floor(x / CELL));
+                const ch = at(L, Math.floor(z / CELL), Math.floor(x / CELL));
                 if (TALL.includes(ch) || (ch === 'X' && !doorOpen)) return false;
             }
             return true;
         }
 
-        function updateNpc(dt, t) {
+        function updateNpc(dt, t, opts) {
             const p = camera.position;
-            const sees = canSee(p.x, p.z, !!pressed.crouch);
+            const sees = canSee(p.x, feetY, p.z, opts);
             if (sees) {
                 if (npc.mode !== 'chase') say('O Seu Bento te viu!', 1500);
                 npc.mode = 'chase'; npc.lastSeen = t;
-            } else if (npc.mode === 'chase' && t - npc.lastSeen > 3) {
+            } else if (npc.mode === 'chase' && t - npc.lastSeen > 3.5) {
                 npc.mode = 'patrol'; npc.path = [];
                 say('Ufa... ele te perdeu de vista.', 1800);
             }
             $('alert').classList.toggle('on', npc.mode === 'chase');
 
-            const nr = Math.floor(npc.z / CELL), nc = Math.floor(npc.x / CELL);
+            const me = [lvlOf(npc.y + 0.2), Math.floor(npc.z / CELL), Math.floor(npc.x / CELL)];
             npc.repath -= dt;
             if (npc.mode === 'chase' && npc.repath <= 0) {
                 npc.repath = 0.3;
-                npc.path = bfs(nr, nc, Math.floor(p.z / CELL), Math.floor(p.x / CELL));
+                npc.path = bfs(me, [lvlOf(feetY + 0.2), Math.floor(p.z / CELL), Math.floor(p.x / CELL)]);
             } else if (npc.mode === 'patrol' && !npc.path.length) {
-                const tgt = patrolCells[Math.floor(Math.random() * patrolCells.length)];
-                npc.path = bfs(nr, nc, tgt[0], tgt[1]);
+                npc.path = bfs(me, patrolCells[Math.floor(Math.random() * patrolCells.length)]);
+                if (!npc.path.length) npc.path = [];
             }
 
             const speed = npc.mode === 'chase' ? NPC_CHASE : NPC_PATROL;
             let moving = false, tx, tz;
+            while (npc.path.length && npc.path[0][1] === me[1] && npc.path[0][2] === me[2] && npc.path[0][0] !== me[0]) npc.path.shift();
             if (npc.mode === 'chase' && npc.path.length <= 1 && sees) { tx = p.x; tz = p.z; }
-            else if (npc.path.length) { tx = cx(npc.path[0][1]); tz = cz(npc.path[0][0]); }
+            else if (npc.path.length) { tx = cx(npc.path[0][2]); tz = cz(npc.path[0][1]); }
             if (tx !== undefined) {
                 const dx = tx - npc.x, dz = tz - npc.z, d = Math.hypot(dx, dz);
                 if (d < 0.08) { if (npc.path.length) npc.path.shift(); }
                 else {
                     const step = Math.min(d, speed * dt);
-                    const nx = npc.x + dx / d * step, nz = npc.z + dz / d * step;
-                    if (!blocked(nx, nz, 'vizinho') || !blocked(npc.x, npc.z, 'vizinho')) { npc.x = nx; npc.z = nz; }
-                    else { npc.x += dx / d * step; npc.z += dz / d * step; }
+                    npc.x += dx / d * step; npc.z += dz / d * step;
                     let diff = Math.atan2(dx, dz) - npc.rot;
                     npc.rot += Math.atan2(Math.sin(diff), Math.cos(diff)) * Math.min(1, dt * 10);
                     moving = true;
                 }
             }
-            placePerson(bentoMesh, npc.x, 0, npc.z, npc.rot, false, moving, t, npc.mode === 'chase');
-            if (Math.hypot(p.x - npc.x, p.z - npc.z) < 0.75 && jumpH < 1) act({ t: 'caught' });
+            npc.y = floorH(npc.x, npc.z, npc.y + 0.2);
+            placePerson(bentoMesh, npc.x, npc.y, npc.z, npc.rot, false, moving, t, npc.mode === 'chase');
+            if (Math.hypot(p.x - npc.x, p.z - npc.z) < 0.75 && Math.abs(feetY + jumpH - npc.y) < 1.2) act({ t: 'caught' });
         }
 
-        function placePerson(m, x, y, z, rot, crouch, moving, t, fast) {
-            m.position.set(x, y, z);
-            m.rotation.y = rot;
-            m.scale.y = crouch ? 0.7 : 1;
-            const swing = moving ? Math.sin(t * (fast ? 14 : 8)) * 0.5 : 0;
-            m.userData.legs[0].rotation.x = swing; m.userData.legs[1].rotation.x = -swing;
-        }
-
-        // ========== EVENTOS DO JOGO (mesmo caminho no modo sozinho e online) ==========
+        // ========== EVENTOS (mesmo caminho sozinho e online) ==========
         function act(ev) {
             if (mode !== 'online' || isHost) { if (applyEvent(ev)) send({ t: 'ev', ev }); }
             else send({ t: 'req', ev });
         }
-
         function applyEvent(ev) {
             if (ev.t === 'key') {
                 const k = keys[ev.i];
@@ -659,19 +820,19 @@
             k.userData.collected = true;
             keysFound++;
             document.querySelectorAll('.key-slot')[keysFound - 1].classList.add('found');
-            if (role === 'invasor') say(keysFound < 3 ? 'Você achou uma chave! (' + keysFound + '/3)' : 'Você tem as 3 chaves! Corra pra porta do porão, no fundo da sala.');
+            if (role === 'invasor') say(keysFound < 3 ? 'Você achou uma chave! (' + keysFound + '/3)' : 'Você tem as 3 chaves! O porão fica no escritório, no fundo do térreo.');
             else say('O invasor pegou uma chave! (' + keysFound + '/3)');
             gsap.to(k.scale, { x: 1.8, y: 1.8, z: 1.8, duration: 0.3, ease: 'back.out(2)' });
-            gsap.to(k.position, { y: 2.4, duration: 0.5, ease: 'power2.out' });
+            gsap.to(k.position, { y: k.position.y + 1.2, duration: 0.5, ease: 'power2.out' });
             gsap.to(k.userData.particles.material, { opacity: 0, duration: 0.5 });
-            setTimeout(() => scene.remove(k), 500);
+            gsap.to(k.userData.glow, { intensity: 0, duration: 0.5 });
+            setTimeout(() => k.children.forEach(ch => { if (!ch.isLight) ch.visible = false; }), 500);
         }
 
         function updateHud() {
             $('locks').textContent = '🔒 ' + (3 - keysUsed);
             $('lives').textContent = mode === 'online' ? '❤ ' + lives : '';
         }
-
         function unlockNext() {
             unlocking = true;
             const pl = padlocks[keysUsed];
@@ -693,7 +854,6 @@
             say(role === 'invasor' ? 'O porão está aberto! Entre!' : 'O porão está aberto! Não deixe ele entrar!', 3000);
             gsap.to(door.pivot.rotation, { y: -Math.PI / 2 * 0.95, duration: 1.4, ease: 'power2.out' });
         }
-
         function caught() {
             frozen = true; caughtCount++;
             if (mode === 'online') lives--;
@@ -710,18 +870,16 @@
                 if (role === 'invasor') say('Você foi jogado de volta pra rua. Tente de novo, sem ser visto!', 3000);
             }, 1600);
         }
-
         function endGame(winner) {
             over = true; running = false;
             $('alert').classList.remove('on');
             document.exitPointerLock();
-            const won = winner === role;
             const time = $('timer').textContent;
             if (mode === 'solo') {
                 $('end-title').textContent = 'Você entrou no porão do Seu Bento!';
                 $('end-text').textContent = 'Tempo: ' + time + ' • Vezes que foi pego: ' + caughtCount;
             } else {
-                $('end-title').textContent = won ? 'Você venceu!' : 'Você perdeu!';
+                $('end-title').textContent = winner === role ? 'Você venceu!' : 'Você perdeu!';
                 $('end-text').textContent = (winner === 'invasor' ? 'O invasor entrou no porão.' : 'O Seu Bento pegou o invasor ' + LIVES + ' vezes.') + ' Tempo: ' + time;
             }
             $('btn-again').textContent = mode === 'online' && !isHost ? 'Pedir revanche' : 'Jogar de novo';
@@ -730,17 +888,16 @@
 
         // ========== RODADA ==========
         function resetPositions() {
-            jumpH = 0; jumpV = 0; jumpQueued = false; pitch = 0;
-            if (role === 'invasor') { camera.position.set(startPos.x, EYES.invasor.stand, startPos.z); yaw = Math.PI; }
+            jumpH = 0; jumpV = 0; jumpQueued = false; pitch = 0; feetY = 0;
+            if (role === 'invasor') { camera.position.set(cx(START.c), EYES.invasor.stand, cz(START.r)); yaw = Math.PI; }
             else { camera.position.set(cx(BENTO_START.c), EYES.vizinho.stand, cz(BENTO_START.r)); yaw = 0; }
-            npc.x = cx(BENTO_START.c); npc.z = cz(BENTO_START.r); npc.rot = 0; npc.mode = 'patrol'; npc.path = [];
+            npc.x = cx(BENTO_START.c); npc.z = cz(BENTO_START.r); npc.y = 0; npc.rot = 0; npc.mode = 'patrol'; npc.path = [];
             remote.seen = false;
             if (mode === 'online') {
-                if (role === 'invasor') Object.assign(remote, { x: cx(BENTO_START.c), z: cz(BENTO_START.r) });
-                else Object.assign(remote, { x: startPos.x, z: startPos.z });
+                if (role === 'invasor') Object.assign(remote, { x: cx(BENTO_START.c), z: cz(BENTO_START.r), y: 0 });
+                else Object.assign(remote, { x: cx(START.c), z: cz(START.r), y: 0 });
             }
         }
-
         function startRound(newSpots) {
             spots = newSpots;
             keysFound = 0; keysUsed = 0; unlocking = false; doorOpen = false; over = false; frozen = false;
@@ -751,20 +908,24 @@
             buildScene();
             resetPositions();
             updateHud();
+            setFlash(true);
+            if (mode === 'solo') setPersonLight(bentoMesh, true);
             startTime = Date.now();
             running = true;
             $('role').textContent = mode === 'solo' ? 'Sozinho: você é o invasor' : (role === 'invasor' ? 'Online: você é o INVASOR' : 'Online: você é o SEU BENTO');
-            $('instructions').innerHTML = 'Clique na tela para jogar • WASD/setas: andar • Shift: correr • Espaço: pular • C: agachar • ESC solta o mouse<br>' +
+            $('instructions').style.opacity = 1;
+            $('instructions').innerHTML = 'Clique na tela • WASD: andar • Shift: correr • Espaço: pular • C: agachar • <b>F: lanterna</b> • ESC solta o mouse<br>' +
                 (role === 'invasor'
-                    ? 'Ache as 3 chaves e abra os cadeados do porão. Você pode entrar pelas janelas; o Seu Bento não.'
-                    : 'Você é o Seu Bento! Pegue o invasor ' + LIVES + ' vezes antes que ele abra o porão. Você não passa pelas janelas.');
-            say(role === 'invasor' ? 'Entre na casa sem ser visto!' : 'Proteja o porão!', 2500);
+                    ? 'Ache as 3 chaves (no térreo e no 1º andar) e abra os cadeados do porão, no escritório. Lanterna ligada te mostra no escuro!'
+                    : 'Você é o Seu Bento! Pegue o invasor ' + LIVES + ' vezes antes que ele abra o porão. Fique de olho nas lanternas.');
+            setTimeout(() => { if (running) $('instructions').style.opacity = 0; }, 12000);
+            say(role === 'invasor' ? 'Entre na casa sem ser visto...' : 'Proteja o porão!', 2500);
             lockPointer();
         }
 
         // ========== REDE (PeerJS) ==========
         let peer = null, conn = null, sendTimer = 0;
-        const PREFIX = 'porao-do-seu-bento-v1-';
+        const PREFIX = 'porao-do-seu-bento-v2-';
         function netStatus(t) { $('net-status').textContent = t; }
         function send(obj) { if (conn && conn.open) try { conn.send(obj); } catch (e) {} }
         function closeNet() {
@@ -784,8 +945,8 @@
             netStatus(text);
         }
         function newCode() {
-            const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-            return Array.from({ length: 4 }, () => L[Math.floor(Math.random() * L.length)]).join('');
+            const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+            return Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join('');
         }
         function wire(c) {
             conn = c;
@@ -840,7 +1001,7 @@
         function onData(d) {
             if (!d || typeof d !== 'object') return;
             if (d.t === 'init') { role = d.hostRole === 'invasor' ? 'vizinho' : 'invasor'; startRound(d.spots); return; }
-            if (d.t === 'p') { Object.assign(remote, { x: +d.x || 0, y: +d.y || 0, z: +d.z || 0, rot: +d.r || 0, crouch: !!d.c, moving: !!d.m, seen: true }); return; }
+            if (d.t === 'p') { Object.assign(remote, { x: +d.x || 0, y: +d.y || 0, z: +d.z || 0, rot: +d.r || 0, crouch: !!d.c, moving: !!d.m, light: !!d.l, seen: true }); return; }
             if (d.t === 'req' && isHost) { if (applyEvent(d.ev)) send({ t: 'ev', ev: d.ev }); return; }
             if (d.t === 'ev' && !isHost) applyEvent(d.ev);
         }
@@ -872,6 +1033,7 @@
             requestAnimationFrame(animate);
             const dt = Math.min(clock.getDelta(), 0.05);
             const t = clock.getElapsedTime();
+            if (flicker) flicker.intensity = Math.sin(t * 23) > 0.92 || Math.sin(t * 3.1) > 0.97 ? 0.05 : 0.55;
 
             if (running && !frozen) {
                 const sp = SPEED[role], eyes = EYES[role];
@@ -884,26 +1046,30 @@
                 let moving = false;
                 if (fwd || side) {
                     started = true; moving = true;
+                    const L = lvlOf(feetY + 0.2);
                     const len = Math.hypot(fwd, side), v = (crouching ? sp.crouch : pressed.run ? sp.run : sp.walk) * dt / len;
                     const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
                     const mx = (fwd * fx + side * rx) * v, mz = (fwd * fz + side * rz) * v;
-                    if (!blocked(p.x + mx, p.z, role)) p.x += mx;
-                    if (!blocked(p.x, p.z + mz, role)) p.z += mz;
-                    // Ajuda a passar por janelas e pela porta do porão
-                    const r = Math.floor(p.z / CELL), c = Math.floor(p.x / CELL);
-                    for (const [dr, dc] of [[0,0],[1,0],[-1,0]]) {
-                        const ch = at(r + dr, c + dc);
-                        if (role === 'invasor' && (ch === 'w' || (ch === 'X' && doorOpen)) && Math.abs(p.x - cx(c)) < 0.9) {
-                            const nx = p.x + (cx(c) - p.x) * Math.min(1, dt * 6);
-                            if (!blocked(nx, p.z, role)) p.x = nx;
+                    if (!blocked(p.x + mx, p.z, role, L)) p.x += mx;
+                    if (!blocked(p.x, p.z + mz, role, L)) p.z += mz;
+                    // Ajuda a passar por janelas abertas e pela porta do porão
+                    if (role === 'invasor' && L === 0) {
+                        const r = Math.floor(p.z / CELL), c = Math.floor(p.x / CELL);
+                        for (const [dr, dc] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]) {
+                            const ch = at(0, r + dr, c + dc);
+                            if (ch !== 'w' && !(ch === 'X' && doorOpen)) continue;
+                            const horiz = ch === 'X' || WALLISH.includes(at(0, r + dr, c + dc - 1)) || WALLISH.includes(at(0, r + dr, c + dc + 1));
+                            if (horiz && dc === 0 && Math.abs(p.x - cx(c)) < 0.9) { const nx = p.x + (cx(c) - p.x) * Math.min(1, dt * 6); if (!blocked(nx, p.z, role, L)) p.x = nx; }
+                            if (!horiz && dr === 0 && Math.abs(p.z - cz(r)) < 0.9) { const nz = p.z + (cz(r) - p.z) * Math.min(1, dt * 6); if (!blocked(p.x, nz, role, L)) p.z = nz; }
                         }
                     }
+                    feetY = floorH(p.x, p.z, feetY + 0.2);
                 }
                 if (jumpV !== 0 || jumpH > 0) {
                     jumpV -= GRAVITY * dt; jumpH += jumpV * dt;
                     if (jumpH < 0) { jumpH = 0; jumpV = 0; }
                 }
-                p.y = (crouching ? eyes.crouch : eyes.stand) + jumpH;
+                p.y = feetY + (crouching ? eyes.crouch : eyes.stand) + jumpH;
                 camera.rotation.set(pitch, yaw, 0);
 
                 const time = Math.floor((Date.now() - startTime) / 1000);
@@ -912,28 +1078,28 @@
                 keys.forEach((k, i) => {
                     if (k.userData.collected) return;
                     k.rotation.y += dt * 1.5;
-                    k.position.y = 1.0 + Math.sin(t * 2 + k.userData.bob) * 0.1;
+                    k.position.y = k.userData.L * FH + 1.0 + Math.sin(t * 2 + k.userData.bob) * 0.1;
                     k.userData.particles.rotation.y -= dt;
-                    if (role === 'invasor' && Math.hypot(p.x - k.position.x, p.z - k.position.z) < 0.9) tryOnce('key' + i, 1000, () => act({ t: 'key', i }));
+                    if (role === 'invasor' && Math.hypot(p.x - k.position.x, p.z - k.position.z) < 0.9 && Math.abs(feetY - k.userData.L * FH) < 1.2)
+                        tryOnce('key' + i, 1000, () => act({ t: 'key', i }));
                 });
 
-                if (role === 'invasor') {
+                if (role === 'invasor' && feetY < 1) {
                     const nearDoor = Math.hypot(p.x - doorCell.x, p.z - (doorCell.z - CELL / 2)) < 1.8;
                     if (nearDoor && !doorOpen && !unlocking) {
                         if (keysFound > keysUsed) tryOnce('unlock', 1000, () => act({ t: 'unlock' }));
                         else tryOnce('doormsg', 2500, () => {
                             const left = 3 - keysUsed;
-                            say('A porta do porão tem ' + left + (left === 1 ? ' cadeado.' : ' cadeados.') + ' Procure as chaves pela casa e pelo quintal.');
+                            say('A porta do porão tem ' + left + (left === 1 ? ' cadeado.' : ' cadeados.') + ' Procure as chaves pelos dois andares e pelo quintal.');
                         });
                     }
-                    if (doorOpen && p.z > doorCell.z - 0.3) tryOnce('win', 1000, () => act({ t: 'win' }));
+                    if (doorOpen && p.z > doorCell.z - 0.3 && Math.abs(p.x - doorCell.x) < 0.8) tryOnce('win', 1000, () => act({ t: 'win' }));
                 }
 
                 if (mode === 'solo') {
-                    if (started) updateNpc(dt, t);
-                    else placePerson(bentoMesh, npc.x, 0, npc.z, npc.rot, false, false, t, false);
+                    if (started) updateNpc(dt, t, { light: flashOn, crouch: crouching, run: !!pressed.run && moving, moving });
+                    else placePerson(bentoMesh, npc.x, npc.y, npc.z, npc.rot, false, false, t, false);
                 } else {
-                    // Outro jogador: suaviza a posição recebida
                     const m = role === 'invasor' ? bentoMesh : kidMesh;
                     const k = Math.min(1, dt * 12);
                     m.position.x += (remote.x - m.position.x) * k;
@@ -942,16 +1108,17 @@
                     let diff = remote.rot - m.rotation.y;
                     m.rotation.y += Math.atan2(Math.sin(diff), Math.cos(diff)) * k;
                     placePerson(m, m.position.x, m.position.y, m.position.z, m.rotation.y, remote.crouch, remote.moving, t, true);
-                    if (role === 'vizinho' && remote.seen && Math.hypot(p.x - remote.x, p.z - remote.z) < 0.85 && Math.abs(jumpH - remote.y) < 1)
+                    if (m.userData.lightOn !== remote.light) { m.userData.lightOn = remote.light; setPersonLight(m, remote.light); }
+                    if (role === 'vizinho' && remote.seen && Math.hypot(p.x - remote.x, p.z - remote.z) < 0.85 && Math.abs(feetY + jumpH - remote.y) < 1.2)
                         tryOnce('caught', 1500, () => act({ t: 'caught' }));
                     if (role === 'invasor') {
                         const d = Math.hypot(p.x - remote.x, p.z - remote.z);
-                        $('alert').classList.toggle('on', remote.seen && d < 6);
+                        $('alert').classList.toggle('on', remote.seen && d < 6 && Math.abs(feetY - remote.y) < 1.6);
                     }
                     sendTimer -= dt;
                     if (sendTimer <= 0) {
                         sendTimer = 0.05;
-                        send({ t: 'p', x: +p.x.toFixed(3), y: +jumpH.toFixed(3), z: +p.z.toFixed(3), r: +(yaw + Math.PI).toFixed(3), c: crouching, m: moving });
+                        send({ t: 'p', x: +p.x.toFixed(3), y: +(feetY + jumpH).toFixed(3), z: +p.z.toFixed(3), r: +(yaw + Math.PI).toFixed(3), c: crouching, m: moving, l: flashOn });
                     }
                 }
             }
@@ -968,11 +1135,13 @@
         spots = pickSpots();
         buildScene();
         resetPositions();
-        camera.position.set(cx(12), 1.6, cz(2));
+        setPersonLight(bentoMesh, true);
+        placePerson(bentoMesh, npc.x, 0, npc.z, 0, false, false, 0, false);
+        camera.position.set(cx(16), 1.6, cz(2));
         camera.rotation.set(0, Math.PI, 0);
         animate();
         // Só para testes: abra com ?debug no endereço
-        if (location.search.includes('debug')) window.__porao = { camera, remote, act, setYaw: v => { yaw = v; }, get st() { return { mode, role, keysFound, keysUsed, doorOpen, over, lives, frozen }; }, get keyPos() { return keys.map(k => [k.position.x, k.position.z]); }, get doorCell() { return doorCell; } };
+        if (location.search.includes('debug')) window.__porao = { camera, remote, npc, act, setYaw: v => { yaw = v; }, setFeet: v => { feetY = v; }, get st() { return { mode, role, keysFound, keysUsed, doorOpen, over, lives, frozen, feetY, flashOn }; }, get keyPos() { return keys.map(k => [k.position.x, k.position.y, k.position.z]); }, get doorCell() { return doorCell; }, canSee, bfs, floorH };
     }
     </script>
 </body>
