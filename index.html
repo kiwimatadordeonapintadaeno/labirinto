@@ -11,18 +11,20 @@
         #ui {
             position: fixed; top: 20px; left: 20px; right: 20px;
             display: flex; justify-content: space-between; align-items: flex-start;
-            pointer-events: none; z-index: 10;
+            pointer-events: none; z-index: 10; gap: 10px;
         }
         .panel {
             background: rgba(0, 0, 0, 0.75); border: 1px solid rgba(255, 215, 0, 0.3);
             border-radius: 12px; padding: 12px 20px; color: #fff;
         }
-        #keys-panel { display: flex; align-items: center; gap: 12px; }
+        #keys-panel { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
         .key-icon { width: 28px; height: 28px; }
         .key-slot { opacity: 0.3; transition: opacity 0.3s, transform 0.2s; }
         .key-slot.found { opacity: 1; transform: scale(1.1); }
-        #locks { color: #ffd700; font-weight: bold; margin-left: 6px; }
+        #locks, #lives { color: #ffd700; font-weight: bold; margin-left: 6px; }
+        #right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
         #timer { font-family: 'Courier New', monospace; font-size: 1.4rem; font-weight: bold; color: #ffd700; }
+        #role { font-size: 0.9rem; color: #ddd; }
         #msg {
             position: fixed; top: 50%; left: 50%; transform: translate(-50%, 60px);
             color: #fff; font-size: 1.1rem; text-align: center; text-shadow: 0 2px 6px #000;
@@ -36,7 +38,7 @@
         #alert.on { opacity: 1; }
         #alert span {
             position: absolute; top: 90px; left: 50%; transform: translateX(-50%);
-            color: #ff4444; font-weight: bold; font-size: 1.4rem; text-shadow: 0 2px 6px #000;
+            color: #ff4444; font-weight: bold; font-size: 1.4rem; text-shadow: 0 2px 6px #000; white-space: nowrap;
         }
         #crosshair {
             position: fixed; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
@@ -45,7 +47,7 @@
         #instructions {
             position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
             background: rgba(0, 0, 0, 0.75); border: 1px solid rgba(255, 215, 0, 0.3); border-radius: 8px;
-            padding: 12px 24px; color: #ddd; font-size: 0.9rem; text-align: center; width: min(92vw, 640px);
+            padding: 12px 24px; color: #ddd; font-size: 0.9rem; text-align: center; width: min(92vw, 680px);
             pointer-events: none; z-index: 10;
         }
         #caught {
@@ -54,19 +56,33 @@
             opacity: 0; pointer-events: none; transition: opacity 0.3s; text-align: center; padding: 20px;
         }
         #caught.on { opacity: 1; }
-        #win-screen {
-            position: fixed; inset: 0; background: rgba(0, 0, 0, 0.9);
+        .overlay {
+            position: fixed; inset: 0; background: rgba(5, 10, 20, 0.88);
             display: none; flex-direction: column; align-items: center; justify-content: center;
-            gap: 24px; z-index: 100; text-align: center; padding: 20px;
+            gap: 18px; z-index: 100; text-align: center; padding: 20px; color: #fff;
         }
-        #win-screen.visible { display: flex; }
-        #win-screen h1 { color: #ffd700; font-size: 2.6rem; }
-        #win-screen p { color: #fff; font-size: 1.2rem; }
-        #win-screen button {
-            background: #ffd700; border: none; border-radius: 8px;
-            padding: 14px 40px; font-size: 1.1rem; font-weight: bold; color: #000; cursor: pointer;
+        .overlay.visible { display: flex; }
+        .overlay h1 { color: #ffd700; font-size: 2.6rem; line-height: 1.1; }
+        .overlay p { font-size: 1.1rem; max-width: 560px; color: #ddd; }
+        .card {
+            background: rgba(255,255,255,0.06); border: 1px solid rgba(255,215,0,0.25); border-radius: 12px;
+            padding: 16px; width: min(92vw, 460px); display: flex; flex-direction: column; gap: 10px;
         }
-        @media (max-width: 600px) { #win-screen h1 { font-size: 1.8rem; } .panel { padding: 10px 14px; } }
+        .card h2 { font-size: 1.05rem; color: #ffd700; }
+        .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+        button {
+            background: #ffd700; border: none; border-radius: 8px; min-height: 44px;
+            padding: 10px 22px; font-size: 1rem; font-weight: bold; color: #000; cursor: pointer;
+        }
+        button.alt { background: #2c3e5a; color: #fff; }
+        button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+        input {
+            font-size: 16px; padding: 10px 12px; border-radius: 8px; border: 1px solid #556; min-height: 44px;
+            width: 9em; text-transform: uppercase; text-align: center; letter-spacing: 0.2em; font-weight: bold;
+        }
+        #net-status { min-height: 1.4em; color: #9fd0f0; font-size: 0.95rem; }
+        #room-code { font-size: 2rem; letter-spacing: 0.25em; color: #ffd700; font-weight: bold; }
+        @media (max-width: 600px) { .overlay h1 { font-size: 1.8rem; } .panel { padding: 10px 14px; } }
     </style>
 </head>
 <body>
@@ -77,37 +93,78 @@
             <svg class="key-icon key-slot" viewBox="0 0 24 24" fill="none" stroke="#ffd700" stroke-width="2"><circle cx="7" cy="12" r="4"/><path d="M11 12h10M17 12v4M20 12v3"/></svg>
             <svg class="key-icon key-slot" viewBox="0 0 24 24" fill="none" stroke="#ffd700" stroke-width="2"><circle cx="7" cy="12" r="4"/><path d="M11 12h10M17 12v4M20 12v3"/></svg>
             <span id="locks">🔒 3</span>
+            <span id="lives"></span>
         </div>
-        <div id="timer" class="panel">00:00</div>
+        <div id="right">
+            <div id="timer" class="panel">00:00</div>
+            <div id="role" class="panel">Sozinho</div>
+        </div>
     </div>
     <div id="alert"><span>O Seu Bento te viu! Corre!</span></div>
     <div id="crosshair"></div>
     <div id="msg"></div>
     <div id="caught">O Seu Bento te pegou!</div>
-    <div id="instructions">Clique na tela para jogar • WASD/setas: andar • Shift: correr • Espaço: pular • Ctrl: agachar • Mouse: olhar • ESC solta o mouse<br>Explore o quintal, entre pelas janelas ou pela porta e encontre as 3 chaves.</div>
-    <div id="win-screen">
-        <h1>Você entrou no porão do Seu Bento!</h1>
-        <p>Tempo: <span id="final-time">00:00</span> • Vezes que foi pego: <span id="final-caught">0</span></p>
-        <button id="again">Jogar de novo</button>
+    <div id="instructions"></div>
+
+    <div id="menu" class="overlay visible">
+        <h1>O Porão do Seu Bento</h1>
+        <p>Um jogador é o invasor: ache as 3 chaves e abra os 3 cadeados do porão. O outro é o vizinho, Seu Bento: pegue o invasor antes disso.</p>
+        <div class="card">
+            <h2>Sozinho</h2>
+            <div class="row"><button id="btn-solo">Jogar contra o computador</button></div>
+        </div>
+        <div class="card">
+            <h2>Online: criar sala</h2>
+            <div class="row">
+                <button id="btn-host-inv">Sou o invasor</button>
+                <button id="btn-host-viz" class="alt">Sou o vizinho</button>
+            </div>
+        </div>
+        <div class="card">
+            <h2>Online: entrar numa sala</h2>
+            <div class="row">
+                <input id="join-code" maxlength="4" placeholder="CÓDIGO" aria-label="Código da sala" autocomplete="off">
+                <button id="btn-join">Entrar</button>
+            </div>
+        </div>
+        <div id="net-status" role="status"></div>
+    </div>
+
+    <div id="lobby" class="overlay">
+        <h1>Sala criada</h1>
+        <p>Passe este código para o outro jogador abrir o jogo e entrar na sala:</p>
+        <div id="room-code">----</div>
+        <p id="lobby-status">Esperando o outro jogador...</p>
+        <div class="row"><button id="btn-cancel" class="alt">Cancelar</button></div>
+    </div>
+
+    <div id="end-screen" class="overlay">
+        <h1 id="end-title">Fim de jogo</h1>
+        <p id="end-text"></p>
+        <div class="row">
+            <button id="btn-again">Jogar de novo</button>
+            <button id="btn-menu" class="alt">Menu</button>
+        </div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script>
     {
         // ========== MAPA ==========
         // Fora: = rua  - calçada  g grama  f cerca  x árvore  h arbusto
-        // Casa: # parede  X porta do porão (3 cadeados)
+        // Casa: # parede  w janela (o invasor passa, o vizinho não)  X porta do porão (3 cadeados)
         // Pisos: . madeira  , cozinha  : quarto  ; banheiro
         // Móveis: B cama W guarda-roupa T mesa C balcão F geladeira O sofá V banheira E estante
-        // S início  k lugar possível de chave
+        // S início do invasor  k lugar possível de chave
         const MAP = [
             "=========================",
             "=========================",
             "------------S------------",
             "ffffffffffff-ffffffffffff",
             "fgxgggggggg---ggggggggxgf",
-            "fgggg##w#w##.##w#w#ggggf",
+            "fgggg##w#w##.##w####ggggf",
             "fghgg#W::::#.#,,,CF#ggggf",
             "fgggg#B::k:#.#,,,,,#ggggf",
             "fgggg#B::::..,,TT,k#gghgf",
@@ -119,72 +176,76 @@
             "fgggg######.O......#ghggf",
             "fgggg#E.k..........#ggggf",
             "fgggg#k....#######X#ggggf",
-            "fgggg###############ggggf",
+            "fgggg###w###########ggggf",
             "fggxgggggggggggggggggkggf",
             "fgggggggggggggggggggggggf",
             "fffffffffffffffffffffffff"
         ];
         const ROWS = MAP.length, COLS = MAP[0].length;
         const HOUSE = { r0: 5, r1: 17, c0: 5, c1: 19 };
-        const CELL = 2, WALL_H = 3, EYE = 1.6, R = 0.25;
-        const WALK = 4.0, RUN = 6.4, LOOK_SPEED = 0.002;
-        const NPC_PATROL = 2.2, NPC_CHASE = 4.9, NPC_VIEW = 11, NPC_FOV = Math.cos(Math.PI / 3);
+        const BENTO_START = { r: 13, c: 14 };
+        const CELL = 2, WALL_H = 3, R = 0.25;
+        const LOOK_SPEED = 0.002, GRAVITY = 18, JUMP_FORCE = 6.5;
+        const SPEED = { invasor: { walk: 4.0, run: 6.4, crouch: 1.8 }, vizinho: { walk: 4.0, run: 6.0, crouch: 1.8 } };
+        const EYES = { invasor: { stand: 1.6, crouch: 1.0 }, vizinho: { stand: 2.0, crouch: 1.3 } };
+        const NPC_PATROL = 2.2, NPC_CHASE = 4.9, NPC_FOV = Math.cos(Math.PI / 3);
+        const LIVES = 3;
         const FURN = "BWTCFOVE";
         const TALL = "#WFE";
         const SOLID = "#fxh" + FURN;
         const FLOOR_COLORS = { '.': 0x9c6b3f, ',': 0xd2d0c4, ':': 0x6d5a7a, ';': 0x8fb6c4, 'g': 0x5b9a40, '=': 0x3a3a40, '-': 0xb9b3a6 };
+        const $ = id => document.getElementById(id);
 
         // ========== ESTADO ==========
-        let keys = [], keysFound = 0, keysUsed = 0, unlocking = false, doorOpen = false;
-        let startTime = Date.now(), gameWon = false, pointerLocked = false, caughtCount = 0, frozen = false;
+        let mode = 'solo', role = 'invasor', isHost = true, running = false;
+        let keys = [], keySpotsAll = [], spots = [], keysFound = 0, keysUsed = 0, unlocking = false, doorOpen = false;
+        let lives = LIVES, over = false, frozen = false, caughtCount = 0, startTime = Date.now();
         let door = null, padlocks = [], doorCell = null, startPos = null;
-        let yaw = Math.PI, pitch = 0;
-        let jumpHeight = 0, jumpVelocity = 0, jumpQueued = false;
-        let playerFloorY = 0;
-        const EYE_STAND = EYE, EYE_CROUCH = 1.0, GRAVITY = 18, JUMP_FORCE = 7.2;
-        const STAIR_X = (12.5) * CELL, STAIR_TOP_Z = (11.5) * CELL - 0.9, STAIR_BOTTOM_Z = (15.5) * CELL + 0.9, SECOND_FLOOR_Y = 3.2;
-        const npc = { mesh: null, x: 0, z: 0, rot: 0, path: [], target: null, mode: 'patrol', lastSeen: 0, repath: 0, start: null, legs: [] };
+        let yaw = Math.PI, pitch = 0, jumpH = 0, jumpV = 0, jumpQueued = false, pointerLocked = false, started = false;
+        let bentoMesh = null, kidMesh = null;
+        const npc = { x: 0, z: 0, rot: 0, path: [], mode: 'patrol', lastSeen: 0, repath: 0 };
+        const remote = { x: 0, y: 0, z: 0, rot: 0, crouch: false, moving: false, seen: false };
+        const pending = {};
 
         // ========== THREE.JS ==========
-        const container = document.getElementById('canvas-container');
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.useLegacyLights = true;
-        container.appendChild(renderer.domElement);
+        $('canvas-container').appendChild(renderer.domElement);
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 400);
         camera.rotation.order = 'YXZ';
 
         // ========== CONTROLES ==========
         const pressed = {};
-        const KEYMAP = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', ShiftLeft: 'run', ShiftRight: 'run', ControlLeft: 'crouch', ControlRight: 'crouch' };
+        const KEYMAP = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', ShiftLeft: 'run', ShiftRight: 'run', KeyC: 'crouch' };
         document.addEventListener('keydown', e => {
+            if (e.target.tagName === 'INPUT') return;
             if (KEYMAP[e.code]) { pressed[KEYMAP[e.code]] = true; e.preventDefault(); }
             if (e.code === 'Space') { if (!e.repeat) jumpQueued = true; e.preventDefault(); }
         });
         document.addEventListener('keyup', e => { if (KEYMAP[e.code]) pressed[KEYMAP[e.code]] = false; });
         document.addEventListener('mousemove', e => {
-            if (!pointerLocked || gameWon) return;
+            if (!pointerLocked || !running) return;
             yaw -= e.movementX * LOOK_SPEED;
             pitch = Math.max(-1.45, Math.min(1.45, pitch - e.movementY * LOOK_SPEED));
         });
         function lockPointer() {
             try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {}
         }
-        renderer.domElement.addEventListener('click', () => { if (!gameWon) lockPointer(); });
+        renderer.domElement.addEventListener('click', () => { if (running && !over) lockPointer(); });
         document.addEventListener('pointerlockchange', () => {
             pointerLocked = document.pointerLockElement === renderer.domElement;
             if (!pointerLocked) for (const k in pressed) pressed[k] = false;
         });
 
         // ========== MENSAGENS ==========
-        const msgEl = document.getElementById('msg');
         let msgTimer = null;
         function say(text, ms = 2400) {
-            msgEl.textContent = text; msgEl.classList.add('show');
+            $('msg').textContent = text; $('msg').classList.add('show');
             clearTimeout(msgTimer);
-            msgTimer = setTimeout(() => msgEl.classList.remove('show'), ms);
+            msgTimer = setTimeout(() => $('msg').classList.remove('show'), ms);
         }
 
         // ========== AJUDANTES ==========
@@ -211,6 +272,11 @@
                 if (FLOOR_COLORS[n] !== undefined && inHouse(r + dr, c + dc) === inHouse(r, c)) return n;
             }
             return inHouse(r, c) ? '.' : 'g';
+        }
+        for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (MAP[r][c] === 'k') keySpotsAll.push([r, c]);
+        function pickSpots() {
+            const idx = keySpotsAll.map((_, i) => i).sort(() => Math.random() - 0.5);
+            return idx.slice(0, 3);
         }
 
         // ========== MÓVEIS E OBJETOS ==========
@@ -276,6 +342,21 @@
             }
         }
 
+        // Janela aberta numa parede horizontal: peitoril baixo, laterais e verga
+        function buildWindow(r, c) {
+            const x = cx(c), z = cz(r), side = 0.4, sill = 0.45, top = 2.2;
+            const outerZ = at(r - 1, c) !== '#' && !inHouse(r - 1, c) ? z - CELL / 2 : z + CELL / 2;
+            box(CELL, sill, CELL, 0xd9c27a, x, sill / 2, z);
+            box(side, WALL_H, CELL, 0xd9c27a, x - CELL / 2 + side / 2, WALL_H / 2, z);
+            box(side, WALL_H, CELL, 0xd9c27a, x + CELL / 2 - side / 2, WALL_H / 2, z);
+            box(CELL, WALL_H - top, CELL, 0xd9c27a, x, top + (WALL_H - top) / 2, z);
+            const fz = outerZ + (outerZ < z ? -0.03 : 0.03);
+            box(CELL - 2 * side + 0.2, 0.1, 0.08, 0xf4f4f0, x, sill, fz);
+            box(CELL - 2 * side + 0.2, 0.1, 0.08, 0xf4f4f0, x, top, fz);
+            box(0.1, top - sill, 0.08, 0xf4f4f0, x - CELL / 2 + side, (top + sill) / 2, fz);
+            box(0.1, top - sill, 0.08, 0xf4f4f0, x + CELL / 2 - side, (top + sill) / 2, fz);
+        }
+
         function createKey() {
             const group = new THREE.Group();
             const m = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0xffaa00, emissiveIntensity: 0.6, roughness: 0.2, metalness: 0.8 });
@@ -307,34 +388,45 @@
             return g;
         }
 
-        // Seu Bento: alto, suéter verde, calça marrom, óculos e cabelo grisalho
-        function createNeighbor() {
-            const g = new THREE.Group();
-            const legs = [];
-            for (const sx of [-0.13, 0.13]) {
-                const pivot = new THREE.Group(); pivot.position.set(sx, 0.95, 0); g.add(pivot);
-                box(0.18, 0.95, 0.2, 0x5a4030, 0, -0.475, 0, null, pivot);
-                box(0.2, 0.1, 0.3, 0x222222, 0, -0.92, 0.05, null, pivot);
+        // Boneco genérico: pernas articuladas, tronco, braços, cabeça
+        function createPerson(o) {
+            const g = new THREE.Group(), legs = [];
+            const hip = o.leg + 0.05;
+            for (const sx of [-0.12, 0.12]) {
+                const pivot = new THREE.Group(); pivot.position.set(sx, hip, 0); g.add(pivot);
+                box(0.17, o.leg, 0.19, o.pants, 0, -o.leg / 2, 0, null, pivot);
+                box(0.19, 0.1, 0.3, o.shoes, 0, -o.leg + 0.0, 0.05, null, pivot);
                 legs.push(pivot);
             }
-            box(0.56, 0.75, 0.32, 0x2f6b4a, 0, 1.33, 0, null, g);
-            box(0.6, 0.1, 0.34, 0x255a3d, 0, 1.0, 0, null, g);
-            for (const sx of [-0.36, 0.36]) {
-                box(0.14, 0.7, 0.16, 0x2f6b4a, sx, 1.33, 0, null, g);
-                box(0.12, 0.12, 0.12, 0xe0b48a, sx, 0.93, 0, null, g);
+            const torsoY = hip + o.torso / 2;
+            box(0.52, o.torso, 0.3, o.shirt, 0, torsoY, 0, null, g);
+            for (const sx of [-0.33, 0.33]) {
+                box(0.13, o.torso * 0.95, 0.15, o.shirt, sx, torsoY, 0, null, g);
+                box(0.11, 0.11, 0.11, 0xe0b48a, sx, torsoY - o.torso * 0.52, 0, null, g);
             }
-            box(0.2, 0.1, 0.2, 0xe0b48a, 0, 1.75, 0, null, g);
-            box(0.38, 0.42, 0.36, 0xe0b48a, 0, 2.0, 0, null, g);
-            box(0.4, 0.12, 0.38, 0xb8b8b8, 0, 2.24, -0.02, null, g);
-            box(0.4, 0.3, 0.06, 0xb8b8b8, 0, 2.05, -0.19, null, g);
-            for (const sx of [-0.09, 0.09]) {
-                box(0.11, 0.08, 0.02, 0x111111, sx, 2.04, 0.19, null, g);
-                box(0.05, 0.04, 0.02, 0xffffff, sx, 2.04, 0.2, null, g);
-            }
-            box(0.08, 0.03, 0.02, 0x111111, 0, 2.05, 0.19, null, g);
-            box(0.16, 0.04, 0.02, 0x8a4a3a, 0, 1.9, 0.19, null, g);
+            const headY = hip + o.torso + 0.27;
+            box(0.18, 0.08, 0.18, 0xe0b48a, 0, hip + o.torso + 0.04, 0, null, g);
+            box(0.36, 0.4, 0.34, 0xe0b48a, 0, headY, 0, null, g);
+            for (const sx of [-0.08, 0.08]) box(0.06, 0.06, 0.02, 0x111111, sx, headY + 0.03, 0.18, null, g);
+            o.extra && o.extra(g, headY);
             g.userData.legs = legs;
             return g;
+        }
+        // Seu Bento: alto, suéter verde, óculos, cabelo grisalho
+        function createBento() {
+            return createPerson({ leg: 0.95, torso: 0.75, pants: 0x5a4030, shoes: 0x222222, shirt: 0x2f6b4a, extra: (g, y) => {
+                box(0.38, 0.12, 0.36, 0xb8b8b8, 0, y + 0.22, -0.02, null, g);
+                box(0.38, 0.3, 0.06, 0xb8b8b8, 0, y + 0.03, -0.18, null, g);
+                for (const sx of [-0.09, 0.09]) box(0.12, 0.09, 0.02, 0x111111, sx, y + 0.03, 0.185, null, g);
+                box(0.16, 0.04, 0.02, 0x8a4a3a, 0, y - 0.12, 0.18, null, g);
+            }});
+        }
+        // Invasor: moletom laranja, calça jeans, gorro preto
+        function createKid() {
+            return createPerson({ leg: 0.75, torso: 0.6, pants: 0x2f4f8a, shoes: 0xf0f0f0, shirt: 0xe07a2a, extra: (g, y) => {
+                box(0.4, 0.16, 0.38, 0x1a1a1a, 0, y + 0.2, 0, null, g);
+                box(0.3, 0.04, 0.02, 0xe07a2a, 0, y - 0.1, 0.18, null, g);
+            }});
         }
 
         // ========== CENA ==========
@@ -347,28 +439,23 @@
 
             const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), mat(0x5b9a40));
             ground.rotation.x = -Math.PI / 2; ground.position.set(W / 2, -0.03, H / 2); scene.add(ground);
-            // Faixa da rua
             for (let c = 0; c < COLS; c += 2) box(1.0, 0.01, 0.12, 0xf2d04a, cx(c), 0.005, CELL);
 
-            // Casa: teto, telhado
             const hx0 = HOUSE.c0 * CELL, hz0 = HOUSE.r0 * CELL;
             const hw = (HOUSE.c1 - HOUSE.c0 + 1) * CELL, hd = (HOUSE.r1 - HOUSE.r0 + 1) * CELL;
             const ceil = new THREE.Mesh(new THREE.PlaneGeometry(hw, hd), mat(0xf2efe8));
             ceil.rotation.x = Math.PI / 2; ceil.position.set(hx0 + hw / 2, WALL_H, hz0 + hd / 2); scene.add(ceil);
             const tri = new THREE.Shape();
             tri.moveTo(-hd / 2 - 0.8, 0); tri.lineTo(hd / 2 + 0.8, 0); tri.lineTo(0, 5); tri.lineTo(-hd / 2 - 0.8, 0);
-            const roofGeo = new THREE.ExtrudeGeometry(tri, { depth: hw + 1.6, bevelEnabled: false });
-            const roof = new THREE.Mesh(roofGeo, mat(0x7a2f2a, { side: THREE.DoubleSide }));
+            const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(tri, { depth: hw + 1.6, bevelEnabled: false }), mat(0x7a2f2a, { side: THREE.DoubleSide }));
             roof.rotation.y = Math.PI / 2;
             roof.position.set(hx0 - 0.8, WALL_H + 0.01, hz0 + hd / 2);
             scene.add(roof);
-            // Chaminé
             box(1.0, 3.5, 1.0, 0x8a5a4a, hx0 + hw * 0.75, WALL_H + 2.5, hz0 + hd * 0.35);
 
             const floorGeo = new THREE.PlaneGeometry(CELL, CELL);
             const wallGeo = new THREE.BoxGeometry(CELL, WALL_H, CELL);
             const inner = mat(0xe6dcc6), siding = mat(0xd9c27a), trim = mat(0xf4f4f0);
-            const keySpots = [];
             for (let r = 0; r < ROWS; r++) {
                 for (let c = 0; c < COLS; c++) {
                     const ch = MAP[r][c];
@@ -379,83 +466,40 @@
                         continue;
                     }
                     if (ch === 'X') { buildDoor(r, c); continue; }
+                    if (ch === 'w') { buildWindow(r, c); continue; }
                     const f = new THREE.Mesh(floorGeo, mat(FLOOR_COLORS[floorTypeAt(r, c)]));
                     f.rotation.x = -Math.PI / 2; f.position.set(cx(c), 0, cz(r)); scene.add(f);
                     if (FURN.includes(ch) || 'xhf'.includes(ch)) addFurniture(ch, r, c);
-                    if (ch === 'k') keySpots.push([r, c]);
                     if (ch === 'S') startPos = { x: cx(c), z: cz(r) };
                 }
             }
-            // Janelas atravessáveis na fachada: moldura e peitoril baixo.
-            for (const c of [7, 9, 15, 17]) {
-                const wx = cx(c), wz = HOUSE.r0 * CELL - 0.02;
-                box(1.25, 0.10, 0.16, 0xf4f4f0, wx, 0.72, wz);
-                box(0.10, 1.55, 0.14, 0xf4f4f0, wx - 0.62, 1.45, wz);
-                box(0.10, 1.55, 0.14, 0xf4f4f0, wx + 0.62, 1.45, wz);
-                box(1.35, 0.10, 0.14, 0xf4f4f0, wx, 2.22, wz);
-                box(1.08, 1.25, 0.025, 0x9fd6f5, wx, 1.48, wz + 0.08, { transparent: true, opacity: 0.18, roughness: 0.1, metalness: 0.2 });
-            }
-
-            // Segundo andar: piso elevado, guarda-corpo e escada no corredor central.
-            const upperFloor = new THREE.Mesh(new THREE.PlaneGeometry(hw - 0.25, hd - 0.25), mat(0x9c6b3f));
-            upperFloor.rotation.x = -Math.PI / 2;
-            upperFloor.position.set(hx0 + hw / 2, SECOND_FLOOR_Y, hz0 + hd / 2);
-            scene.add(upperFloor);
-            box(hw - 0.4, 0.12, 0.12, 0x5a3d22, hx0 + hw / 2, SECOND_FLOOR_Y + 0.65, hz0 + 0.25);
-            box(hw - 0.4, 0.12, 0.12, 0x5a3d22, hx0 + hw / 2, SECOND_FLOOR_Y + 0.65, hz0 + hd - 0.25);
-            box(0.12, 0.12, hd - 0.5, 0x5a3d22, hx0 + 0.25, SECOND_FLOOR_Y + 0.65, hz0 + hd / 2);
-            box(0.12, 0.12, hd - 0.5, 0x5a3d22, hx0 + hw - 0.25, SECOND_FLOOR_Y + 0.65, hz0 + hd / 2);
-            const stairStart = STAIR_BOTTOM_Z, stairEnd = STAIR_TOP_Z, stairCount = 9;
-            for (let i = 0; i < stairCount; i++) {
-                const progress = (i + 1) / stairCount;
-                const stepZ = stairStart - (stairStart - stairEnd) * (i + 0.5) / stairCount;
-                const stepY = SECOND_FLOOR_Y * progress;
-                box(1.45, 0.16, (stairStart - stairEnd) / stairCount + 0.04, 0x80532f, STAIR_X, stepY - 0.08, stepZ);
-            }
-            box(0.12, SECOND_FLOOR_Y, 0.12, 0x5a3d22, STAIR_X - 0.78, SECOND_FLOOR_Y / 2, (stairStart + stairEnd) / 2);
-            box(0.12, SECOND_FLOOR_Y, 0.12, 0x5a3d22, STAIR_X + 0.78, SECOND_FLOOR_Y / 2, (stairStart + stairEnd) / 2);
-            // Porta da frente aberta
             const fd = new THREE.Group(); fd.position.set(cx(12) - 0.55, 0, cz(5) - CELL / 2 + 0.06);
-            const fdp = box(1.1, 2.2, 0.08, 0x3d5e8a, 0.55, 1.1, 0, null, fd);
+            box(1.1, 2.2, 0.08, 0x3d5e8a, 0.55, 1.1, 0, null, fd);
             fd.rotation.y = 1.9; scene.add(fd);
-            box(0.15, 0.15, 0.15, 0x1a1a1a, cx(12), 2.35, cz(5) - CELL / 2 - 0.05);
 
-            // Luzes
             scene.add(new THREE.HemisphereLight(0xdff0ff, 0x6a8a50, 0.75));
             scene.add(new THREE.AmbientLight(0x776655, 0.35));
             const sun = new THREE.DirectionalLight(0xfff2d6, 0.8);
             sun.position.set(W * 0.2, 40, -20); scene.add(sun);
-            const lamps = [[7, 8], [7, 16], [12, 7], [12, 14], [14, 15], [15, 7], [8, 12]];
-            for (const [r, c] of lamps) {
+            for (const [r, c] of [[7, 8], [7, 16], [12, 7], [12, 14], [14, 15], [15, 7], [8, 12]]) {
                 const l = new THREE.PointLight(0xffe2b0, 0.8, 12, 1);
                 l.position.set(cx(c), WALL_H - 0.4, cz(r)); scene.add(l);
                 box(0.5, 0.12, 0.5, 0xfff6d8, cx(c), WALL_H - 0.06, cz(r), { emissive: 0xfff0c0, emissiveIntensity: 1 });
             }
             scene.add(camera);
 
-            // Chaves sorteadas
-            keySpots.sort(() => Math.random() - 0.5);
-            keySpots.slice(0, 3).forEach(([r, c], i) => {
+            spots.forEach((si, i) => {
+                const [r, c] = keySpotsAll[si];
                 const k = createKey();
                 k.position.set(cx(c), 1.0, cz(r));
                 Object.assign(k.userData, { index: i, collected: false, bob: Math.random() * Math.PI * 2 });
                 scene.add(k); keys.push(k);
             });
 
-            // Vizinho
-            npc.mesh = createNeighbor();
-            npc.legs = npc.mesh.userData.legs;
-            npc.start = { r: 13, c: 14 };
-            scene.add(npc.mesh);
-            resetPositions();
-        }
-
-        function resetPositions() {
-            playerFloorY = 0; jumpHeight = 0; jumpVelocity = 0; jumpQueued = false;
-            camera.position.set(startPos.x, EYE_STAND, startPos.z);
-            yaw = Math.PI; pitch = 0;
-            npc.x = cx(npc.start.c); npc.z = cz(npc.start.r); npc.rot = 0;
-            npc.mode = 'patrol'; npc.path = []; npc.target = null;
+            bentoMesh = createBento(); scene.add(bentoMesh);
+            kidMesh = createKid(); scene.add(kidMesh);
+            bentoMesh.visible = !(mode === 'online' && role === 'vizinho');
+            kidMesh.visible = mode === 'online' && role === 'vizinho';
         }
 
         function buildDoor(r, c) {
@@ -464,10 +508,8 @@
             box(side, WALL_H, CELL, 0xe6dcc6, x - DW / 2 - side / 2, WALL_H / 2, z);
             box(side, WALL_H, CELL, 0xe6dcc6, x + DW / 2 + side / 2, WALL_H / 2, z);
             box(DW, WALL_H - DH, CELL, 0xe6dcc6, x, DH + (WALL_H - DH) / 2, z);
-            // Escuridão do porão atrás da porta
             const dark = new THREE.Mesh(new THREE.BoxGeometry(DW, DH, CELL * 0.85), new THREE.MeshBasicMaterial({ color: 0x050505 }));
             dark.position.set(x, DH / 2, z + CELL * 0.08); scene.add(dark);
-            const sign = box(0.7, 0.25, 0.03, 0x222222, x, DH + 0.3, z - CELL / 2 - 0.02);
             const pivot = new THREE.Group();
             pivot.position.set(x - DW / 2, 0, z - CELL / 2 + 0.06);
             scene.add(pivot);
@@ -484,28 +526,20 @@
         }
 
         // ========== COLISÃO ==========
-        function solidAt(x, z, level = playerFloorY) {
+        function solidAt(x, z, who) {
             const c = Math.floor(x / CELL), r = Math.floor(z / CELL);
             const ch = at(r, c);
-            if (level > 1.5) return !inHouse(r, c);
             if (SOLID.includes(ch)) return true;
-            if (ch === 'X') return !doorOpen || Math.abs(x - cx(c)) > 0.55;
+            if (ch === 'w') return who !== 'invasor' || Math.abs(x - cx(c)) > 0.6;
+            if (ch === 'X') return who !== 'invasor' || !doorOpen || Math.abs(x - cx(c)) > 0.55;
             return false;
         }
-        function blocked(x, z, level = playerFloorY) {
-            return solidAt(x - R, z - R, level) || solidAt(x + R, z - R, level) || solidAt(x - R, z + R, level) || solidAt(x + R, z + R, level);
-        }
-        function floorHeightAt(x, z) {
-            if (Math.abs(x - STAIR_X) < 0.92 && z >= STAIR_TOP_Z && z <= STAIR_BOTTOM_Z) {
-                const progress = (STAIR_BOTTOM_Z - z) / (STAIR_BOTTOM_Z - STAIR_TOP_Z);
-                return Math.max(0, Math.min(SECOND_FLOOR_Y, progress * SECOND_FLOOR_Y));
-            }
-            const r = Math.floor(z / CELL), c = Math.floor(x / CELL);
-            return playerFloorY > 2.7 && inHouse(r, c) ? SECOND_FLOOR_Y : 0;
+        function blocked(x, z, who) {
+            return solidAt(x - R, z - R, who) || solidAt(x + R, z - R, who) || solidAt(x - R, z + R, who) || solidAt(x + R, z + R, who);
         }
 
-        // ========== IA DO VIZINHO ==========
-        const npcWalkable = (r, c) => { const ch = at(r, c); return !SOLID.includes(ch) && ch !== 'X'; };
+        // ========== IA DO VIZINHO (modo sozinho) ==========
+        const npcWalkable = (r, c) => { const ch = at(r, c); return !SOLID.includes(ch) && ch !== 'X' && ch !== 'w'; };
         function bfs(sr, sc, tr, tc) {
             const key = (r, c) => r * COLS + c, prev = new Map([[key(sr, sc), -1]]), q = [[sr, sc]];
             while (q.length) {
@@ -525,10 +559,10 @@
         const patrolCells = [];
         for (let r = HOUSE.r0; r <= HOUSE.r1; r++) for (let c = HOUSE.c0; c <= HOUSE.c1; c++) if (npcWalkable(r, c)) patrolCells.push([r, c]);
 
-        function canSee(px, pz) {
+        function canSee(px, pz, crouch) {
             const dx = px - npc.x, dz = pz - npc.z, dist = Math.hypot(dx, dz);
-            if (dist < 2.2) return true; // ouve quem chega perto
-            if (dist > NPC_VIEW) return false;
+            if (dist < (crouch ? 1.2 : 2.2)) return true;
+            if (dist > (crouch ? 7 : 11)) return false;
             if ((dx * Math.sin(npc.rot) + dz * Math.cos(npc.rot)) / dist < NPC_FOV) return false;
             const steps = Math.ceil(dist / 0.25);
             for (let i = 1; i < steps; i++) {
@@ -541,15 +575,15 @@
 
         function updateNpc(dt, t) {
             const p = camera.position;
-            const sees = canSee(p.x, p.z);
+            const sees = canSee(p.x, p.z, !!pressed.crouch);
             if (sees) {
                 if (npc.mode !== 'chase') say('O Seu Bento te viu!', 1500);
                 npc.mode = 'chase'; npc.lastSeen = t;
             } else if (npc.mode === 'chase' && t - npc.lastSeen > 3) {
-                npc.mode = 'patrol'; npc.path = []; npc.target = null;
+                npc.mode = 'patrol'; npc.path = [];
                 say('Ufa... ele te perdeu de vista.', 1800);
             }
-            document.getElementById('alert').classList.toggle('on', npc.mode === 'chase');
+            $('alert').classList.toggle('on', npc.mode === 'chase');
 
             const nr = Math.floor(npc.z / CELL), nc = Math.floor(npc.x / CELL);
             npc.repath -= dt;
@@ -557,13 +591,12 @@
                 npc.repath = 0.3;
                 npc.path = bfs(nr, nc, Math.floor(p.z / CELL), Math.floor(p.x / CELL));
             } else if (npc.mode === 'patrol' && !npc.path.length) {
-                npc.target = patrolCells[Math.floor(Math.random() * patrolCells.length)];
-                npc.path = bfs(nr, nc, npc.target[0], npc.target[1]);
+                const tgt = patrolCells[Math.floor(Math.random() * patrolCells.length)];
+                npc.path = bfs(nr, nc, tgt[0], tgt[1]);
             }
 
             const speed = npc.mode === 'chase' ? NPC_CHASE : NPC_PATROL;
-            let moving = false;
-            let tx, tz;
+            let moving = false, tx, tz;
             if (npc.mode === 'chase' && npc.path.length <= 1 && sees) { tx = p.x; tz = p.z; }
             else if (npc.path.length) { tx = cx(npc.path[0][1]); tz = cz(npc.path[0][0]); }
             if (tx !== undefined) {
@@ -571,47 +604,80 @@
                 if (d < 0.08) { if (npc.path.length) npc.path.shift(); }
                 else {
                     const step = Math.min(d, speed * dt);
-                    npc.x += dx / d * step; npc.z += dz / d * step;
-                    const want = Math.atan2(dx, dz);
-                    let diff = want - npc.rot;
-                    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-                    npc.rot += diff * Math.min(1, dt * 10);
+                    const nx = npc.x + dx / d * step, nz = npc.z + dz / d * step;
+                    if (!blocked(nx, nz, 'vizinho') || !blocked(npc.x, npc.z, 'vizinho')) { npc.x = nx; npc.z = nz; }
+                    else { npc.x += dx / d * step; npc.z += dz / d * step; }
+                    let diff = Math.atan2(dx, dz) - npc.rot;
+                    npc.rot += Math.atan2(Math.sin(diff), Math.cos(diff)) * Math.min(1, dt * 10);
                     moving = true;
                 }
             }
-            npc.mesh.position.set(npc.x, 0, npc.z);
-            npc.mesh.rotation.y = npc.rot;
-            const swing = moving ? Math.sin(t * (npc.mode === 'chase' ? 14 : 8)) * 0.5 : 0;
-            npc.legs[0].rotation.x = swing; npc.legs[1].rotation.x = -swing;
-
-            if (Math.hypot(p.x - npc.x, p.z - npc.z) < 0.75) caught();
+            placePerson(bentoMesh, npc.x, 0, npc.z, npc.rot, false, moving, t, npc.mode === 'chase');
+            if (Math.hypot(p.x - npc.x, p.z - npc.z) < 0.75 && jumpH < 1) act({ t: 'caught' });
         }
 
-        function caught() {
-            frozen = true; caughtCount++;
-            const el = document.getElementById('caught');
-            el.textContent = 'O Seu Bento te pegou!' + (keysFound ? ' (Você continua com as chaves.)' : '');
-            el.classList.add('on');
-            setTimeout(() => {
-                resetPositions();
-                el.classList.remove('on');
-                frozen = false;
-                say('Você foi jogado de volta pra rua. Tente de novo, sem ser visto!', 3000);
-            }, 1600);
+        function placePerson(m, x, y, z, rot, crouch, moving, t, fast) {
+            m.position.set(x, y, z);
+            m.rotation.y = rot;
+            m.scale.y = crouch ? 0.7 : 1;
+            const swing = moving ? Math.sin(t * (fast ? 14 : 8)) * 0.5 : 0;
+            m.userData.legs[0].rotation.x = swing; m.userData.legs[1].rotation.x = -swing;
         }
 
-        // ========== PORÃO ==========
-        function updateLocksHud() { document.getElementById('locks').textContent = '🔒 ' + (3 - keysUsed); }
-        function nearDoor() {
-            const dx = camera.position.x - doorCell.x, dz = camera.position.z - (doorCell.z - CELL / 2);
-            return Math.hypot(dx, dz) < 1.8;
+        // ========== EVENTOS DO JOGO (mesmo caminho no modo sozinho e online) ==========
+        function act(ev) {
+            if (mode !== 'online' || isHost) { if (applyEvent(ev)) send({ t: 'ev', ev }); }
+            else send({ t: 'req', ev });
         }
+
+        function applyEvent(ev) {
+            if (ev.t === 'key') {
+                const k = keys[ev.i];
+                if (!k || k.userData.collected || over) return false;
+                collectKey(k); return true;
+            }
+            if (ev.t === 'unlock') {
+                if (unlocking || keysUsed >= keysFound || doorOpen || over) return false;
+                unlockNext(); return true;
+            }
+            if (ev.t === 'caught') {
+                if (frozen || over) return false;
+                caught(); return true;
+            }
+            if (ev.t === 'win') {
+                if (!doorOpen || over) return false;
+                endGame('invasor'); return true;
+            }
+            if (ev.t === 'restart') {
+                if (mode === 'online' && isHost && !ev.spots) ev.spots = pickSpots();
+                startRound(ev.spots || pickSpots()); return true;
+            }
+            return false;
+        }
+
+        function collectKey(k) {
+            k.userData.collected = true;
+            keysFound++;
+            document.querySelectorAll('.key-slot')[keysFound - 1].classList.add('found');
+            if (role === 'invasor') say(keysFound < 3 ? 'Você achou uma chave! (' + keysFound + '/3)' : 'Você tem as 3 chaves! Corra pra porta do porão, no fundo da sala.');
+            else say('O invasor pegou uma chave! (' + keysFound + '/3)');
+            gsap.to(k.scale, { x: 1.8, y: 1.8, z: 1.8, duration: 0.3, ease: 'back.out(2)' });
+            gsap.to(k.position, { y: 2.4, duration: 0.5, ease: 'power2.out' });
+            gsap.to(k.userData.particles.material, { opacity: 0, duration: 0.5 });
+            setTimeout(() => scene.remove(k), 500);
+        }
+
+        function updateHud() {
+            $('locks').textContent = '🔒 ' + (3 - keysUsed);
+            $('lives').textContent = mode === 'online' ? '❤ ' + lives : '';
+        }
+
         function unlockNext() {
             unlocking = true;
             const pl = padlocks[keysUsed];
             keysUsed++;
-            updateLocksHud();
-            say('Clique! Um cadeado abriu.' + (keysUsed < 3 ? ' Faltam ' + (3 - keysUsed) + '.' : ''));
+            updateHud();
+            say((role === 'invasor' ? 'Clique! Um cadeado abriu.' : 'O invasor abriu um cadeado do porão!') + (keysUsed < 3 ? ' Faltam ' + (3 - keysUsed) + '.' : ''));
             gsap.to(pl.userData.shackle.position, { y: 0.16, duration: 0.2 });
             gsap.to(pl.position, { y: -0.2, z: -0.4, duration: 0.6, delay: 0.25, ease: 'power2.in' });
             gsap.to(pl.rotation, { x: 2, z: 1, duration: 0.6, delay: 0.25 });
@@ -624,107 +690,273 @@
         function openDoor() {
             doorOpen = true;
             door.pivot.remove(door.chain);
-            say('O porão está aberto! Entre!', 3000);
+            say(role === 'invasor' ? 'O porão está aberto! Entre!' : 'O porão está aberto! Não deixe ele entrar!', 3000);
             gsap.to(door.pivot.rotation, { y: -Math.PI / 2 * 0.95, duration: 1.4, ease: 'power2.out' });
         }
-        let lastDoorMsg = 0;
-        function checkDoor() {
-            if (!nearDoor() || doorOpen || unlocking) return;
-            if (keysFound > keysUsed) { unlockNext(); return; }
-            const now = Date.now();
-            if (now - lastDoorMsg > 2500) {
-                lastDoorMsg = now;
-                const left = 3 - keysUsed;
-                say('A porta do porão tem ' + left + (left === 1 ? ' cadeado.' : ' cadeados.') + ' Procure as chaves pela casa e pelo quintal.');
+
+        function caught() {
+            frozen = true; caughtCount++;
+            if (mode === 'online') lives--;
+            updateHud();
+            const el = $('caught');
+            if (role === 'invasor') el.textContent = 'O Seu Bento te pegou!' + (mode === 'online' ? ' Vidas: ' + lives : (keysFound ? ' (Você continua com as chaves.)' : ''));
+            else el.textContent = 'Você pegou o invasor! Vidas dele: ' + lives;
+            el.classList.add('on');
+            setTimeout(() => {
+                el.classList.remove('on');
+                if (mode === 'online' && lives <= 0) { endGame('vizinho'); return; }
+                resetPositions();
+                frozen = false;
+                if (role === 'invasor') say('Você foi jogado de volta pra rua. Tente de novo, sem ser visto!', 3000);
+            }, 1600);
+        }
+
+        function endGame(winner) {
+            over = true; running = false;
+            $('alert').classList.remove('on');
+            document.exitPointerLock();
+            const won = winner === role;
+            const time = $('timer').textContent;
+            if (mode === 'solo') {
+                $('end-title').textContent = 'Você entrou no porão do Seu Bento!';
+                $('end-text').textContent = 'Tempo: ' + time + ' • Vezes que foi pego: ' + caughtCount;
+            } else {
+                $('end-title').textContent = won ? 'Você venceu!' : 'Você perdeu!';
+                $('end-text').textContent = (winner === 'invasor' ? 'O invasor entrou no porão.' : 'O Seu Bento pegou o invasor ' + LIVES + ' vezes.') + ' Tempo: ' + time;
+            }
+            $('btn-again').textContent = mode === 'online' && !isHost ? 'Pedir revanche' : 'Jogar de novo';
+            $('end-screen').classList.add('visible');
+        }
+
+        // ========== RODADA ==========
+        function resetPositions() {
+            jumpH = 0; jumpV = 0; jumpQueued = false; pitch = 0;
+            if (role === 'invasor') { camera.position.set(startPos.x, EYES.invasor.stand, startPos.z); yaw = Math.PI; }
+            else { camera.position.set(cx(BENTO_START.c), EYES.vizinho.stand, cz(BENTO_START.r)); yaw = 0; }
+            npc.x = cx(BENTO_START.c); npc.z = cz(BENTO_START.r); npc.rot = 0; npc.mode = 'patrol'; npc.path = [];
+            remote.seen = false;
+            if (mode === 'online') {
+                if (role === 'invasor') Object.assign(remote, { x: cx(BENTO_START.c), z: cz(BENTO_START.r) });
+                else Object.assign(remote, { x: startPos.x, z: startPos.z });
             }
         }
 
+        function startRound(newSpots) {
+            spots = newSpots;
+            keysFound = 0; keysUsed = 0; unlocking = false; doorOpen = false; over = false; frozen = false;
+            lives = LIVES; caughtCount = 0; started = false;
+            for (const k in pending) delete pending[k];
+            document.querySelectorAll('.key-slot').forEach(s => s.classList.remove('found'));
+            ['menu', 'lobby', 'end-screen'].forEach(id => $(id).classList.remove('visible'));
+            buildScene();
+            resetPositions();
+            updateHud();
+            startTime = Date.now();
+            running = true;
+            $('role').textContent = mode === 'solo' ? 'Sozinho: você é o invasor' : (role === 'invasor' ? 'Online: você é o INVASOR' : 'Online: você é o SEU BENTO');
+            $('instructions').innerHTML = 'Clique na tela para jogar • WASD/setas: andar • Shift: correr • Espaço: pular • C: agachar • ESC solta o mouse<br>' +
+                (role === 'invasor'
+                    ? 'Ache as 3 chaves e abra os cadeados do porão. Você pode entrar pelas janelas; o Seu Bento não.'
+                    : 'Você é o Seu Bento! Pegue o invasor ' + LIVES + ' vezes antes que ele abra o porão. Você não passa pelas janelas.');
+            say(role === 'invasor' ? 'Entre na casa sem ser visto!' : 'Proteja o porão!', 2500);
+            lockPointer();
+        }
+
+        // ========== REDE (PeerJS) ==========
+        let peer = null, conn = null, sendTimer = 0;
+        const PREFIX = 'porao-do-seu-bento-v1-';
+        function netStatus(t) { $('net-status').textContent = t; }
+        function send(obj) { if (conn && conn.open) try { conn.send(obj); } catch (e) {} }
+        function closeNet() {
+            try { conn && conn.close(); } catch (e) {}
+            try { peer && peer.destroy(); } catch (e) {}
+            conn = null; peer = null;
+        }
+        function netError(e) {
+            const t = e && e.type;
+            const text = t === 'peer-unavailable' ? 'Sala não encontrada. Confira o código.'
+                : t === 'unavailable-id' ? 'Esse código já está em uso, tente de novo.'
+                : t === 'browser-incompatible' || t === 'webrtc' ? 'Este navegador ou página não permite jogar online. Abra o jogo pelo link do GitHub Pages.'
+                : 'Não deu para conectar (' + (t || 'erro') + '). Tente de novo.';
+            closeNet();
+            $('lobby').classList.remove('visible');
+            $('menu').classList.add('visible');
+            netStatus(text);
+        }
+        function newCode() {
+            const L = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+            return Array.from({ length: 4 }, () => L[Math.floor(Math.random() * L.length)]).join('');
+        }
+        function wire(c) {
+            conn = c;
+            c.on('data', onData);
+            c.on('close', () => {
+                if (mode !== 'online') return;
+                running = false; over = true;
+                document.exitPointerLock();
+                ['lobby', 'end-screen'].forEach(id => $(id).classList.remove('visible'));
+                $('menu').classList.add('visible');
+                netStatus('O outro jogador saiu da partida.');
+                closeNet();
+            });
+        }
+        function host(myRole) {
+            if (typeof Peer === 'undefined') return netError({ type: 'browser-incompatible' });
+            closeNet();
+            mode = 'online'; isHost = true; role = myRole;
+            const code = newCode();
+            $('room-code').textContent = code;
+            $('lobby-status').textContent = 'Conectando ao servidor...';
+            $('menu').classList.remove('visible');
+            $('lobby').classList.add('visible');
+            try { peer = new Peer(PREFIX + code); } catch (e) { return netError({ type: 'webrtc' }); }
+            peer.on('open', () => { $('lobby-status').textContent = 'Esperando o outro jogador... Você vai ser ' + (myRole === 'invasor' ? 'o invasor.' : 'o Seu Bento.'); });
+            peer.on('error', netError);
+            peer.on('connection', c => {
+                if (conn) { c.close(); return; }
+                c.on('open', () => {
+                    wire(c);
+                    const s = pickSpots();
+                    send({ t: 'init', hostRole: role, spots: s });
+                    startRound(s);
+                });
+            });
+        }
+        function join(code) {
+            code = (code || '').trim().toUpperCase();
+            if (code.length !== 4) { netStatus('Digite o código de 4 letras.'); return; }
+            if (typeof Peer === 'undefined') return netError({ type: 'browser-incompatible' });
+            closeNet();
+            mode = 'online'; isHost = false;
+            netStatus('Entrando na sala ' + code + '...');
+            try { peer = new Peer(); } catch (e) { return netError({ type: 'webrtc' }); }
+            peer.on('error', netError);
+            peer.on('open', () => {
+                const c = peer.connect(PREFIX + code, { reliable: true });
+                c.on('open', () => { wire(c); netStatus('Conectado! Esperando o anfitrião...'); });
+                c.on('error', netError);
+            });
+        }
+        function onData(d) {
+            if (!d || typeof d !== 'object') return;
+            if (d.t === 'init') { role = d.hostRole === 'invasor' ? 'vizinho' : 'invasor'; startRound(d.spots); return; }
+            if (d.t === 'p') { Object.assign(remote, { x: +d.x || 0, y: +d.y || 0, z: +d.z || 0, rot: +d.r || 0, crouch: !!d.c, moving: !!d.m, seen: true }); return; }
+            if (d.t === 'req' && isHost) { if (applyEvent(d.ev)) send({ t: 'ev', ev: d.ev }); return; }
+            if (d.t === 'ev' && !isHost) applyEvent(d.ev);
+        }
+
+        // ========== BOTÕES ==========
+        $('btn-solo').addEventListener('click', () => { closeNet(); mode = 'solo'; role = 'invasor'; isHost = true; startRound(pickSpots()); });
+        $('btn-host-inv').addEventListener('click', () => host('invasor'));
+        $('btn-host-viz').addEventListener('click', () => host('vizinho'));
+        $('btn-join').addEventListener('click', () => join($('join-code').value));
+        $('join-code').addEventListener('keydown', e => { if (e.key === 'Enter') join($('join-code').value); });
+        $('btn-cancel').addEventListener('click', () => { closeNet(); $('lobby').classList.remove('visible'); $('menu').classList.add('visible'); netStatus(''); });
+        $('btn-again').addEventListener('click', () => {
+            if (mode === 'online' && !isHost) { send({ t: 'req', ev: { t: 'restart' } }); $('end-text').textContent = 'Pedido enviado. Esperando o anfitrião...'; }
+            else act({ t: 'restart', spots: mode === 'online' ? pickSpots() : undefined });
+        });
+        $('btn-menu').addEventListener('click', () => {
+            closeNet(); mode = 'solo';
+            $('end-screen').classList.remove('visible'); $('menu').classList.add('visible'); netStatus('');
+        });
+
         // ========== LOOP ==========
         const clock = new THREE.Clock();
-        let started = false;
+        function tryOnce(key, ms, fn) {
+            const now = performance.now();
+            if (pending[key] && now - pending[key] < ms) return;
+            pending[key] = now; fn();
+        }
         function animate() {
             requestAnimationFrame(animate);
             const dt = Math.min(clock.getDelta(), 0.05);
             const t = clock.getElapsedTime();
 
-            if (!gameWon && !frozen) {
+            if (running && !frozen) {
+                const sp = SPEED[role], eyes = EYES[role];
+                const crouching = !!pressed.crouch;
                 const fwd = (pressed.f ? 1 : 0) - (pressed.b ? 1 : 0);
                 const side = (pressed.r ? 1 : 0) - (pressed.l ? 1 : 0);
-                if (jumpQueued && jumpHeight <= 0.001 && !pressed.crouch) jumpVelocity = JUMP_FORCE;
+                if (jumpQueued && jumpH <= 0.001 && !crouching) jumpV = JUMP_FORCE;
                 jumpQueued = false;
-                const crouching = !!pressed.crouch;
+                const p = camera.position;
+                let moving = false;
                 if (fwd || side) {
-                    started = true;
-                    const len = Math.hypot(fwd, side), baseSpeed = crouching ? 1.7 : (pressed.run ? RUN : WALK), sp = baseSpeed * dt / len;
-                    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-                    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
-                    const mx = (fwd * fx + side * rx) * sp, mz = (fwd * fz + side * rz) * sp;
-                    const p = camera.position;
-                    if (!blocked(p.x + mx, p.z)) p.x += mx;
-                    if (!blocked(p.x, p.z + mz)) p.z += mz;
-                    playerFloorY = floorHeightAt(p.x, p.z);
-                    if (doorOpen && Math.abs(p.x - doorCell.x) < 0.9 && p.z > doorCell.z - CELL) {
-                        const nx = p.x + (doorCell.x - p.x) * Math.min(1, dt * 6);
-                        if (!blocked(nx, p.z)) p.x = nx;
+                    started = true; moving = true;
+                    const len = Math.hypot(fwd, side), v = (crouching ? sp.crouch : pressed.run ? sp.run : sp.walk) * dt / len;
+                    const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+                    const mx = (fwd * fx + side * rx) * v, mz = (fwd * fz + side * rz) * v;
+                    if (!blocked(p.x + mx, p.z, role)) p.x += mx;
+                    if (!blocked(p.x, p.z + mz, role)) p.z += mz;
+                    // Ajuda a passar por janelas e pela porta do porão
+                    const r = Math.floor(p.z / CELL), c = Math.floor(p.x / CELL);
+                    for (const [dr, dc] of [[0,0],[1,0],[-1,0]]) {
+                        const ch = at(r + dr, c + dc);
+                        if (role === 'invasor' && (ch === 'w' || (ch === 'X' && doorOpen)) && Math.abs(p.x - cx(c)) < 0.9) {
+                            const nx = p.x + (cx(c) - p.x) * Math.min(1, dt * 6);
+                            if (!blocked(nx, p.z, role)) p.x = nx;
+                        }
                     }
                 }
-                if (jumpVelocity !== 0 || jumpHeight > 0) {
-                    jumpVelocity -= GRAVITY * dt;
-                    jumpHeight += jumpVelocity * dt;
-                    if (jumpHeight < 0) { jumpHeight = 0; jumpVelocity = 0; }
+                if (jumpV !== 0 || jumpH > 0) {
+                    jumpV -= GRAVITY * dt; jumpH += jumpV * dt;
+                    if (jumpH < 0) { jumpH = 0; jumpV = 0; }
                 }
-                camera.position.y = playerFloorY + (crouching ? EYE_CROUCH : EYE_STAND) + jumpHeight;
+                p.y = (crouching ? eyes.crouch : eyes.stand) + jumpH;
                 camera.rotation.set(pitch, yaw, 0);
 
                 const time = Math.floor((Date.now() - startTime) / 1000);
-                document.getElementById('timer').textContent =
-                    String(Math.floor(time / 60)).padStart(2, '0') + ':' + String(time % 60).padStart(2, '0');
+                $('timer').textContent = String(Math.floor(time / 60)).padStart(2, '0') + ':' + String(time % 60).padStart(2, '0');
 
-                for (const k of keys) {
-                    if (k.userData.collected) continue;
+                keys.forEach((k, i) => {
+                    if (k.userData.collected) return;
                     k.rotation.y += dt * 1.5;
                     k.position.y = 1.0 + Math.sin(t * 2 + k.userData.bob) * 0.1;
                     k.userData.particles.rotation.y -= dt;
-                    if (Math.hypot(camera.position.x - k.position.x, camera.position.z - k.position.z) < 0.9) collectKey(k);
+                    if (role === 'invasor' && Math.hypot(p.x - k.position.x, p.z - k.position.z) < 0.9) tryOnce('key' + i, 1000, () => act({ t: 'key', i }));
+                });
+
+                if (role === 'invasor') {
+                    const nearDoor = Math.hypot(p.x - doorCell.x, p.z - (doorCell.z - CELL / 2)) < 1.8;
+                    if (nearDoor && !doorOpen && !unlocking) {
+                        if (keysFound > keysUsed) tryOnce('unlock', 1000, () => act({ t: 'unlock' }));
+                        else tryOnce('doormsg', 2500, () => {
+                            const left = 3 - keysUsed;
+                            say('A porta do porão tem ' + left + (left === 1 ? ' cadeado.' : ' cadeados.') + ' Procure as chaves pela casa e pelo quintal.');
+                        });
+                    }
+                    if (doorOpen && p.z > doorCell.z - 0.3) tryOnce('win', 1000, () => act({ t: 'win' }));
                 }
 
-                if (started) updateNpc(dt, t);
-                checkDoor();
-                if (doorOpen && camera.position.z > doorCell.z - 0.3 && playerFloorY < 1.5) winGame();
+                if (mode === 'solo') {
+                    if (started) updateNpc(dt, t);
+                    else placePerson(bentoMesh, npc.x, 0, npc.z, npc.rot, false, false, t, false);
+                } else {
+                    // Outro jogador: suaviza a posição recebida
+                    const m = role === 'invasor' ? bentoMesh : kidMesh;
+                    const k = Math.min(1, dt * 12);
+                    m.position.x += (remote.x - m.position.x) * k;
+                    m.position.z += (remote.z - m.position.z) * k;
+                    m.position.y += (remote.y - m.position.y) * k;
+                    let diff = remote.rot - m.rotation.y;
+                    m.rotation.y += Math.atan2(Math.sin(diff), Math.cos(diff)) * k;
+                    placePerson(m, m.position.x, m.position.y, m.position.z, m.rotation.y, remote.crouch, remote.moving, t, true);
+                    if (role === 'vizinho' && remote.seen && Math.hypot(p.x - remote.x, p.z - remote.z) < 0.85 && Math.abs(jumpH - remote.y) < 1)
+                        tryOnce('caught', 1500, () => act({ t: 'caught' }));
+                    if (role === 'invasor') {
+                        const d = Math.hypot(p.x - remote.x, p.z - remote.z);
+                        $('alert').classList.toggle('on', remote.seen && d < 6);
+                    }
+                    sendTimer -= dt;
+                    if (sendTimer <= 0) {
+                        sendTimer = 0.05;
+                        send({ t: 'p', x: +p.x.toFixed(3), y: +jumpH.toFixed(3), z: +p.z.toFixed(3), r: +(yaw + Math.PI).toFixed(3), c: crouching, m: moving });
+                    }
+                }
             }
             renderer.render(scene, camera);
         }
-
-        function collectKey(k) {
-            k.userData.collected = true;
-            keysFound++;
-            document.querySelectorAll('.key-slot')[keysFound - 1].classList.add('found');
-            say(keysFound < 3 ? 'Você achou uma chave! (' + keysFound + '/3)' : 'Você tem as 3 chaves! Corra pra porta do porão, no fundo da sala.');
-            gsap.to(k.scale, { x: 1.8, y: 1.8, z: 1.8, duration: 0.3, ease: 'back.out(2)' });
-            gsap.to(k.position, { y: 2.4, duration: 0.5, ease: 'power2.out' });
-            gsap.to(k.userData.particles.material, { opacity: 0, duration: 0.5 });
-            setTimeout(() => scene.remove(k), 500);
-        }
-
-        function winGame() {
-            gameWon = true;
-            document.getElementById('alert').classList.remove('on');
-            document.getElementById('final-time').textContent = document.getElementById('timer').textContent;
-            document.getElementById('final-caught').textContent = caughtCount;
-            document.getElementById('win-screen').classList.add('visible');
-            document.exitPointerLock();
-        }
-
-        function resetGame() {
-            keysFound = 0; keysUsed = 0; unlocking = false; doorOpen = false; gameWon = false; caughtCount = 0; started = false;
-            startTime = Date.now();
-            document.getElementById('win-screen').classList.remove('visible');
-            document.querySelectorAll('.key-slot').forEach(s => s.classList.remove('found'));
-            updateLocksHud();
-            buildScene();
-            lockPointer();
-        }
-        document.getElementById('again').addEventListener('click', resetGame);
 
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
@@ -732,7 +964,12 @@
             renderer.setSize(window.innerWidth, window.innerHeight);
         });
 
+        // Cenário de fundo atrás do menu
+        spots = pickSpots();
         buildScene();
+        resetPositions();
+        camera.position.set(cx(12), 1.6, cz(2));
+        camera.rotation.set(0, Math.PI, 0);
         animate();
     }
     </script>

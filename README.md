@@ -2,23 +2,23 @@
 
 Jogo de furtividade em primeira pessoa: entre escondido na casa do vizinho, o Seu Bento, ache as 3 chaves douradas e abra os 3 cadeados da porta do porão. Se ele te vir, ele corre atrás de você!
 
-## Como Jogar
+## Modos
 
-1. Abra `index.html` no navegador
-2. Clique na tela para travar o mouse
-3. **WASD** ou **setas** para andar, **Shift** para correr
-4. Mova o **mouse** para olhar ao redor
-5. Ache as **3 chaves** (os lugares são sorteados entre a casa e o quintal)
-6. Vá até a porta do porão, no fundo da sala: cada chave abre um cadeado
-7. Entre no porão para vencer
-8. **ESC** para liberar o mouse
+- **Sozinho:** você é o invasor e o Seu Bento é controlado pelo computador.
+- **Online (2 jogadores):** um cria a sala escolhendo ser o invasor ou o vizinho e passa o código de 4 letras; o outro digita o código em "Entrar numa sala". O invasor tem 3 vidas: se o Seu Bento pegar ele 3 vezes, o vizinho vence. Se o invasor entrar no porão, o invasor vence.
 
-## O Seu Bento
+O online usa PeerJS (conexão direta entre os navegadores). Funciona pelo GitHub Pages; em algumas redes muito fechadas a conexão pode falhar.
 
-- Patrulha a casa andando de cômodo em cômodo
-- Enxerga à frente (não vê pelas costas nem através de paredes) e ouve quem chega muito perto
-- Quando te vê, corre mais rápido que você andando: use o Shift
-- Se ele te pegar, você volta para a rua (as chaves que já pegou continuam com você)
+## Controles
+
+- **WASD** ou **setas**: andar • **Shift**: correr • **Espaço**: pular • **C**: agachar
+- **Mouse**: olhar • **ESC**: soltar o mouse
+
+## Regras
+
+- Ache as **3 chaves** (sorteadas entre a casa e o quintal) e vá até a porta do porão, no fundo da sala: cada chave abre um cadeado.
+- O invasor pode entrar pelas **janelas** da frente e dos fundos; o Seu Bento não passa por elas.
+- O Seu Bento do computador enxerga à frente e ouve quem chega perto. Agachado, você faz menos barulho e é visto de mais perto.
 
 ## Outros jogos
 
@@ -29,6 +29,7 @@ Jogo de furtividade em primeira pessoa: entre escondido na casa do vizinho, o Se
 
 - Three.js (0.158) - Renderização 3D
 - GSAP (3.12) - Animações
+- PeerJS (1.5) - Multiplayer online
 - HTML5/CSS3/JS Vanilla
 
 ## Deploy
