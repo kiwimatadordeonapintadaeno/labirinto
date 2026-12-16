@@ -100,6 +100,7 @@
         <div id="right">
             <div id="timer" class="panel">00:00</div>
             <div id="role" class="panel">Sozinho</div>
+            <div id="hide-indicator" class="panel" style="display:none; color:#4caf50;">🛏️ ESCONDIDO</div>
         </div>
     </div>
     <div id="alert"><span>O Seu Bento te viu! Corre!</span></div>
@@ -250,6 +251,8 @@
         let door = null, padlocks = [], doorCell = null;
         let yaw = Math.PI, pitch = 0, feetY = 0, jumpH = 0, jumpV = 0, jumpQueued = false, pointerLocked = false, started = false;
         let flashOn = true, bentoMesh = null, kidMesh = null, flicker = null;
+        let hiding = false; // Melhoria #2: jogador escondido (debaixo da cama / no guarda-roupa)
+        let hideSpot = null; // { L, r, c, type: 'B'|'W' }
         const npc = { x: 0, y: 0, z: 0, rot: 0, path: [], mode: 'patrol', lastSeen: 0, repath: 0 };
         const remote = { x: 0, y: 0, z: 0, rot: 0, crouch: false, moving: false, light: true, seen: false };
         const pending = {};
@@ -277,6 +280,10 @@
             if (KEYMAP[e.code]) { pressed[KEYMAP[e.code]] = true; e.preventDefault(); }
             if (e.code === 'Space') { if (!e.repeat) jumpQueued = true; e.preventDefault(); }
             if (e.code === 'KeyF' && !e.repeat && running) setFlash(!flashOn);
+            // Melhoria #2: Esconder-se (E) - camas (B) e guarda-roupas (W)
+            if (e.code === 'KeyE' && !e.repeat && running && role === 'invasor' && !frozen) {
+                toggleHide();
+            }
         });
         document.addEventListener('keyup', e => { if (KEYMAP[e.code]) pressed[KEYMAP[e.code]] = false; });
         document.addEventListener('mousemove', e => {
@@ -297,6 +304,46 @@
             flash.intensity = on ? 3.2 : 0;
             $('lamp').classList.toggle('off', !on);
             $('lamp').textContent = on ? '🔦 F' : '🔦 off';
+        }
+
+        // Melhoria #2: Sistema de esconder (debaixo da cama / no guarda-roupa)
+        function isHideSpot(L, r, c) {
+            const ch = at(L, r, c);
+            return ch === 'B' || ch === 'W'; // Cama ou Guarda-roupa
+        }
+        function getNearbyHideSpot() {
+            const L = lvlOf(feetY + 0.2);
+            const r = Math.floor(camera.position.z / CELL);
+            const c = Math.floor(camera.position.x / CELL);
+            // Verifica a célula atual e adjacentes (para pegar móveis encostados na parede)
+            for (const [dr, dc] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]) {
+                const nr = r + dr, nc = c + dc;
+                if (isHideSpot(L, nr, nc)) return { L, r: nr, c: nc, type: at(L, nr, nc) };
+            }
+            return null;
+        }
+        function toggleHide() {
+            if (hiding) {
+                // Sai do esconderijo
+                hiding = false;
+                hideSpot = null;
+                $('hide-indicator').style.display = 'none';
+                say('Você saiu do esconderijo.');
+            } else {
+                const spot = getNearbyHideSpot();
+                if (spot) {
+                    hiding = true;
+                    hideSpot = spot;
+                    // Move o jogador para a posição do móvel (visual)
+                    camera.position.x = cx(spot.c);
+                    camera.position.z = cz(spot.r);
+                    $('hide-indicator').style.display = 'block';
+                    $('hide-indicator').textContent = spot.type === 'B' ? '🛏️ ESCONDIDO (CAMA)' : '🚪 ESCONDIDO (GUARDA-ROUPA)';
+                    say(spot.type === 'B' ? 'Você se escondeu debaixo da cama.' : 'Você se escondeu no guarda-roupa.');
+                } else {
+                    say('Não há onde se esconder aqui. (Procure camas ou guarda-roupas)');
+                }
+            }
         }
 
         // ========== MENSAGENS ==========
@@ -731,6 +778,9 @@
         for (let L = 0; L < 2; L++) for (let r = HOUSE.r0; r <= HOUSE.r1; r++) for (let c = HOUSE.c0; c <= HOUSE.c1; c++) if (npcWalk(L, r, c) && at(L, r, c) !== 'U') patrolCells.push([L, r, c]);
 
         function canSee(px, py, pz, opts) {
+            // Melhoria #2: Se o jogador está escondido, a IA não o vê
+            if (hiding) return false;
+
             const dx = px - npc.x, dz = pz - npc.z, dist = Math.hypot(dx, dz);
             const hear = opts.crouch ? 1.2 : opts.run ? 4.5 : 2.4;
             if (Math.abs(py - npc.y) > 1.6) return dist < 1.2;
@@ -788,7 +838,8 @@
             }
             npc.y = floorH(npc.x, npc.z, npc.y + 0.2);
             placePerson(bentoMesh, npc.x, npc.y, npc.z, npc.rot, false, moving, t, npc.mode === 'chase');
-            if (Math.hypot(p.x - npc.x, p.z - npc.z) < 0.75 && Math.abs(feetY + jumpH - npc.y) < 1.2) act({ t: 'caught' });
+            // Melhoria #2: Não pega se estiver escondido
+            if (!hiding && Math.hypot(p.x - npc.x, p.z - npc.z) < 0.75 && Math.abs(feetY + jumpH - npc.y) < 1.2) act({ t: 'caught' });
         }
 
         // ========== EVENTOS (mesmo caminho sozinho e online) ==========
@@ -894,6 +945,8 @@
         // ========== RODADA ==========
         function resetPositions() {
             jumpH = 0; jumpV = 0; jumpQueued = false; pitch = 0; feetY = 0;
+            hiding = false; hideSpot = null; // Melhoria #2
+            $('hide-indicator').style.display = 'none';
             if (role === 'invasor') { camera.position.set(cx(START.c), EYES.invasor.stand, cz(START.r)); yaw = Math.PI; }
             else { camera.position.set(cx(BENTO_START.c), EYES.vizinho.stand, cz(BENTO_START.r)); yaw = 0; }
             npc.x = cx(BENTO_START.c); npc.z = cz(BENTO_START.r); npc.y = 0; npc.rot = 0; npc.mode = 'patrol'; npc.path = [];
@@ -919,9 +972,9 @@
             running = true;
             $('role').textContent = mode === 'solo' ? 'Sozinho: você é o invasor' : (role === 'invasor' ? 'Online: você é o INVASOR' : 'Online: você é o SEU BENTO');
             $('instructions').style.opacity = 1;
-            $('instructions').innerHTML = 'Clique na tela • WASD: andar • Shift: correr • Espaço: pular • C: agachar • <b>F: lanterna</b> • ESC solta o mouse<br>' +
+            $('instructions').innerHTML = 'Clique na tela • WASD: andar • Shift: correr • Espaço: pular • C: agachar • <b>F: lanterna</b> • <b>E: esconder</b> • ESC solta o mouse<br>' +
                 (role === 'invasor'
-                    ? 'Ache as 3 chaves (no térreo e no 1º andar) e abra os cadeados do porão, no escritório. Lanterna ligada te mostra no escuro!'
+                    ? 'Ache as 3 chaves (no térreo e no 1º andar) e abra os cadeados do porão, no escritório. Lanterna ligada te mostra no escuro! <b>Camas (B) e Guarda-roupas (W) servem de esconderijo.</b>'
                     : 'Você é o Seu Bento! Pegue o invasor ' + LIVES + ' vezes antes que ele abra o porão. Fique de olho nas lanternas.');
             setTimeout(() => { if (running) $('instructions').style.opacity = 0; }, 12000);
             say(role === 'invasor' ? 'Entre na casa sem ser visto...' : 'Proteja o porão!', 2500);
@@ -1043,12 +1096,16 @@
             if (running && !frozen) {
                 const sp = SPEED[role], eyes = EYES[role];
                 const crouching = !!pressed.crouch;
-                const fwd = (pressed.f ? 1 : 0) - (pressed.b ? 1 : 0);
-                const side = (pressed.r ? 1 : 0) - (pressed.l ? 1 : 0);
+
+                // Melhoria #2: Não pode mover se estiver escondido
+                let fwd = 0, side = 0, moving = false;
+                if (!hiding) {
+                    fwd = (pressed.f ? 1 : 0) - (pressed.b ? 1 : 0);
+                    side = (pressed.r ? 1 : 0) - (pressed.l ? 1 : 0);
+                }
                 if (jumpQueued && jumpH <= 0.001 && !crouching) jumpV = JUMP_FORCE;
                 jumpQueued = false;
                 const p = camera.position;
-                let moving = false;
                 if (fwd || side) {
                     started = true; moving = true;
                     const L = lvlOf(feetY + 0.2);
