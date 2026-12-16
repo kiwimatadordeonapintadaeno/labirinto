@@ -868,21 +868,41 @@
             const pole = new THREE.PointLight(0xffb070, 0.9, 16, 2); pole.position.set(cx(9) + 0.2, 4.8, cz(2) - 0.8); scene.add(pole);
 
             // Luz ambiente bem baixa, lua fraca e poucas lâmpadas (uma pisca)
-            scene.add(new THREE.HemisphereLight(0x2a3550, 0x07070a, 0.22));
-            scene.add(new THREE.AmbientLight(0x141420, 0.25));
-            const moonL = new THREE.DirectionalLight(0x8fa3d9, 0.16); moonL.position.set(-30, 60, -60); scene.add(moonL);
-            // Lâmpadas em todos os 3 níveis
+            scene.add(new THREE.HemisphereLight(0x1a1a2e, 0x050508, 0.15));
+            scene.add(new THREE.AmbientLight(0x0d0d1a, 0.18));
+            // Lua narrativa - afeta o clima do jogo
+            const moonPhase = Math.sin(Date.now() / 5000) > 0 ? 'full' : 'new';
+            const moon = new THREE.Mesh(new THREE.SphereGeometry(6, 20, 16), new THREE.MeshBasicMaterial({ color: moonPhase === 'full' ? 0xe8d8d8 : 0xa0a0a0 }));
+            moon.position.set(W / 2 - 60, 80, -100);
+            scene.add(moon);
+            // Luz direcional da lua
+            const moonLight = new THREE.DirectionalLight(moonPhase === 'full' ? 0x8fa3d9 : 0x444466, moonPhase === 'full' ? 0.12 : 0.06);
+            moonLight.position.set(-30, 60, -60);
+            scene.add(moonLight);
+            // Lâmpadas em todos os 3 níveis - pulsantes e dramáticas
             const lamps = [
                 [0, 10, 9], [0, 10, 22], // porão
                 [1, 10, 9], [1, 10, 22], [1, 18, 16], // térreo
                 [2, 10, 22] // 1º andar
             ];
+            let lampPulse = 0;
             lamps.forEach(([L, r, c], i) => {
                 const l = new THREE.PointLight(0xffa860, 0.55, 9, 2);
                 l.position.set(cx(c), L * FH + FH - 0.5, cz(r)); scene.add(l);
-                box(0.3, 0.15, 0.3, 0xffd8a0, cx(c), L * FH + FH - 0.3, cz(r), { emissive: 0xffb070, emissiveIntensity: 0.8 });
+                // Pulsação dramática baseada no tempo
+                const pulse = 0.55 + Math.sin(Date.now() / 200 + i * 1.5) * 0.3;
+                l.intensity = Math.max(0.1, pulse);
+                box(0.3, 0.15, 0.3, 0xffd8a0, cx(c), L * FH + FH - 0.3, cz(r), { emissive: 0xffb070, emissiveIntensity: pulse * 0.8 });
                 if (i === 2) flicker = l; // a que pisca no térreo
             });
+            // Decal de "sangue" na parede do porão - mancha visual
+            const bloodDecal = new THREE.Mesh(
+                new THREE.PlaneGeometry(1, 0.8),
+                new THREE.MeshBasicMaterial({ color: 0x5a0a0a, transparent: true, opacity: 0.15 })
+            );
+            bloodDecal.position.set(cx(5), FH, cz(16));
+            bloodDecal.rotation.x = -Math.PI / 2;
+            scene.add(bloodDecal);
             scene.add(camera);
 
             // Melhoria #4: Renderizar quarto secreto se aberto
