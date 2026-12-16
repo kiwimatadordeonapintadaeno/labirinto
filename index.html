@@ -971,6 +971,8 @@
         camera.position.set(cx(12), 1.6, cz(2));
         camera.rotation.set(0, Math.PI, 0);
         animate();
+        // Só para testes: abra com ?debug no endereço
+        if (location.search.includes('debug')) window.__porao = { camera, remote, act, setYaw: v => { yaw = v; }, get st() { return { mode, role, keysFound, keysUsed, doorOpen, over, lives, frozen }; }, get keyPos() { return keys.map(k => [k.position.x, k.position.z]); }, get doorCell() { return doorCell; } };
     }
     </script>
 </body>
