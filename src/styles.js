@@ -57,10 +57,10 @@ export const STYLES = [
   },
   {
     id: 'ps1', name: 'Retrô de 32 bits', desc: 'Visual de console antigo: pixelado, poucas cores, bichos facetados e neblina colorida.',
-    chars: 'lambert', flatShade: true, lowPoly: 1, map: { type: 'lambert', tex: true, flat: true, tint: 0xa08060 }, props: 'lambert',
-    pal: { sat: 1.2 }, eyes: 'glow', eyeColor: 0xffe040,
-    hemi: [0xb0a090, 0x201008, 0.9], lamp: [0xffd8a0, 6, 22], fog: [0x18200c, 0.05], lampScale: 1, exposure: 1.2,
-    post: { pixel: 4, poster: 10, scan: 0.25, grain: 0.03 },
+    chars: 'lambert', flatShade: true, lowPoly: 1, map: { type: 'lambert', tex: true, flat: true, tint: 0x8a9078 }, props: 'lambert',
+    pal: { sat: 1.45, light: 0.14 }, eyes: 'glow', antEyes: false, eyeColor: 0xffe040,
+    hemi: [0xe0d8c8, 0x3a3020, 1.5], key: { color: 0xfff0d8, intensity: 35, pos: 'front' }, lamp: [0xffe4b8, 8, 28], fog: [0x2a3220, 0.04], lampScale: 0.8, exposure: 1.4,
+    post: { pixel: 4, poster: 12, scan: 0.2, grain: 0.025, contrast: 1.12, sat: 1.1 },
   },
   {
     id: 'noir', name: 'Noir', desc: 'Preto e branco de alto contraste, uma luz dura de lado e sombras compridas.',
@@ -220,7 +220,7 @@ export function convert(base, type, st, role) {
   if (!base || !base.isMeshStandardMaterial) return base;
   let color = recolor(base.color.getHex(), st.pal);
   const emissive = recolor(base.emissive.getHex(), st.pal);
-  const common = { color, transparent: base.transparent, opacity: base.opacity, side: base.side, vertexColors: base.vertexColors, flatShading: !!st.flatShade };
+  const common = { color, transparent: base.transparent, opacity: base.opacity, side: base.side, vertexColors: base.vertexColors, flatShading: !!st.flatShade, map: base.map, alphaTest: base.alphaTest, depthWrite: base.depthWrite, depthTest: base.depthTest };
   const ei = base.emissiveIntensity;
   let m;
   switch (type) {

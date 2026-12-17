@@ -16,6 +16,7 @@ import {
   EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, HATCH_REACH,
 } from './config.js';
 import { AntBot, MonsterBot } from './ai.js';
+import { Look } from './look.js';
 import { clamp, fwdX, fwdZ, yawTo, angDiff, rng, canvas } from './util.js';
 import { emptyInput } from './controls.js';
 
@@ -43,10 +44,17 @@ export class Game {
     scene.background = new THREE.Color(v.fogColor);
     scene.fog = new THREE.FogExp2(v.fogColor, v.fog);
     this.baseFog = v.fog;
-    scene.add(new THREE.HemisphereLight(0x6a5a50, 0x1a0e08, v.ambient));
+    const hemi = new THREE.HemisphereLight(0x6a5a50, 0x1a0e08, v.ambient);
+    scene.add(hemi);
+    const look = (this.look = new Look(renderer));
 
     this.map = new AntMap(seed);
-    this.map.build(scene);
+    const mapMesh = this.map.buildMesh();
+    look.mapMesh(mapMesh);
+    scene.add(mapMesh);
+    const before = new Set(scene.children);
+    this.map.decorate(scene);
+    look.mapLights(scene, before);
 
     this.camera = new THREE.PerspectiveCamera(monsterView ? 80 : 74, innerWidth / innerHeight, 0.03, 90);
     this.camera.rotation.order = 'YXZ';
@@ -54,6 +62,7 @@ export class Game {
     const lamp = new THREE.PointLight(v.lampColor, v.lamp, v.lampRange, 1);
     lamp.position.set(0, 0.15, 0);
     this.camera.add(lamp);
+    look.setup(scene, hemi, lamp, monsterView);
 
     // ---- entidades ----
     const map = this.map, sp = map.spawnRoom;
@@ -65,6 +74,7 @@ export class Game {
       this.place(a, sp.x + Math.cos(ang) * 1.5, sp.f, sp.z + Math.sin(ang) * 1.5);
       a.yaw = this.R() * Math.PI * 2;
       a.model = makeAnt(ANT_COLORS[i]);
+      look.character(a.model, 'ant', 'ant');
       scene.add(a.model.root);
       this.ants.push(a);
     }
@@ -93,12 +103,14 @@ export class Game {
     this.place(m, mr.x, mr.f, mr.z);
     this.nextPing = PING_EVERY;
     m.model = builders[monsterType]();
+    look.character(m.model, monsterType, 'mon');
     scene.add(m.model.root);
     this.entities = [...this.ants, m];
 
     this.local = role === 'ant' ? this.ants[0] : m;
     for (const e of this.entities) if (e !== this.local) e.ctrl = e.kind === 'ant' ? new AntBot() : new MonsterBot();
     this.viewmodel = makeViewmodel(role === 'ant' ? 'ant' : monsterType);
+    look.sweep(this.viewmodel, role === 'ant' ? 'ant' : 'mon');
     this.camera.add(this.viewmodel);
     this.spectate = null;
 
@@ -1906,12 +1918,13 @@ export class Game {
     this.sfx.chase(dt, clamp(chase, 0, 1));
     this.sfx.ambient(dt);
     this.ui.updateHud(this, { aim, help: aim ? null : help, fear, viewer: v, markers: this.markers(v), camera: cam });
-    this.renderer.render(this.scene, cam);
+    this.look.render(this.scene, cam, dt, this.now);
   }
 
   resize() {
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
+    this.look.resize();
   }
 
   dispose() {
@@ -1919,6 +1932,7 @@ export class Game {
       o.geometry && o.geometry.dispose();
       if (o.material) [].concat(o.material).forEach((m) => m.dispose());
     });
+    this.look.post.rt.dispose();
   }
 }
 

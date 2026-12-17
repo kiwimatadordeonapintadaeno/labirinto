@@ -117,10 +117,13 @@ void main() {
 }`;
 
 export class Post {
-  constructor(renderer, w, h) {
+  // low: altura fixa (em pixels) da imagem desenhada; ela é ampliada sem suavizar (visual retrô e mais leve)
+  constructor(renderer, w, h, low = 0) {
     this.renderer = renderer;
-    this.rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
-    this.rt.depthTexture = new THREE.DepthTexture(w, h);
+    this.low = low;
+    const [rw, rh] = this.size(w, h);
+    this.rt = new THREE.WebGLRenderTarget(rw, rh, low ? { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter } : { type: THREE.HalfFloatType, samples: 4 });
+    this.rt.depthTexture = new THREE.DepthTexture(rw, rh);
     this.uniforms = {
       tColor: { value: this.rt.texture }, tDepth: { value: this.rt.depthTexture }, res: { value: new THREE.Vector2(w, h) },
       near: { value: 0.05 }, far: { value: 90 }, time: { value: 0 },
@@ -139,6 +142,16 @@ export class Post {
     this.scene = new THREE.Scene();
     this.scene.add(this.quad);
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  }
+
+  size(w, h) {
+    return this.low ? [Math.max(1, Math.round((this.low * w) / h)), this.low] : [w, h];
+  }
+
+  resize(w, h) {
+    const [rw, rh] = this.size(w, h);
+    this.rt.setSize(rw, rh);
+    this.uniforms.res.value.set(w, h);
   }
 
   set(p) {

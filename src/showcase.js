@@ -207,7 +207,7 @@ export class Showcase {
           this.extras.push(o);
         }
       }
-      if (st.eyes) {
+      if (st.eyes && !(ch.kind === 'ant' && st.antEyes === false)) {
         const eyes = makeEyes(ch.kind, st, this.glow);
         if (ch.kind === 'ant' && st.antHead) {
           // olhos acompanham a cabeça maior
