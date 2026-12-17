@@ -237,6 +237,15 @@ const ui = {
     void el.offsetWidth;
     el.classList.add('on');
   },
+  scare() {
+    const f = $('flash');
+    f.classList.remove('on');
+    void f.offsetWidth;
+    f.classList.add('on');
+    document.body.classList.remove('shake');
+    void document.body.offsetWidth;
+    document.body.classList.add('shake');
+  },
   flashWhite() {
     const f = $('flashW');
     f.classList.remove('on');
@@ -352,6 +361,7 @@ function start(role, type) {
 
 function end(r) {
   running = false;
+  sfx.musicOff();
   controls.enabled = false;
   $('hud').hidden = true;
   try { document.exitPointerLock?.(); } catch {}
@@ -370,6 +380,7 @@ function end(r) {
 function pause(on) {
   if (!game || !running) return;
   paused = on;
+  if (on) sfx.musicOff();
   controls.enabled = !on;
   show(on ? 'pause' : null);
   if (!on && !coarse) {
@@ -380,6 +391,7 @@ function pause(on) {
 
 function toMenu() {
   running = false;
+  sfx.musicOff();
   paused = false;
   controls.enabled = false;
   $('hud').hidden = true;

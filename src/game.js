@@ -578,6 +578,7 @@ export class Game {
       return;
     }
     this.leaveHide(a);
+    if (a === this.local) this.jumpscare();
     a.safeUntil = 0;
     a.shieldUntil = 0;
     this.ui.toast(a === this.local ? 'O monstro te achou no esconderijo!' : m === this.local ? `Achou ${a.name}!` : `${a.name} foi achada no esconderijo!`, m === this.local ? 'good' : 'bad', 3);
@@ -959,7 +960,7 @@ export class Game {
     a.heal = 0;
     for (const egg of this.eggs) if (egg.claim === a) egg.claim = null;
     if (a === this.local) {
-      this.sfx.caught();
+      this.jumpscare();
       this.controls.stopSprint();
       this.ui.toast('Você caiu! Rasteje e espere alguém te levantar.', 'bad', 4);
     } else {
@@ -1180,6 +1181,13 @@ export class Game {
       this.near(m) && this.sfx.jump();
       m.abilityReady = this.now + cd;
     }
+  }
+
+  // susto: a câmera vira para a cara do monstro, grito e tela tremendo
+  jumpscare() {
+    this.scareUntil = this.now + 0.75;
+    this.sfx.scream();
+    this.ui.scare();
   }
 
   // passivas
@@ -1684,6 +1692,16 @@ export class Game {
     }
     cam.rotation.y = v.yaw;
     cam.rotation.x = v === this.local ? v.pitch : 0;
+    cam.rotation.z = 0;
+    if (this.scareUntil > this.now && v === this.local) {
+      // cara a cara com o monstro, bem de perto
+      const m = this.monster, k = (this.scareUntil - this.now) / 0.75;
+      const hx = m.x + fwdX(m.yaw) * (m.radius + 0.5), hz = m.z + fwdZ(m.yaw) * (m.radius + 0.5);
+      cam.position.set(hx + (Math.random() - 0.5) * 0.08, m.y + m.eye * 0.8 + (Math.random() - 0.5) * 0.08, hz);
+      cam.lookAt(m.x, m.y + m.eye * 0.75, m.z);
+      cam.rotation.z += Math.sin(this.now * 50) * 0.06 * k;
+      m.model.root.visible = true;
+    }
     const showVm = v === this.local && (v.kind === 'monster' || (v.alive && !v.hidden));
     this.viewmodel.visible = showVm;
     if (showVm) {
@@ -1712,6 +1730,14 @@ export class Game {
     }
     if (v.state === 'buried') fear = Math.max(fear, 1 - v.buryT / BURY_TIME);
     this.sfx.heart(dt, fear);
+    // música de perseguição: formiga perto do monstro que a vê / monstro perseguindo alguém
+    let chase = 0;
+    if (!monsterLocal && v.alive && !v.hidden) chase = hyp(v, this.monster) < this.terrorRadius() && this.map.sees(this.monster, v) ? fear * 1.4 : fear * 0.4;
+    else if (monsterLocal) {
+      for (const a of this.ants) if (a.alive && !a.hidden) chase = Math.max(chase, clamp(1 - hyp(a, v) / 10, 0, 1) * (this.map.sees(v, a) ? 1 : 0));
+    }
+    this.sfx.chase(dt, clamp(chase, 0, 1));
+    this.sfx.ambient(dt);
     this.ui.updateHud(this, { aim, help: aim ? null : help, fear, viewer: v, markers: this.markers(v), camera: cam });
     this.renderer.render(this.scene, cam);
   }

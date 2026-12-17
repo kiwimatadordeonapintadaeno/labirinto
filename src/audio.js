@@ -90,6 +90,83 @@ export class Sfx {
     }
   }
 
+  // música de perseguição: drone dissonante + batida que acelera (k 0..1)
+  chase(dt, k) {
+    if (!this.ctx) return;
+    const c = this.ctx;
+    if (!this.mus) {
+      const g = c.createGain();
+      g.gain.value = 0;
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 900;
+      g.connect(lp).connect(this.master);
+      for (const [f, type] of [[55, 'sawtooth'], [58.3, 'sawtooth'], [110, 'triangle'], [164.8, 'triangle'], [233.1, 'sine']]) {
+        const o = c.createOscillator();
+        o.type = type;
+        o.frequency.value = f;
+        const og = c.createGain();
+        og.gain.value = f > 200 ? 0.05 : 0.12;
+        o.connect(og).connect(g);
+        o.start();
+      }
+      this.mus = { g, lp, k: 0, beatT: 0, n: 0 };
+    }
+    const m = this.mus;
+    m.k += (k - m.k) * Math.min(1, dt * (k > m.k ? 3 : 0.6));
+    m.g.gain.setTargetAtTime(m.k * 0.32, c.currentTime, 0.1);
+    m.lp.frequency.setTargetAtTime(400 + m.k * 2200, c.currentTime, 0.2);
+    if (m.k < 0.15) return;
+    m.beatT -= dt;
+    if (m.beatT <= 0) {
+      m.beatT = 60 / (100 + m.k * 70) / 2;
+      m.n++;
+      if (m.n % 2) this.noise(0.12, 90, 0.25 * m.k, 0.8);
+      else this.noise(0.05, 4500, 0.06 * m.k, 3);
+      if (m.n % 8 === 0) this.tone(m.n % 16 ? 233 : 247, 0.5, 'sawtooth', 0.05 * m.k, -20);
+    }
+  }
+
+  musicOff() {
+    if (!this.mus) return;
+    this.mus.k = 0;
+    this.mus.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15);
+  }
+
+  // ruídos do subsolo de vez em quando: gotas, terra caindo, arranhões e estalos ao longe
+  ambient(dt) {
+    if (!this.ctx) return;
+    this.ambT = (this.ambT ?? 3) - dt;
+    if (this.ambT > 0) return;
+    this.ambT = 4 + Math.random() * 9;
+    const r = Math.random();
+    if (r < 0.3) {
+      // gota
+      const f = 1200 + Math.random() * 800;
+      this.tone(f, 0.12, 'sine', 0.06, f * 0.8);
+      if (Math.random() < 0.5) this.tone(f * 0.9, 0.1, 'sine', 0.04, f * 0.6, 0.9 + Math.random());
+    } else if (r < 0.55) {
+      // terra escorrendo
+      for (let i = 0; i < 6; i++) this.noise(0.06 + Math.random() * 0.1, 1200 + Math.random() * 1500, 0.05, 2, i * 0.05 + Math.random() * 0.1);
+    } else if (r < 0.8) {
+      // arranhado longe (algo andando)
+      for (let i = 0; i < 4; i++) this.noise(0.15, 500 + Math.random() * 300, 0.05, 3, i * 0.22);
+    } else {
+      // estalos de raiz
+      this.noise(0.05, 2500, 0.1, 6);
+      this.noise(0.05, 2000, 0.07, 6, 0.18);
+      this.tone(140, 0.6, 'triangle', 0.04, -40, 0.1);
+    }
+  }
+
+  // susto: grito estridente
+  scream() {
+    this.tone(1400, 0.7, 'sawtooth', 0.4, -900);
+    this.tone(1900, 0.6, 'square', 0.25, -1300);
+    this.noise(0.9, 2400, 0.6, 0.6);
+    this.tone(60, 0.9, 'sawtooth', 0.4, -30);
+  }
+
   step(monster) {
     if (monster) this.noise(0.09, 300 + Math.random() * 120, 0.22, 2);
     else this.noise(0.04, 2400 + Math.random() * 800, 0.05, 4);
