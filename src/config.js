@@ -4,7 +4,7 @@ export const ANT = {
   walk: 3.4,
   sprint: 4.6,
   stamina: 5,          // segundos de corrida
-  staminaRegen: 0.75,  // por segundo
+  staminaRegen: 1.0,  // por segundo
   eye: 0.42,
   radius: 0.28,
   hurtBoost: 1.2,      // velocidade extra logo após levar dano
@@ -35,7 +35,7 @@ export const VIEW = {
 };
 
 export const EGGS = 7;
-export const EGG_TIME = 13;         // segundos segurando para coletar um ovo (sozinha)
+export const EGG_TIME = 9;          // segundos segurando para coletar um ovo (sozinha)
 // Fim de jogo
 export const EXIT_DIG_TIME = 12;     // segurar E para cavar o tampão de uma saída (sozinha)
 export const COLLAPSE_TIME = 90;     // depois da 1ª saída aberta (ou escotilha fechada), tudo desaba

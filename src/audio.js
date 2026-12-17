@@ -95,59 +95,56 @@ export class Sfx {
   }
 
   // ---------- música tensa: sempre tocando, mais alta quanto mais perto do monstro (k 0..1) ----------
+  // trilha da partida: batida, baixo e arpejo em lá menor; acelera e sobe conforme o monstro chega perto (k 0..1)
   tension(dt, k) {
     if (!this.ctx || !this.playing) return;
     const c = this.ctx;
     if (!this.ten) {
       const g = c.createGain();
       g.gain.value = 0;
-      const lp = c.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 500;
-      lp.Q.value = 4;
-      g.connect(lp).connect(this.master);
-      // acorde de trítono com segunda menor: Ré, Mi bemol, Lá bemol
-      for (const [f, type, v] of [[36.7, 'sawtooth', 0.1], [73.4, 'triangle', 0.14], [77.8, 'triangle', 0.1], [103.8, 'sine', 0.12], [207.7, 'sine', 0.04]]) {
-        const o = c.createOscillator();
-        o.type = type;
-        o.frequency.value = f;
-        o.detune.value = (Math.random() - 0.5) * 12;
-        const og = c.createGain();
-        og.gain.value = v;
-        o.connect(og).connect(g);
-        o.start();
-      }
-      // filtro "respira" devagar
-      const lfo = c.createOscillator(), lg = c.createGain();
-      lfo.frequency.value = 0.07;
-      lg.gain.value = 220;
-      lfo.connect(lg).connect(lp.frequency);
-      lfo.start();
-      this.ten = { g, lp, k: 0, beatT: 0, noteT: 3, n: 0 };
+      const comp = c.createDynamicsCompressor();
+      comp.threshold.value = -18;
+      comp.ratio.value = 4;
+      g.connect(comp).connect(this.master);
+      this.ten = { g, k: 0, next: c.currentTime + 0.1, step: 0, bar: 0 };
     }
     const m = this.ten;
     k = Math.min(1, Math.max(0, k || 0));
-    m.k = Math.max(0, m.k + (k - m.k) * Math.min(1, dt * 1.5));
+    m.k = Math.max(0, m.k + (k - m.k) * Math.min(1, dt * 1.2));
     const t = c.currentTime;
-    m.g.gain.setTargetAtTime(0.06 + m.k * 0.34, t, 0.3);
-    m.lp.frequency.setTargetAtTime(380 + m.k * 1400, t, 0.4);
-    // pulso grave, cada vez mais rápido
-    m.beatT -= dt;
-    if (m.beatT <= 0) {
-      m.beatT = 60 / (46 + m.k * 84);
-      m.n++;
-      const v = 0.05 + m.k * 0.3;
-      this.tone(49, 0.35, 'sine', v, -12);
-      if (m.k > 0.45 && m.n % 2 === 0) this.noise(0.05, 5200, 0.03 + m.k * 0.05, 4);
+    m.g.gain.setTargetAtTime(0.16 + m.k * 0.4, t, 0.3);
+    const bpm = 112 + m.k * 56;
+    const st = 60 / bpm / 4; // semicolcheia
+    // acordes: Lám - Fá - Dó - Sol
+    const ROOT = [55, 43.65, 65.41, 49];
+    const CH = [[220, 261.6, 329.6], [174.6, 220, 261.6], [261.6, 329.6, 392], [196, 246.9, 293.7]];
+    if (m.next < t) m.next = t + 0.02;
+    const prev = this.out;
+    this.out = m.g;
+    while (m.next < t + 0.15) {
+      const d = m.next - t, s = m.step % 16, bar = m.bar % 4, K = m.k;
+      // bumbo / caixa / chimbal
+      if (s % 4 === 0 || (K > 0.55 && s === 10)) this.tone(150, 0.16, 'sine', 0.55, -105, d);
+      if (s === 4 || s === 12) { this.noise(0.14, 1800, 0.32, 0.9, d); this.tone(190, 0.08, 'triangle', 0.12, -60, d); }
+      if (K > 0.7 && (s === 15 || s === 7)) this.noise(0.06, 1800, 0.14, 1, d);
+      if (s % 2 === 0 || K > 0.4) this.noise(0.035, 8000, s % 4 === 2 ? 0.1 : 0.05, 5, d);
+      // baixo pulsando com salto de oitava
+      const r = ROOT[bar];
+      if ([0, 3, 6, 8, 11, 14].includes(s)) this.tone(s === 8 || s === 14 ? r * 2 : r, st * 1.6, 'sawtooth', 0.16 + K * 0.06, 0, d);
+      // arpejo (entra quando o perigo sobe)
+      if (K > 0.25 && s % 2 === 0) {
+        const n = CH[bar][(s / 2) % 3] * (s >= 8 ? 2 : 1);
+        this.tone(n, st * 1.4, 'square', 0.025 + K * 0.035, 0, d);
+      }
+      // acorde longo no começo de cada compasso
+      if (s === 0) for (const f of CH[bar]) this.tone(f / 2, st * 15, 'triangle', 0.03 + K * 0.02, 0, d);
+      // sirene subindo bem perto
+      if (K > 0.8 && s === 0 && bar === 3) this.tone(440, st * 16, 'sawtooth', 0.04, 440, d);
+      m.next += st;
+      m.step++;
+      if (m.step % 16 === 0) m.bar++;
     }
-    // notas soltas, agudas e desafinadas
-    m.noteT -= dt;
-    if (m.noteT <= 0) {
-      m.noteT = 3 + Math.random() * 5 - m.k * 2;
-      const f = [587, 622, 831, 880, 1245][(Math.random() * 5) | 0];
-      this.tone(f, 2.2, 'sine', 0.025 + m.k * 0.05, -f * 0.03);
-      this.tone(f * 1.006, 2.2, 'sine', 0.02 + m.k * 0.03, -f * 0.03, 0.02);
-    }
+    this.out = prev;
   }
 
   // respiração rouca do monstro
@@ -245,7 +242,7 @@ export class Sfx {
     }
     const m = this.mus;
     m.k += (k - m.k) * Math.min(1, dt * (k > m.k ? 3 : 0.6));
-    m.g.gain.setTargetAtTime(m.k * 0.22, c.currentTime, 0.1);
+    m.g.gain.setTargetAtTime(m.k * 0.1, c.currentTime, 0.1);
     m.lp.frequency.setTargetAtTime(400 + m.k * 2200, c.currentTime, 0.2);
     if (m.k < 0.15) return;
     m.beatT -= dt;

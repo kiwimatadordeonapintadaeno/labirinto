@@ -21,6 +21,7 @@ import { MatchEvents } from './events.js';
 import { Tutorial } from './tutorial.js';
 import { BurialTrails } from './trails.js';
 import { Ambience } from './themes.js';
+import { Juice } from './juice.js';
 
 // deslizar, ovo pesado e fúria do monstro
 const SLIDE = { time: 0.6, cd: 2.2, mult: 1.75, cost: 0.8 };
@@ -151,6 +152,8 @@ export class Game {
     ui.setupHud(this);
     this.tut = tutorial ? new Tutorial(this, coarse) : null;
     this.trails = new BurialTrails(this);
+    this.juice = new Juice(role);
+    this.downs = [];
     setTimeout(() => ui.place(this.theme.name), 600);
     if (!tutorial) document.getElementById('tut').hidden = true;
     if (this.balance > 0) ui.toast(`Equilíbrio: o monstro ganhou ${this.balance + 1} seguidas · formigas ${Math.round((this.balAnt - 1) * 100)}% mais rápidas`, role === 'ant' ? 'good' : 'bad', 4);
@@ -354,6 +357,8 @@ export class Game {
       e.model.eggMesh = em;
     }
     e.model.eggMesh.visible = true;
+    this.pts(e, 'obj', 150, 'Ovo pego');
+    if (!this.firstEgg) { this.firstEgg = true; this.juice.banner('PRIMEIRO OVO!', this.role === 'ant' ? '#ffd34d' : '#ff6a50'); }
     if (this.role === 'monster') this.ui.toast('Um ovo foi roubado! A formiga está revelada.', 'bad');
     else this.ui.toast(e === this.local ? 'Você pegou um ovo! Leve até a Câmara da Rainha' : `${e.name} pegou um ovo`);
   }
@@ -368,7 +373,11 @@ export class Game {
     if (e === this.local) this.sfx.collect();
     if (this.role === 'monster') this.ui.toast(`Um ovo chegou na rainha (${this.eggsTaken}/${this.eggs.length})`, 'bad');
     else this.ui.toast(e === this.local ? `Ovo entregue à rainha! (${this.eggsTaken}/${this.eggs.length})` : `${e.name} entregou um ovo (${this.eggsTaken}/${this.eggs.length})`, 'good');
-    if (this.eggsTaken >= this.eggs.length) this.powerExits();
+    this.pts(e, 'obj', 300, 'Ovo na rainha');
+    if (this.eggsTaken >= this.eggs.length) {
+      this.powerExits();
+      this.juice.banner(this.role === 'ant' ? 'SAÍDAS LIBERADAS!' : 'ELAS VÃO FUGIR!', this.role === 'ant' ? '#58ffc8' : '#ff5a4a', 'cavem uma saída no andar de cima');
+    }
   }
 
   // derrubada com ovo: ele cai no chão e pode ser pego de novo
@@ -801,6 +810,8 @@ export class Game {
       m.stunUntil = this.now + TWIG_STUN;
       if (m.camo) this.endCamo(m);
       if (m === this.local) this.ui.flash();
+      this.pts(by, 'cor', 350, 'Graveto na cabeça!');
+      if (by === this.local) this.juice.banner('NA CABEÇA!', '#ffd34d');
       let msg = `${by === this.local ? 'Você derrubou' : by.name + ' derrubou'} o graveto no monstro!`;
       if (m.carrying) {
         const c = m.carrying;
@@ -974,6 +985,9 @@ export class Game {
       a.state = 'escaped';
       a.model.root.visible = false;
       if (a === this.local) this.controls.stopSprint();
+      this.pts(a, 'sob', 1000, 'ESCAPOU!');
+      if (a === this.local) this.juice.banner('ESCAPOU!', '#58ffc8', 'você chegou à superfície');
+      else if (this.role === 'monster') this.juice.banner('UMA ESCAPOU!', '#ff5a4a', a.name);
       this.ui.toast(a === this.local ? 'Você escapou para a superfície!' : `${a.name} escapou!`, this.role === 'ant' ? 'good' : 'bad');
     }
     if (this.collapseEnd === null || !isFinite(this.collapseEnd)) return;
@@ -1094,6 +1108,8 @@ export class Game {
     if (a.slideT > 0) {
       // deslizando por baixo do golpe
       a.safeUntil = this.now + 0.5;
+      this.pts(a, 'sob', 250, 'Desvio!');
+      if (a === this.local) this.juice.banner('POR UM TRIZ!', '#8ab8ff');
       this.ui.toast(a === this.local ? 'Desviou deslizando!' : `${a.name} desviou`, a === this.local ? 'good' : '', 1.5);
       return;
     }
@@ -1102,6 +1118,7 @@ export class Game {
     m.atkReady = Math.max(m.atkReady, this.now + 1.3);
     if (this.now < a.shieldUntil) {
       a.shieldUntil = 0;
+      this.pts(a, 'sob', 150, 'Escudo segurou');
       a.boostUntil = this.now + ANT.hurtBoostTime;
       if (this.near(a)) this.sfx.hit();
       this.ui.toast(a === this.local ? 'O escudo te protegeu! Corra!' : `${a.name} aguentou o golpe`, a === this.local ? 'good' : '');
@@ -1109,6 +1126,8 @@ export class Game {
     }
     a.hp--;
     if (a === this.local) this.ui.flash();
+    this.pts(m, 'bru', 200, 'Golpe certeiro');
+    this.hitstop(m === this.local || a === this.local ? 0.09 : 0);
     if (m.type === 'lacraia' && this.now < m.venomUntil) {
       a.poisonUntil = this.now + 30;
       a.revealUntil = this.now + 8;
@@ -1125,6 +1144,29 @@ export class Game {
     this.ui.toast(a === this.local ? 'Você foi ferida! Mais um golpe e você cai.' : `${a.name} foi ferida`, a === this.local ? 'bad' : '');
   }
 
+  // perseguição rende pontos aos dois lados
+  chasePoints(dt) {
+    const L = this.local, m = this.monster;
+    let on = false;
+    if (L === m) on = this.ants.some((a) => a.alive && !a.hidden && hyp(a, m) < 12 && this.map.sees(m, a));
+    else on = L.alive && !L.hidden && hyp(L, m) < 12 && this.map.sees(m, L);
+    if (!on) { this.chaseT = Math.max(0, (this.chaseT || 0) - dt * 0.5); return; }
+    if (!this.inChase && (this.chaseT || 0) < 0.1) { this.inChase = true; if (L !== m) this.juice.banner('PERSEGUIÇÃO!', '#ff8a5a'); }
+    this.chaseT = (this.chaseT || 0) + dt;
+    if (this.chaseT >= 6) { this.chaseT = 0.2; this.pts(L, L === m ? 'dev' : 'cor', L === m ? 80 : 120, L === m ? 'Pressão' : 'Fugindo do monstro'); }
+    if (this.chaseT < 0.15) this.inChase = false;
+  }
+
+  // pontos só para quem está jogando
+  pts(e, cat, n, text) {
+    if (e && e === this.local) this.juice.add(cat, n, text);
+  }
+
+  // congela um instante no golpe (sensação de impacto)
+  hitstop(t) {
+    if (t > 0) this.freezeUntil = performance.now() + t * 1000;
+  }
+
   // aviso para as formigas com a direção e a distância de quem precisa de ajuda
   teamAlert(a, text) {
     a.alertUntil = this.now + 10;
@@ -1139,6 +1181,11 @@ export class Game {
 
   knockDown(a) {
     a.state = 'down';
+    this.pts(this.monster, 'caca', 400, `Derrubou ${a.name}`);
+    this.downs = this.downs.filter((t) => this.now - t < 25);
+    this.downs.push(this.now);
+    if (!this.firstDown) { this.firstDown = true; this.juice.banner('PRIMEIRA QUEDA!', '#ff5a4a', a.name); }
+    else if (this.downs.length >= 2) this.juice.banner(this.downs.length >= 3 ? 'MASSACRE!' : 'QUEDA DUPLA!', '#ff5a4a');
     this.dropEgg(a);
     this.monster.calmSince = this.now;
     if (this.furyStep > 0 && this.role === 'monster') this.ui.toast('A fúria passou', '', 1.5);
@@ -1207,6 +1254,7 @@ export class Game {
     s.mound.visible = true;
     s.pit.visible = false;
     this.near(a) && this.sfx.sting();
+    this.pts(this.monster, 'sac', 500, 'Enterrou!');
     if (!this.teamAlert(a, `${a.name} foi enterrada! ${BURY_TIME} s`)) this.ui.toast(
       a === this.local ? `Você foi enterrada na parede! ${BURY_TIME} s para alguém te desenterrar.` : this.role === 'monster' ? `${a.name} enterrada!` : `${a.name} foi enterrada! ${BURY_TIME} s para desenterrar.`,
       this.role === 'monster' ? 'good' : 'bad', 4,
@@ -1235,7 +1283,8 @@ export class Game {
     a.boostUntil = this.now + ANT.hurtBoostTime;
     a.stamina = ANT.stamina;
     a.exhausted = false;
-    if (by === this.local) this.sfx.collect();
+    if (by === this.local) { this.sfx.collect(); this.juice.banner('RESGATE!', '#58ffc8', a.name); }
+    if (by && by !== a) this.pts(by, 'alt', 400, `Salvou ${a.name}`);
     this.ui.toast(by ? `${by.name === 'Você' ? 'Você salvou' : by.name + ' salvou'} ${a === this.local ? 'você' : a.name}!` : `${a === this.local ? 'Você se soltou' : a.name + ' se soltou'}!`, this.role === 'monster' ? 'bad' : 'good');
   }
 
@@ -1248,6 +1297,7 @@ export class Game {
     a.state = 'ok';
     a.hp = 2;
     a.heal = 0;
+    if (by && by !== a) this.pts(by, 'alt', 250, `Curou ${a.name}`);
     if (a === this.local || by === this.local) this.sfx.collect();
     this.ui.toast(by && by !== a ? `${by.name === 'Você' ? 'Você curou' : by.name + ' curou'} ${a === this.local ? 'você' : a.name}` : a === this.local ? 'Você se curou nos fungos' : `${a.name} se curou`, this.role === 'monster' ? '' : 'good');
   }
@@ -1270,6 +1320,9 @@ export class Game {
     a.spot = null;
     if (a === this.local) this.sfx.caught();
     else this.sfx.sting();
+    this.pts(this.monster, 'sac', 700, 'Eliminada!');
+    const standing = this.ants.filter((x) => x.inGame).length;
+    if (standing === 1) this.juice.banner('ÚLTIMA FORMIGA!', '#ff5a4a', 'a escotilha vai abrir');
     this.ui.toast(msg || (a === this.local ? 'Você foi eliminada. Assistindo as outras...' : `${a.name} foi eliminada!`), this.role === 'monster' ? 'good' : 'bad', 4);
   }
 
@@ -1283,10 +1336,12 @@ export class Game {
       return;
     }
     m.bites++;
+    this.pts(a, 'cor', 60, 'Mordida');
     // combo: duas formigas mordendo juntas valem mais
     if (m.lastBiter && m.lastBiter !== a && this.now - m.lastBite < 0.9) {
       m.bites++;
       if (a === this.local || m.lastBiter === this.local) this.ui.toast('Combo! Mordida dupla', 'good', 1.2);
+      this.pts(a, 'cor', 150, 'Combo!');
     }
     m.lastBiter = a;
     m.lastBite = this.now;
@@ -1295,6 +1350,8 @@ export class Game {
     if (m.bites >= this.bitesToDrop()) {
       const c = m.carrying;
       this.dropFree(c);
+      this.pts(a, 'alt', 500, `Libertou ${c.name}`);
+      if (this.role === 'ant') this.juice.banner('SOLTOU!', '#58ffc8', c.name);
       this.ui.toast(`${a === this.local ? 'Você mordeu' : a.name + ' mordeu'} o monstro e ele soltou ${c === this.local ? 'você' : c.name}!`, this.role === 'monster' ? 'bad' : 'good', 3);
     } else if (a === this.local) this.ui.toast(`Mordida ${m.bites}/${this.bitesToDrop()}`, 'good', 1.2);
   }
@@ -1872,6 +1929,7 @@ export class Game {
 
   update(dt) {
     dt = Math.min(dt, 0.05);
+    if (this.freezeUntil && performance.now() < this.freezeUntil) dt *= 0.08; // impacto
     this.now += dt;
     this.events.update(dt);
     this.trails.update(dt);
@@ -1883,6 +1941,7 @@ export class Game {
       if (this.role === 'monster') this.ui.toast(step === 2 ? 'Fúria total: você está bem mais rápido' : 'Fúria: você está ficando mais rápido', 'good', 2.5);
       else this.ui.toast(step === 2 ? 'O monstro está furioso e muito rápido!' : 'O monstro está ficando furioso...', 'bad', 2.5);
     }
+    this.chasePoints(dt);
     const inpL = this.controls.read();
     if (!this.local.inGame && this.local.kind === 'ant' && inpL.next) {
       const list = this.ants.filter((a) => a.inGame);
@@ -1968,7 +2027,7 @@ export class Game {
   results() {
     const { escaped, need } = this.escapeGoal();
     const caught = this.ants.length - escaped;
-    return { escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped > 0 && escaped >= need, role: this.role, monster: this.monster.def.name, you: this.local.state };
+    return { points: this.juice.total, cats: this.juice.summary(), escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped > 0 && escaped >= need, role: this.role, monster: this.monster.def.name, you: this.local.state };
   }
 
   // marcadores na tela (nome + tempo) para quem precisa de ajuda / onde enterrar
@@ -2176,6 +2235,12 @@ export class Game {
     cam.rotation.y = v.yaw;
     cam.rotation.x = v === this.local ? v.pitch : 0;
     cam.rotation.z = 0;
+    // velocidade: o campo de visão abre correndo e deslizando; impacto treme
+    if (this.baseFov === undefined) this.baseFov = cam.fov;
+    const fast = v === this.local && v.inGame ? (v.slideT > 0 ? 14 : v.running && v.speedNow > 2 ? 7 : 0) + (this.now < (v.boostUntil || 0) ? 4 : 0) : 0;
+    const fov = cam.fov + (this.baseFov + fast - cam.fov) * Math.min(1, dt * 6);
+    if (Math.abs(fov - cam.fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    if (this.freezeUntil && performance.now() < this.freezeUntil + 120) { cam.position.x += (Math.random() - 0.5) * 0.12; cam.position.y += (Math.random() - 0.5) * 0.12; }
     if (this.scareUntil > this.now && v === this.local) {
       // cara a cara com o monstro, bem de perto
       const m = this.monster, k = (this.scareUntil - this.now) / 0.75;

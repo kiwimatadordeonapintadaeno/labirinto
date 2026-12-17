@@ -469,6 +469,7 @@ function end(r) {
   $('enK').textContent = youWin ? 'Vitória' : 'Derrota';
   $('enWho').textContent = r.antsWin ? 'As formigas escaparam' : `${r.monster} venceu`;
   $('enWho').style.color = r.antsWin ? '#58ffc8' : '#e0392b';
+  $('enPts').innerHTML = r.cats ? `<div class="tot">${r.points} pontos</div>` + r.cats.map((c) => `<div class="row"><span style="color:${c.color}">${c.name}</span><b>${c.v}</b></div>`).join('') : '';
   $('enStats').innerHTML = `<div><b>${r.eggs}/${r.total}</b>ovos</div><div><b>${r.escaped}</b>fugiram</div><div><b>${r.caught}</b>capturadas</div>`;
   $('enText').textContent = r.role === 'ant'
     ? r.you === 'escaped' ? 'Você chegou à superfície.' : 'Você ficou no fundo do formigueiro.'

@@ -82,7 +82,7 @@ export function themeDecor(map, scene, R, th, glow) {
         for (let k = 0; k < 7; k++) {
           dummy.position.set(x + (R() - 0.5) * 0.35, y, z + (R() - 0.5) * 0.35);
           dummy.rotation.set((R() - 0.5) * 0.7, R() * 6, (R() - 0.5) * 0.7);
-          const h = 0.15 + R() * 0.4;
+          const h = 0.07 + R() * 0.2;
           dummy.scale.set(1, h, 1);
           dummy.updateMatrix();
           put(dummy.matrix, col.setHSL(0.24 + R() * 0.08, 0.7, 0.3 + R() * 0.25));
