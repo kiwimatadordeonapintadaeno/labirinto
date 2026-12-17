@@ -12,7 +12,9 @@ Roda no navegador, no PC ou no celular, sem instalar nada. Ao clicar em **Jogar*
 
 **Formigas**
 - Mire num ovo: ele ganha contorno amarelo. Segure **E** (ou o botão **Segure p/ coletar** no celular) até encher o anel.
-- Com os 7 ovos, a saída para a superfície abre (uma seta aponta o caminho). Chegue lá para escapar.
+- Com os 7 ovos, dá para **cavar uma das 2 saídas** do andar de cima (segure E embaixo do tampão, 12 s; mais formigas cavam mais rápido). Quando a primeira abre, o formigueiro começa a **desabar**: 90 s para fugir, e quem ficar lá dentro é eliminada.
+- A **escotilha** abre para a última formiga que sobrar: é só pular nela. O monstro pode fechá-la (aí as saídas ficam liberadas e o desabamento começa).
+- Se a partida passar de 10 minutos, o formigueiro cede sozinho: começa o desabamento e a escotilha abre para todas.
 - Um golpe te deixa **ferida**; o segundo te **derruba**. Depois de cada golpe você ganha um pique de velocidade e alguns segundos de proteção.
 - Ferida, uma colega te **cura** (segure E perto dela, 8 s). Sozinha, dá para se curar devagar perto dos **fungos brilhantes** (25 s).
 - Caída, você rasteja. Uma colega pode te **levantar** (segure E perto de você).
@@ -21,21 +23,30 @@ Roda no navegador, no PC ou no celular, sem instalar nada. Ao clicar em **Jogar*
 - Enterrada, as outras têm **30 segundos para te desenterrar** (segure E no monte de terra na parede). Se ninguém vier, você é eliminada. Na 3ª vez que for enterrada, é eliminada na hora.
 - Quem é desenterrada ganha um **escudo de 15 s**: aguenta um golpe sem se ferir.
 - Correr gasta vigor e **faz o monstro te sentir** através das paredes.
+- **Portas de folha** bloqueiam só o monstro (ele precisa clicar várias vezes para rasgar). **Gravetos** ficam encostados na parede: aperte E para derrubar. Se cair no monstro, ele fica tonto e solta quem estiver carregando; derrubado, o graveto tapa o túnel até o monstro quebrar.
+- **Montes de folhas secas** são esconderijos: E para entrar e sair. O monstro não te vê lá dentro, mas pode vasculhar o monte.
+- **Itens** (1 por vez, **F** ou botão para usar): Gota de melada (cura e enche o fôlego), Pedrinha (barulho longe para enganar o monstro), Seiva grudenta (poça que atrasa o monstro), Esporo luminoso (clarão que deixa o monstro tonto e faz soltar quem carrega) e Pá de quitina (cava e desenterra 2x mais rápido).
 - **Trilhas roxas de feromônio** marcam passagens estreitas: só formiga cabe ali. Use para despistar.
 
 **Monstro**
-- Ataque com clique / botão **Atacar**. Habilidade com **Q**, botão direito ou o botão da habilidade.
+- Ataque com clique / botão **Atacar**. Habilidade com **Q** ou botão direito; segunda habilidade com **R** ou botão do meio (no celular, os dois botões de habilidade). Cada monstro também tem uma **passiva**.
+- Portas de folha e gravetos derrubados: clique várias vezes para quebrar. Montes de folhas: **E** para vasculhar.
 - Formigas correndo, presas em teia ou roubando ovo aparecem em vermelho para você.
 - Formiga derrubada: chegue perto e aperte **E** (ou **Carregar**) para pegá-la. Os lugares de enterro nas paredes aparecem marcados em vermelho, com a distância e se ficam acima ou abaixo. Lá, aperte **E** (ou **Enterrar**).
 - Cuidado com as mordidas: cada uma te deixa mais lento, e na 5ª você solta a formiga. Atacar enquanto carrega também faz soltar.
 - Vence se no máximo 1 formiga escapar.
 
-| Monstro | Habilidade |
-|---|---|
-| Aranha | **Teia**: armadilha no chão que prende e revela a formiga |
-| Louva-a-deus | **Camuflagem**: quase invisível e sem batimento de coração; o bote saindo dela alcança mais longe |
-| Sapo | **Língua**: acerta até 9 m à frente e puxa a formiga |
-| Grilo | **Salto**: pulo longo; cair perto de uma formiga já é ataque |
+| Monstro | Habilidade (Q) | Habilidade 2 (R) | Passiva |
+|---|---|---|---|
+| Aranha | **Teia**: armadilha que prende e revela | **Vibração**: revela formigas a até 24 m | **Tecelã**: até 6 teias, prendem mais tempo |
+| Louva-a-deus | **Camuflagem**: quase invisível; bote mais longo | **Bote**: avança rápido uns 5 m | **Silencioso**: o coração das formigas só dispara bem perto |
+| Sapo | **Língua**: acerta até 9 m e puxa | **Coaxar**: formigas a até 11 m ficam lentas e reveladas | **Pele grossa**: precisa de 7 mordidas |
+| Grilo | **Salto**: pulo longo que ataca na queda | **Disparada**: 35% mais rápido por 4 s | **Antenas**: sente formigas a até 7 m pelas paredes |
+| Lacraia | **Investida**: dispara reto, rasga barreiras, atropela | **Veneno**: feridas ficam reveladas e sem cura por 30 s | **Muitas patas**: quebra barreiras com metade dos golpes |
+| Vespa | **Ferroada**: ferrão até 7 m | **Zumbido**: formigas a até 14 m ficam tontas e reveladas | **Voo**: não gruda na seiva, graveto não atordoa |
+| Escorpião | **Ferrão**: derruba uma formiga saudável de uma vez | **Couraça**: 7 s sem ficar tonto e sem contar mordidas | **Pinças**: quem ele carrega demora mais para se soltar |
+
+Sustos: quando você cai ou é achada no esconderijo, a câmera vira para a cara do monstro. Perto dele toca a música de perseguição, e o subsolo tem gotas, terra caindo e arranhões ao longe.
 
 Os marcadores na tela mostram setas **↑ / ↓** quando o objetivo está em outro andar, e a bússola diz "suba" ou "desça".
 
@@ -61,10 +72,10 @@ O link acima é o GitHub Pages deste repositório, servido a partir do branch `f
 | `src/config.js` | Todos os números de balanceamento (velocidades, tempos, monstros) |
 | `src/map.js` | Gera o formigueiro em 3D (campo de distância esculpido e transformado em malha): 3 andares, rampas, câmaras marcantes, passagens estreitas, colisão, visão e caminhos (A*) |
 | `src/models.js` | Modelos 3D da formiga e dos monstros, e as "mãos" de primeira pessoa |
-| `src/game.js` | Regras da partida: ovos, ataques, habilidades, saída, câmera |
+| `src/game.js` | Regras da partida: ovos, ataques, habilidades, obstáculos, esconderijos, itens, saídas, desabamento, câmera |
 | `src/ai.js` | Bots de formiga e de monstro |
 | `src/controls.js` | Teclado, mouse e toque |
-| `src/audio.js` | Sons gerados (coração, passos, efeitos) |
+| `src/audio.js` | Sons gerados (coração, passos, efeitos, música de perseguição, ambiente) |
 | `src/main.js` | Menu, sorteio, HUD e laço principal |
 
 ## Multiplayer online (próximo passo)
