@@ -34,11 +34,141 @@ export class Sfx {
     lp.type = 'lowpass';
     lp.frequency.value = 160;
     const g = c.createGain();
-    g.gain.value = 0.5;
+    g.gain.value = 0; // o zumbido de terra só toca dentro da partida
     src.connect(lp).connect(g).connect(this.master);
     src.start();
     this.amb = g;
+    this.playing = false;
   }
+
+  // dentro da partida (true) ou nos menus (false): liga/desliga ambiente e música tensa
+  play(on) {
+    this.playing = on;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.amb.gain.setTargetAtTime(on ? 0.5 : 0, t, on ? 0.6 : 0.15);
+    if (this.ten) this.ten.g.gain.setTargetAtTime(0, t, 0.15);
+    if (!on) this.musicOff();
+  }
+
+  // ---------- som com direção ----------
+  // ouvido acompanha a câmera
+  listen(cam) {
+    if (!this.ctx) return;
+    const L = this.ctx.listener, p = cam.getWorldPosition(this._p || (this._p = cam.position.clone()));
+    const d = cam.getWorldDirection(this._d || (this._d = cam.position.clone()));
+    if (L.positionX) {
+      const t = this.ctx.currentTime;
+      L.positionX.setValueAtTime(p.x, t); L.positionY.setValueAtTime(p.y, t); L.positionZ.setValueAtTime(p.z, t);
+      L.forwardX.setValueAtTime(d.x, t); L.forwardY.setValueAtTime(d.y, t); L.forwardZ.setValueAtTime(d.z, t);
+      L.upX.setValueAtTime(0, t); L.upY.setValueAtTime(1, t); L.upZ.setValueAtTime(0, t);
+    } else {
+      L.setPosition(p.x, p.y, p.z);
+      L.setOrientation(d.x, d.y, d.z, 0, 1, 0);
+    }
+  }
+
+  // toca o que fn() gerar vindo do ponto (x,y,z); muffle 0..1 = abafado pela terra
+  at(x, y, z, muffle, fn) {
+    if (!this.ctx) return;
+    const c = this.ctx;
+    const p = c.createPanner();
+    p.panningModel = 'HRTF';
+    p.distanceModel = 'inverse';
+    p.refDistance = 2.5;
+    p.rolloffFactor = 1.1;
+    p.maxDistance = 80;
+    if (p.positionX) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; } else p.setPosition(x, y, z);
+    let head = p;
+    if (muffle > 0) {
+      const f = c.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 900 - muffle * 650;
+      f.connect(p);
+      head = f;
+    }
+    p.connect(this.master);
+    const prev = this.out;
+    this.out = head;
+    try { fn(); } finally { this.out = prev; }
+    setTimeout(() => { try { p.disconnect(); head !== p && head.disconnect(); } catch {} }, 5000);
+  }
+
+  // ---------- música tensa: sempre tocando, mais alta quanto mais perto do monstro (k 0..1) ----------
+  tension(dt, k) {
+    if (!this.ctx || !this.playing) return;
+    const c = this.ctx;
+    if (!this.ten) {
+      const g = c.createGain();
+      g.gain.value = 0;
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 500;
+      lp.Q.value = 4;
+      g.connect(lp).connect(this.master);
+      // acorde de trítono com segunda menor: Ré, Mi bemol, Lá bemol
+      for (const [f, type, v] of [[36.7, 'sawtooth', 0.1], [73.4, 'triangle', 0.14], [77.8, 'triangle', 0.1], [103.8, 'sine', 0.12], [207.7, 'sine', 0.04]]) {
+        const o = c.createOscillator();
+        o.type = type;
+        o.frequency.value = f;
+        o.detune.value = (Math.random() - 0.5) * 12;
+        const og = c.createGain();
+        og.gain.value = v;
+        o.connect(og).connect(g);
+        o.start();
+      }
+      // filtro "respira" devagar
+      const lfo = c.createOscillator(), lg = c.createGain();
+      lfo.frequency.value = 0.07;
+      lg.gain.value = 220;
+      lfo.connect(lg).connect(lp.frequency);
+      lfo.start();
+      this.ten = { g, lp, k: 0, beatT: 0, noteT: 3, n: 0 };
+    }
+    const m = this.ten;
+    k = Math.min(1, Math.max(0, k || 0));
+    m.k = Math.max(0, m.k + (k - m.k) * Math.min(1, dt * 1.5));
+    const t = c.currentTime;
+    m.g.gain.setTargetAtTime(0.06 + m.k * 0.34, t, 0.3);
+    m.lp.frequency.setTargetAtTime(380 + m.k * 1400, t, 0.4);
+    // pulso grave, cada vez mais rápido
+    m.beatT -= dt;
+    if (m.beatT <= 0) {
+      m.beatT = 60 / (46 + m.k * 84);
+      m.n++;
+      const v = 0.05 + m.k * 0.3;
+      this.tone(49, 0.35, 'sine', v, -12);
+      if (m.k > 0.45 && m.n % 2 === 0) this.noise(0.05, 5200, 0.03 + m.k * 0.05, 4);
+    }
+    // notas soltas, agudas e desafinadas
+    m.noteT -= dt;
+    if (m.noteT <= 0) {
+      m.noteT = 3 + Math.random() * 5 - m.k * 2;
+      const f = [587, 622, 831, 880, 1245][(Math.random() * 5) | 0];
+      this.tone(f, 2.2, 'sine', 0.025 + m.k * 0.05, -f * 0.03);
+      this.tone(f * 1.006, 2.2, 'sine', 0.02 + m.k * 0.03, -f * 0.03, 0.02);
+    }
+  }
+
+  // respiração rouca do monstro
+  growl() {
+    this.noise(0.9, 170, 0.35, 2.5);
+    this.tone(64, 0.9, 'sawtooth', 0.16, -18);
+    this.noise(0.6, 420, 0.12, 4, 0.5);
+  }
+  // arranhando a terra do outro lado da parede
+  scratch() {
+    for (let i = 0; i < 7; i++) this.noise(0.08 + Math.random() * 0.08, 700 + Math.random() * 900, 0.16, 3, i * 0.13 + Math.random() * 0.05);
+    this.noise(1.2, 1600, 0.06, 1, 0.5);
+  }
+  // grito de uma formiga sendo pega
+  antScream() {
+    this.tone(1700, 0.55, 'sawtooth', 0.22, -700);
+    this.tone(2300, 0.45, 'square', 0.1, -1100, 0.05);
+    this.noise(0.6, 2900, 0.25, 1.2);
+  }
+  // golpe recebido
+  ouch() { this.tone(300, 0.25, 'square', 0.12, -150); }
 
   env(node, t, a, peak, dec) {
     node.gain.setValueAtTime(0.0001, t);
@@ -54,7 +184,7 @@ export class Sfx {
     o.frequency.setValueAtTime(freq, t);
     if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t + dur);
     this.env(g, t, 0.005, vol, dur);
-    o.connect(g).connect(this.master);
+    o.connect(g).connect(this.out || this.master);
     o.start(t);
     o.stop(t + dur + 0.05);
   }
@@ -70,7 +200,7 @@ export class Sfx {
     f.Q.value = q;
     const g = c.createGain();
     this.env(g, t, 0.004, vol, dur);
-    s.connect(f).connect(g).connect(this.master);
+    s.connect(f).connect(g).connect(this.out || this.master);
     s.start(t, Math.random() * 3);
     s.stop(t + dur + 0.05);
   }
@@ -114,7 +244,7 @@ export class Sfx {
     }
     const m = this.mus;
     m.k += (k - m.k) * Math.min(1, dt * (k > m.k ? 3 : 0.6));
-    m.g.gain.setTargetAtTime(m.k * 0.32, c.currentTime, 0.1);
+    m.g.gain.setTargetAtTime(m.k * 0.22, c.currentTime, 0.1);
     m.lp.frequency.setTargetAtTime(400 + m.k * 2200, c.currentTime, 0.2);
     if (m.k < 0.15) return;
     m.beatT -= dt;

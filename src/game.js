@@ -1044,7 +1044,8 @@ export class Game {
       this.controls.stopSprint();
       this.ui.toast('Você caiu! Rasteje e espere alguém te levantar.', 'bad', 4);
     } else {
-      this.sfx.sting();
+      if (this.role === 'monster') this.sfx.sting();
+      else this.soundAt(a, () => this.sfx.antScream());
       this.ui.toast(this.role === 'monster' ? `${a.name} caiu! Carregue até uma parede marcada.` : `${a.name} caiu! Vá levantá-la.`, this.role === 'monster' ? 'good' : 'bad', 3.5);
     }
   }
@@ -1638,7 +1639,8 @@ export class Game {
       e.stepT = e.kind === 'ant' ? 0.6 : 1.1;
       if (e.kind === 'ant' && this.role === 'monster' && !e.hidden && e.alive && e.state !== 'carried' && hyp(e, this.local) < TRACK_RANGE) this.footprint(e);
       const v = this.viewer();
-      if (e === v || (e.kind === 'monster' && !e.camo && hyp(e, v) < 14) || (e.running && hyp(e, v) < 8)) this.sfx.step(e.kind === 'monster');
+      if (e === v) this.sfx.step(e.kind === 'monster');
+      else if ((e.kind === 'monster' && !e.camo && hyp(e, v) < 22) || (e.running && hyp(e, v) < 10)) this.soundAt(e, () => this.sfx.step(e.kind === 'monster'));
     }
   }
 
@@ -1672,6 +1674,14 @@ export class Game {
     this.place(a, m.x + fwdX(m.yaw) * 0.8, m.y, m.z + fwdZ(m.yaw) * 0.8);
     a.yaw = m.yaw + Math.PI;
     this.standUp(a, null);
+  }
+
+  // som vindo de onde a coisa está, abafado se tiver terra no meio
+  soundAt(p, fn) {
+    const v = this.viewer();
+    const y = (p.y ?? p.floor ?? 0) + 0.5;
+    const clear = this.map.los(v.x, v.y + v.eye, v.z, p.x, y, p.z, 0.05);
+    this.sfx.at(p.x, y, p.z, clear ? 0 : 0.8, fn);
   }
 
   viewer() {
@@ -1796,8 +1806,68 @@ export class Game {
     return out;
   }
 
+  // respiração do monstro e arranhões do outro lado da parede (para quem é formiga)
+  monsterSounds(dt, v) {
+    const m = this.monster;
+    if (!v.inGame || m.camo) return;
+    const d = hyp(v, m);
+    this.growlT = (this.growlT ?? 2) - dt;
+    if (d < 18 && this.growlT <= 0) {
+      this.growlT = 2.5 + Math.random() * 2.5;
+      this.soundAt(m, () => this.sfx.growl());
+    }
+    this.scratchT = (this.scratchT ?? 5) - dt;
+    if (d > 4 && d < 15 && this.scratchT <= 0 && !this.map.sees(m, v)) {
+      this.scratchT = 6 + Math.random() * 6;
+      this.soundAt(m, () => this.sfx.scratch());
+      if (d < 10) this.dirtFall(v);
+    }
+  }
+
+  // terra caindo do teto (o monstro está cavando por perto)
+  dirtFall(v) {
+    const N = 70;
+    if (!this.dirt) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+      const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x9a7650, size: 0.045 }));
+      pts.frustumCulled = false;
+      pts.userData.looked = true;
+      this.scene.add(pts);
+      this.dirt = { pts, t: 0, vy: new Float32Array(N), wait: new Float32Array(N) };
+    }
+    const D = this.dirt, a = D.pts.geometry.attributes.position.array;
+    for (let i = 0; i < N; i++) {
+      const r = Math.random() * 1.6, t = Math.random() * Math.PI * 2;
+      a[i * 3] = v.x + Math.cos(t) * r;
+      a[i * 3 + 1] = v.y + v.eye + 0.7 + Math.random() * 0.6;
+      a[i * 3 + 2] = v.z + Math.sin(t) * r;
+      D.vy[i] = 0;
+      D.wait[i] = Math.random() * 0.8;
+    }
+    D.floor = v.y - 0.2;
+    D.t = 2.4;
+    D.pts.visible = true;
+    D.pts.geometry.attributes.position.needsUpdate = true;
+  }
+
+  stepDirt(dt) {
+    const D = this.dirt;
+    if (!D || D.t <= 0) return;
+    D.t -= dt;
+    const a = D.pts.geometry.attributes.position.array;
+    for (let i = 0; i < D.vy.length; i++) {
+      if ((D.wait[i] -= dt) > 0) continue;
+      D.vy[i] += 9 * dt;
+      a[i * 3 + 1] = Math.max(D.floor, a[i * 3 + 1] - D.vy[i] * dt);
+    }
+    D.pts.geometry.attributes.position.needsUpdate = true;
+    if (D.t <= 0) D.pts.visible = false;
+  }
+
   render(dt) {
     const v = this.viewer();
+    this.stepDirt(dt);
     const monsterLocal = this.role === 'monster';
     for (const e of this.entities) {
       const mdl = e.model;
@@ -1917,6 +1987,13 @@ export class Game {
     }
     this.sfx.chase(dt, clamp(chase, 0, 1));
     this.sfx.ambient(dt);
+    this.sfx.listen(cam);
+    // música tensa: sempre tocando, mais alta quanto mais perto
+    let dm = 99;
+    if (monsterLocal) for (const a of this.ants) { if (a.alive) dm = Math.min(dm, hyp(a, v)); }
+    else if (v.inGame) dm = hyp(v, this.monster);
+    this.sfx.tension(dt, clamp(1 - dm / 45, 0, 1) ** 1.3);
+    if (!monsterLocal) this.monsterSounds(dt, v);
     this.ui.updateHud(this, { aim, help: aim ? null : help, fear, viewer: v, markers: this.markers(v), camera: cam });
     this.look.render(this.scene, cam, dt, this.now);
   }

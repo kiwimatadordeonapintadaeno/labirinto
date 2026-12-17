@@ -402,6 +402,7 @@ function start(role, type) {
   controls.enabled = true;
   running = true;
   paused = false;
+  sfx.play(true);
   show(null);
   if (coarse && innerHeight > innerWidth) show('rotate');
   last = performance.now();
@@ -409,7 +410,7 @@ function start(role, type) {
 
 function end(r) {
   running = false;
-  sfx.musicOff();
+  sfx.play(false);
   controls.enabled = false;
   $('hud').hidden = true;
   try { document.exitPointerLock?.(); } catch {}
@@ -428,7 +429,7 @@ function end(r) {
 function pause(on) {
   if (!game || !running) return;
   paused = on;
-  if (on) sfx.musicOff();
+  sfx.play(!on);
   controls.enabled = !on;
   show(on ? 'pause' : null);
   if (!on && !coarse) {
@@ -439,7 +440,7 @@ function pause(on) {
 
 function toMenu() {
   running = false;
-  sfx.musicOff();
+  sfx.play(false);
   paused = false;
   controls.enabled = false;
   $('hud').hidden = true;
