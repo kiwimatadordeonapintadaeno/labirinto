@@ -67,6 +67,12 @@ h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);tex
 #hud{position:fixed;inset:0;pointer-events:none;z-index:10}
 #vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(160,0,0,.85) 100%);opacity:0}
 #hidev{position:absolute;inset:0;background:radial-gradient(ellipse 55% 50% at 50% 55%,transparent 30%,rgba(30,16,4,.95) 100%)}
+#flashW{position:absolute;inset:0;background:#fffbe8;opacity:0}
+#flashW.on{animation:fw 1.4s ease-out}
+@keyframes fw{from{opacity:.95}to{opacity:0}}
+#itemSlot{position:absolute;left:50%;bottom:calc(34px + var(--sb));transform:translateX(-50%);background:rgba(0,0,0,.55);padding:3px 12px;border-radius:999px;font-size:16px;white-space:nowrap}
+#itemSlot i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+#btns #bUse{border-color:#7affd8;color:#7affd8;width:72px;height:72px;font-size:14px}
 #flash{position:absolute;inset:0;background:#b00000;opacity:0}
 #flash.on{animation:fl .6s ease-out}
 @keyframes fl{from{opacity:.65}to{opacity:0}}
@@ -220,6 +226,7 @@ h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);tex
   <div id="vig"></div>
   <div id="hidev" hidden></div>
   <div id="flash"></div>
+  <div id="flashW"></div>
   <div id="marks"></div>
   <div id="place"></div>
   <div id="team"></div>
@@ -231,11 +238,13 @@ h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);tex
   <div id="prompt"></div>
   <div id="toasts"></div>
   <div id="meter" hidden><i></i></div>
+  <div id="itemSlot" hidden></div>
   <div id="abil" hidden></div>
   <div id="joy" hidden><i></i></div>
   <div id="btns">
     <button id="bCheck" hidden>Agora!</button>
     <button id="bCollect" hidden>Segure p/ coletar</button>
+    <button id="bUse" hidden>Usar</button>
     <button id="bSprint" hidden>Correr</button>
     <button id="bAbility" hidden>Habilidade</button>
     <button id="bAttack" hidden>Atacar</button>

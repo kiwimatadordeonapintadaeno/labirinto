@@ -121,6 +121,16 @@ export class AntBot {
     // acabou de levar um golpe: corre sem pensar
     if (g.now < e.boostUntil && dm < 12) this.seenT = Math.max(this.seenT, this.react + 0.01);
 
+    // itens
+    if (e.item === 'mel' && (e.state === 'hurt' || e.exhausted) && dm > 6) inp.use = true;
+    if (e.item === 'esporo' && dm < 4 && Math.abs(m.y - e.y) < 1.5 && (m.carrying || (this.flee > 0 && dm < 3)) && g.now >= m.stunUntil) {
+      face(e, inp, m, dt);
+      if (Math.abs(angDiff(e.yaw, yawTo(m.x - e.x, m.z - e.z))) < 0.35) inp.use = true;
+      return inp;
+    }
+    if (e.item === 'seiva' && this.flee > 0 && dm < 6) inp.use = true;
+    if (e.item === 'pedra' && this.flee > 0 && dm < 10 && Math.random() < dt * 0.6) inp.use = true;
+
     // graveto ao lado: derruba em cima do monstro (atordoa) ou atrás de si fugindo
     const tw = g.twigNear(e);
     if (tw && g.now >= m.stunUntil && Math.abs(m.y - e.y) < 2 && (hyp(tw, m) < 1.7 || (this.flee > 0 && dm < 6))) {
@@ -233,6 +243,16 @@ export class AntBot {
       this.go(e, g, goal, 'end', 2, inp, dt);
       inp.sprint = (goal.open || goal.kind === 'hatch') && e.stamina > 1.5;
       return inp;
+    }
+
+    // item por perto e mão vazia: pega
+    if (!e.item) {
+      const it = g.items.find((i) => !i.gone && hyp(i, e) < 7 && Math.abs(i.y - e.y) < 1.2);
+      if (it) {
+        if (hyp(it, e) < 1.1) { inp.presses = 1; inp.target = { kind: 'pick', target: it }; return inp; }
+        this.go(e, g, it, 'item', 1.5, inp, dt);
+        return inp;
+      }
     }
 
     if (!this.egg || this.egg.taken) {

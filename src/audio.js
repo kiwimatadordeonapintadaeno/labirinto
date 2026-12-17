@@ -119,5 +119,10 @@ export class Sfx {
   checkFail() { this.noise(0.5, 700, 0.35, 1.2); this.tone(160, 0.5, 'sawtooth', 0.15, -60); }
   rumble(v = 0.4) { this.noise(1.6, 90, v, 0.7); this.noise(0.5, 300, v * 0.4, 1, 0.3); }
   hatch() { this.tone(260, 0.5, 'triangle', 0.15, 120); this.noise(0.4, 900, 0.15, 2); }
+  pickup() { this.tone(700, 0.08, 'triangle', 0.1, 300); }
+  throwIt() { this.noise(0.2, 2500, 0.12, 2); }
+  clack() { this.noise(0.12, 1800, 0.4, 3); this.noise(0.12, 1500, 0.3, 3, 0.15); }
+  splat() { this.noise(0.35, 500, 0.3, 1); }
+  spore() { this.noise(0.5, 3000, 0.25, 0.8); this.tone(1200, 0.4, 'sine', 0.12, -700); }
   sting() { this.tone(70, 1.4, 'sawtooth', 0.35, -30); this.noise(0.8, 200, 0.3, 0.6); }
 }

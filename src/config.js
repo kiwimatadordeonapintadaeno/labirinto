@@ -62,6 +62,18 @@ export const BREAK_CD = 0.22;       // intervalo mínimo entre cliques quebrando
 export const HIDES = 14;
 export const HIDE_REACH = 1.7;
 export const SEARCH_MISS_CD = 1.6;  // monstro que vasculha um esconderijo vazio perde esse tempo
+// Itens (1 por formiga; F ou botão para usar)
+export const ITEMS = {
+  mel: { name: 'Gota de melada', desc: 'cura e enche o fôlego', color: 0xffa21a, weight: 3 },
+  pedra: { name: 'Pedrinha', desc: 'jogue para fazer barulho longe e enganar o monstro', color: 0xb0a8a0, weight: 3 },
+  seiva: { name: 'Seiva grudenta', desc: 'deixa uma poça que gruda e atrasa o monstro', color: 0xd8e04a, weight: 2 },
+  esporo: { name: 'Esporo luminoso', desc: 'clarão: o monstro perto e de frente fica tonto e solta quem carrega', color: 0x7affd8, weight: 2 },
+  pa: { name: 'Pá de quitina', desc: 'cava saídas e desenterra 2x mais rápido (só carregar)', color: 0xc89a5a, weight: 0 },
+};
+export const ITEM_COUNT = 11;   // espalhados pelo mapa (mais 2 pás garantidas)
+export const SAP_SLOW = 0.45;    // monstro na seiva anda a essa fração
+export const SAP_TIME = 4;
+export const SPORE_STUN = 2.2;
 export const EGG_REACH = 2.3;       // distância máxima para mirar num ovo
 export const TERROR_RADIUS = 15;    // coração acelera quando o monstro está perto
 export const ESCAPE_RADIUS = 1.8;

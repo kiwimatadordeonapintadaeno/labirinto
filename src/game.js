@@ -11,7 +11,7 @@ import {
   ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, MONSTERS,
   BURY_TIME, MAX_BURIALS, WIGGLE_PRESS, WIGGLE_DECAY, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD, CHECK,
-  HIDES, HIDE_REACH, SEARCH_MISS_CD, LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN, BREAK_CD,
+  ITEMS, ITEM_COUNT, SAP_SLOW, SAP_TIME, SPORE_STUN, HIDES, HIDE_REACH, SEARCH_MISS_CD, LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN, BREAK_CD,
   EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, HATCH_REACH,
 } from './config.js';
 import { AntBot, MonsterBot } from './ai.js';
@@ -93,6 +93,7 @@ export class Game {
     this.makeSpots();
     this.makeObstacles();
     this.makeHides();
+    this.makeItems();
     this.webTex = webTexture();
     ui.setupHud(this);
   }
@@ -103,7 +104,7 @@ export class Game {
       radius: ANT.radius, eye: ANT.eye, hp: 2, state: 'ok',
       stamina: ANT.stamina, exhausted: false, boostUntil: -1e9, safeUntil: -1e9, stuckUntil: -1e9, revealUntil: -1e9, shieldUntil: -1e9,
       atkReady: 0, recoverUntil: 0, atkT: -1, abilityReady: 3, camo: false, camoUntil: 0,
-      dashT: 0, pullT: 0, stunUntil: -1e9, tongueT: -1, tongueLen: 0, stepT: 0, speedNow: 0,
+      dashT: 0, pullT: 0, stunUntil: -1e9, slowUntil: -1e9, item: null, tongueT: -1, tongueLen: 0, stepT: 0, speedNow: 0,
       rescue: 0, heal: 0, wiggle: 0, hidden: null, check: null, nextCheck: 0, wasCollecting: null, buryT: 0, burials: 0, spot: null, action: null, biteReady: 0,
       // de pé e jogando (pode andar, coletar, ser atacada)
       get alive() { return this.state === 'ok' || this.state === 'hurt'; },
@@ -259,6 +260,8 @@ export class Game {
     if (best) return best;
     const tw = this.twigNear(e);
     if (tw) return { kind: 'twig', target: tw };
+    const it = this.itemNear(e);
+    if (it && !this.aimEgg(e)) return { kind: 'pick', target: it };
     const hd = this.hideNear(e);
     if (hd && !hd.ant && !this.aimEgg(e)) return { kind: 'hide', target: hd };
     const ex = this.exitAt(e);
@@ -354,6 +357,136 @@ export class Game {
       if (d < bd) { bd = d; best = s; }
     }
     return best;
+  }
+
+  // ---------- itens ----------
+  makeItems() {
+    const R = this.R, map = this.map;
+    const pool = [];
+    for (const [k, d] of Object.entries(ITEMS)) for (let i = 0; i < d.weight; i++) pool.push(k);
+    const kinds = ['pa', 'pa'];
+    while (kinds.length < ITEM_COUNT + 2) kinds.push(pool[(R() * pool.length) | 0]);
+    this.items = [];
+    this.puddles = [];
+    this.glowTex = this.glowTex || glowTexture();
+    for (const k of kinds) {
+      for (let t = 0; t < 60; t++) {
+        const p = map.randomPoint(R);
+        const x = p.x + (R() - 0.5) * 1.2, z = p.z + (R() - 0.5) * 1.2;
+        const y = map.floorNear(x, z, p.y + 0.4, 0.9, 1.4);
+        if (y === null || map.antOnlyAt(x, y, z)) continue;
+        const q = { x, y, z };
+        if (hyp(q, map.spawnRoom.x !== undefined ? { x: map.spawnRoom.x, y: map.spawnRoom.f, z: map.spawnRoom.z } : q) < 6) continue;
+        if (this.items.some((i) => hyp(i, q) < 8) || this.eggs.some((e) => hyp(e, q) < 2)) continue;
+        this.items.push(this.spawnItem(k, x, y, z));
+        break;
+      }
+    }
+  }
+
+  spawnItem(kind, x, y, z) {
+    const d = ITEMS[kind];
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    const mat = new THREE.MeshStandardMaterial({ color: d.color, emissive: d.color, emissiveIntensity: kind === 'esporo' ? 0.9 : 0.35, roughness: kind === 'mel' || kind === 'seiva' ? 0.15 : 0.8 });
+    let m;
+    if (kind === 'pedra') m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13), mat);
+    else if (kind === 'pa') {
+      m = new THREE.Group();
+      const blade = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), mat);
+      blade.scale.set(1, 0.25, 1.3);
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.45, 6), mat);
+      handle.rotation.x = Math.PI / 2;
+      handle.position.z = -0.3;
+      m.add(blade, handle);
+    } else {
+      m = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), mat);
+      if (kind === 'mel' || kind === 'seiva') m.scale.set(1, 1.25, 1);
+    }
+    m.position.y = 0.16;
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: d.color, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    halo.scale.setScalar(0.7);
+    halo.position.y = 0.18;
+    g.add(m, halo);
+    this.scene.add(g);
+    return { kind: 'item', type: kind, x, y, z, group: g, mesh: m };
+  }
+
+  itemNear(e) {
+    let best = null, bd = 1.4;
+    for (const it of this.items) {
+      if (it.gone) continue;
+      const d = hyp(it, e);
+      if (d < bd) { bd = d; best = it; }
+    }
+    return best;
+  }
+
+  pickItem(a, it) {
+    if (it.gone) return;
+    const old = a.item;
+    it.gone = true;
+    this.scene.remove(it.group);
+    a.item = it.type;
+    if (old) this.items.push(this.spawnItem(old, a.x, a.y, a.z));
+    if (a === this.local) { this.sfx.pickup(); this.ui.toast(`${ITEMS[it.type].name}: ${ITEMS[it.type].desc}`, 'good', 3.5); }
+  }
+
+  useItem(a) {
+    const k = a.item;
+    if (!k) return;
+    const m = this.monster;
+    if (k === 'pa') { if (a === this.local) this.ui.toast('A pá funciona sozinha: cave uma saída ou desenterre alguém', '', 2.5); return; }
+    a.item = null;
+    if (k === 'mel') {
+      if (a.state === 'hurt') { a.state = 'ok'; a.hp = 2; a.heal = 0; }
+      a.stamina = ANT.stamina;
+      a.exhausted = false;
+      if (a === this.local) { this.sfx.collect(); this.ui.toast('Melada: curada e com fôlego', 'good', 2); }
+    } else if (k === 'pedra') {
+      // joga para onde está olhando; o barulho atrai o monstro
+      const cp = Math.cos(a.pitch), dx = fwdX(a.yaw) * cp, dy = Math.sin(a.pitch) + 0.15, dz = fwdZ(a.yaw) * cp;
+      let x = a.x, y = a.y + a.eye, z = a.z;
+      for (let d = 0; d < 14; d += 0.3) {
+        const nx = x + dx * 0.3, ny = y + dy * 0.3, nz = z + dz * 0.3;
+        if (this.map.field(nx, ny, nz) < 0.05) break;
+        x = nx; y = ny; z = nz;
+      }
+      const f = this.map.floorNear(x, z, y, 0.5, 20);
+      const p = { x, y: f ?? y, z };
+      this.eggEvent = { t: this.now, ...p, noise: true };
+      this.noiseMark = { ...p, until: this.now + 4 };
+      this.sfx.throwIt();
+      setTimeout(() => this.near(p) && this.sfx.clack(), 250);
+      if (a === this.local) this.ui.toast('Pedrinha jogada: o monstro vai ouvir lá', 'good', 2);
+      if (this.role === 'monster') this.ui.toast('Barulho!', '', 1.5);
+    } else if (k === 'seiva') {
+      const mesh = new THREE.Mesh(new THREE.CircleGeometry(0.9, 20), new THREE.MeshStandardMaterial({ color: 0xc8c030, emissive: 0x3a3a08, transparent: true, opacity: 0.85, roughness: 0.1, depthWrite: false }));
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(a.x, a.y + 0.05, a.z);
+      this.scene.add(mesh);
+      this.puddles.push({ x: a.x, y: a.y, z: a.z, mesh, until: this.now + 45 });
+      this.sfx.splat();
+      if (a === this.local) this.ui.toast('Seiva no chão: o monstro gruda se pisar', 'good', 2);
+    } else if (k === 'esporo') {
+      this.sfx.spore();
+      if (a === this.local) this.ui.flashWhite?.();
+      const vx = m.x - a.x, vz = m.z - a.z, d = Math.hypot(vx, vz);
+      const facing = (vx * fwdX(a.yaw) + vz * fwdZ(a.yaw)) / Math.max(d, 0.01) > 0.55;
+      if (d < 4.5 && facing && Math.abs(m.y - a.y) < 2 && this.map.sees(a, m)) {
+        m.stunUntil = this.now + SPORE_STUN;
+        if (m.camo) this.endCamo(m);
+        if (m === this.local) this.ui.flashWhite?.();
+        let msg = `${a === this.local ? 'Você ofuscou' : a.name + ' ofuscou'} o monstro!`;
+        if (m.carrying) {
+          const c = m.carrying;
+          this.dropFree(c);
+          m.recoverUntil = m.stunUntil;
+          msg += ` Ele soltou ${c === this.local ? 'você' : c.name}!`;
+        }
+        this.ui.toast(msg, this.role === 'monster' ? 'bad' : 'good', 3);
+      } else if (a === this.local) this.ui.toast('O clarão não pegou o monstro', '', 2);
+    }
   }
 
   // ---------- esconderijos ----------
@@ -1113,6 +1246,7 @@ export class Game {
         if (inp.presses) this.leaveHide(e);
         return;
       }
+      if (inp.use && e.alive) this.useItem(e);
       e.wasCollecting = e.collecting;
       e.collecting = null;
       e.action = null;
@@ -1123,6 +1257,7 @@ export class Game {
         if (inp.interact || inp.presses) {
           const t = inp.target || this.helpTarget(e) || this.aimEgg(e);
           if (t && t.kind === 'twig') { if (inp.presses) this.dropTwig(t.target, e); }
+          else if (t && t.kind === 'pick') { if (inp.presses) this.pickItem(e, t.target); }
           else if (t && t.kind === 'hide') { if (inp.presses) this.enterHide(e, t.target); }
           else if (t && t.kind === 'egg' && !t.taken && inp.interact) { e.collecting = t; mx = mz = 0; }
           else if (t && t.kind === 'bite') { if (inp.presses) this.bite(e, t.target); }
@@ -1161,14 +1296,14 @@ export class Game {
           const { kind, target: t } = e.action;
           if (e === this.local && Math.random() < dt * 4) this.sfx.collectTick();
           if (kind === 'lift' || kind === 'dig') {
-            t.rescue += dt / (kind === 'dig' ? DIG_TIME : LIFT_TIME);
+            t.rescue += (dt / (kind === 'dig' ? DIG_TIME : LIFT_TIME)) * (kind === 'dig' && e.item === 'pa' ? 2 : 1);
             if (t.rescue >= 1) kind === 'dig' ? this.unbury(t, e) : this.standUp(t, e);
           } else if (kind === 'heal') {
             t.heal += dt / HEAL_TIME;
             if (t.heal >= 1) this.heal(t, e);
           } else if (kind === 'exitdig') {
             if (!t.open) {
-              t.dig += dt / EXIT_DIG_TIME;
+              t.dig += (dt / EXIT_DIG_TIME) * (e.item === 'pa' ? 2 : 1);
               t.fx.plug.scale.setScalar(1).multiply(new THREE.Vector3(1.8 * (1 - t.dig * 0.6), 1 - t.dig * 0.6, 1.8 * (1 - t.dig * 0.6)));
               t.fx.plug.position.y = t.y + 4.6 - t.dig * 1.5;
               if (t.dig >= 1) this.openExit(t);
@@ -1184,6 +1319,7 @@ export class Game {
       if (e.carrying) sp *= CARRY_SPEED * (1 - 0.08 * Math.min(e.bites, 4));
       if (this.now < e.recoverUntil) sp *= 0.4;
       if (e.camo) sp *= 0.92;
+      if (this.now < e.slowUntil) sp *= SAP_SLOW;
       const stunned = this.now < e.stunUntil;
       if (stunned) sp = 0;
       if (inp.attack) this.attack(e);
@@ -1312,6 +1448,17 @@ export class Game {
       a.z = m.z + fwdZ(m.yaw) * (m.radius + 0.15);
       a.y = m.y + m.eye * 0.55;
     }
+    // seiva grudenta
+    for (const p of [...this.puddles]) {
+      if (this.now > p.until) { this.scene.remove(p.mesh); this.puddles.splice(this.puddles.indexOf(p), 1); continue; }
+      if (hyp(m, p) < 1.1) {
+        m.slowUntil = this.now + SAP_TIME;
+        this.scene.remove(p.mesh);
+        this.puddles.splice(this.puddles.indexOf(p), 1);
+        this.near(m) && this.sfx.splat();
+        this.ui.toast(m === this.local ? 'Seiva! Você está grudado' : 'O monstro pisou na seiva!', m === this.local ? 'bad' : 'good', 2);
+      }
+    }
     // teias
     for (const w of [...this.webs])
       for (const a of this.ants) {
@@ -1360,6 +1507,10 @@ export class Game {
     if (this.role === 'monster') {
       const m = this.local;
       if (m.carrying) for (const s of this.spots) if (!s.ant) out.push({ x: s.x + s.nx * 0.4, y: s.y + 1.3, z: s.z + s.nz * 0.4, text: `enterrar · ${Math.round(hyp(s, m))} m${arrow(s.y - m.y)}`, cls: 'spot' });
+      if (this.eggEvent && this.now - this.eggEvent.t < 4) {
+        const n = this.eggEvent;
+        out.push({ x: n.x, y: n.y + 0.8, z: n.z, text: `barulho · ${Math.round(hyp(n, m))} m${arrow(n.y - m.y)}`, cls: 'spot' });
+      }
       for (const a of this.ants) {
         if (a.state === 'down') out.push({ x: a.x, y: a.y + 0.6, z: a.z, text: `${a.name} caída`, cls: 'down' });
         if (a.state === 'buried') out.push({ x: a.spot.x, y: a.spot.y + 1.4, z: a.spot.z, text: `${a.name} · ${Math.ceil(a.buryT)} s`, cls: 'buried' });
@@ -1410,6 +1561,7 @@ export class Game {
       s.mark.visible = monsterLocal && !s.ant;
       s.mark.material.opacity = this.local.carrying ? 0.75 + Math.sin(this.now * 6) * 0.2 : 0.25;
     }
+    for (const it of this.items) if (!it.gone) it.mesh.rotation.y += dt * 1.5;
     for (const h of this.hides) {
       if (h.shake > 0) h.shake = Math.max(0, h.shake - dt);
       h.group.rotation.z = Math.sin(this.now * 40) * h.shake * 0.12;

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Game } from './game.js';
 import { Controls } from './controls.js';
 import { Sfx } from './audio.js';
-import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT, CHECK, LEAF_HP, TWIG_HP } from './config.js';
+import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT, CHECK, LEAF_HP, TWIG_HP, ITEMS } from './config.js';
 import { angDiff, yawTo } from './util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -21,7 +21,7 @@ const eggSvg = (on) => `<svg viewBox="0 0 15 19"><ellipse cx="7.5" cy="10" rx="6
 const ui = {
   sig: { eggs: '', team: '' },
   setupHud(g) {
-    this.sig = { eggs: '', team: '' };
+    this.sig = { eggs: '', team: '', item: null };
     const ant = g.role === 'ant';
     $('hud').hidden = false;
     $('toasts').innerHTML = '';
@@ -37,7 +37,7 @@ const ui = {
     $('bSprint').classList.remove('on');
     $('hint').hidden = coarse;
     $('hint').innerHTML = ant
-      ? 'WASD mover · mouse olhar · Shift correr · segure E coletar / ajudar · Espaço no skill check · Esc pausa'
+      ? 'WASD mover · mouse olhar · Shift correr · segure E coletar / ajudar · F usar item · Espaço no skill check · Esc pausa'
       : 'WASD mover · mouse olhar · clique atacar · Q ou botão direito: ' + esc(g.monster.def.ability.name) + ' · E carregar / enterrar · Esc pausa';
     clearTimeout(this.hintT);
     this.hintT = setTimeout(() => ($('hint').hidden = true), 12000);
@@ -101,6 +101,10 @@ const ui = {
           } else if (help.kind === 'heal' || help.kind === 'selfheal') {
             prompt = L.action ? (help.kind === 'heal' ? `Curando ${t.name}...` : 'Se curando nos fungos...') : key(help.kind === 'heal' ? `curar ${t.name}` : 'se curar nos fungos', 'Curar');
             ring = t.heal;
+          } else if (help.kind === 'pick') {
+            btn = 'Pegar';
+            const d = ITEMS[t.type];
+            prompt = (coarse ? 'Toque PEGAR: ' : 'E para pegar: ') + d.name + (L.item ? ` (troca ${ITEMS[L.item].name})` : '');
           } else if (help.kind === 'hide') {
             btn = 'Esconder';
             prompt = coarse ? 'Toque ESCONDER' : 'Aperte E para se esconder nas folhas';
@@ -154,6 +158,18 @@ const ui = {
     this.drawMarks(markers, camera);
     // medo
     $('hidev').hidden = !(viewer.hidden);
+    // item na mão
+    const it = g.role === 'ant' && L.alive && L.item ? ITEMS[L.item] : null;
+    const sig = it ? L.item : '';
+    if (sig !== this.sig.item) {
+      this.sig.item = sig;
+      $('itemSlot').hidden = !it;
+      $('bUse').hidden = !it || !coarse;
+      if (it) {
+        $('itemSlot').innerHTML = `<i style="background:#${it.color.toString(16).padStart(6, '0')}"></i>${esc(it.name)}${coarse ? '' : ' · F para usar'}`;
+        $('bUse').textContent = it.name.split(' ')[0];
+      }
+    }
     $('vig').style.opacity = fear > 0 ? (fear * (0.55 + 0.25 * Math.sin(g.now * (5 + fear * 6)))).toFixed(3) : 0;
     // bússola: saída aberta mais perto, senão saída para cavar, senão escotilha aberta
     let goal = null, what = '';
@@ -232,6 +248,12 @@ const ui = {
     void el.offsetWidth;
     el.classList.add('on');
   },
+  flashWhite() {
+    const f = $('flashW');
+    f.classList.remove('on');
+    void f.offsetWidth;
+    f.classList.add('on');
+  },
   flash() {
     const f = $('flash');
     f.classList.remove('on');
@@ -256,6 +278,7 @@ controls.bindHold($('bCollect'), 'interact');
 controls.bindTap($('bSprint'), 'sprint');
 controls.bindTap($('bAttack'), 'attack');
 controls.bindTap($('bCheck'), 'attack');
+controls.bindTap($('bUse'), 'use');
 controls.bindTap($('bAbility'), 'ability');
 
 // ---------- menu ----------

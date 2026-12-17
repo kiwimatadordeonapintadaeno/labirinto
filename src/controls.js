@@ -2,7 +2,7 @@
 // Produz o mesmo objeto de "input" que os bots produzem (e que a rede vai mandar depois).
 
 export function emptyInput() {
-  return { mx: 0, mz: 0, dyaw: 0, dpitch: 0, sprint: false, interact: false, attack: false, ability: false, presses: 0 };
+  return { mx: 0, mz: 0, dyaw: 0, dpitch: 0, sprint: false, interact: false, attack: false, ability: false, use: false, presses: 0 };
 }
 
 export class Controls {
@@ -17,7 +17,7 @@ export class Controls {
     this.lastLook = { x: 0, y: 0 };
     this.hold = { interact: false };
     this.sprintToggle = false;
-    this.edges = { attack: false, ability: false, next: false };
+    this.edges = { attack: false, ability: false, next: false, use: false };
     this.presses = 0; // apertos de E / do botão de ação (para se debater, morder...)
     this.touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     this.enabled = false;
@@ -28,6 +28,7 @@ export class Controls {
       if (!this.enabled) return;
       if (!this.keys.has(e.code)) {
         if (e.code === 'KeyQ') this.edges.ability = true;
+        if (e.code === 'KeyF') this.edges.use = true;
         if (e.code === 'KeyE') this.presses++;
         if (e.code === 'Space') this.edges.attack = this.edges.next = true;
       }
@@ -131,11 +132,12 @@ export class Controls {
       attack: this.edges.attack,
       ability: this.edges.ability,
       next: this.edges.next,
+      use: this.edges.use,
       presses: this.presses,
     };
     this.presses = 0;
     this.lookX = this.lookY = 0;
-    this.edges.attack = this.edges.ability = this.edges.next = false;
+    this.edges.attack = this.edges.ability = this.edges.next = this.edges.use = false;
     return inp;
   }
 
