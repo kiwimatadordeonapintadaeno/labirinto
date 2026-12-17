@@ -11,6 +11,7 @@ import {
   ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, MONSTERS,
   BURY_TIME, MAX_BURIALS, WIGGLE_PRESS, WIGGLE_DECAY, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD, CHECK,
+  LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN, BREAK_CD,
   EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, HATCH_REACH,
 } from './config.js';
 import { AntBot, MonsterBot } from './ai.js';
@@ -90,6 +91,7 @@ export class Game {
     this.makeExits();
     this.makeHatch();
     this.makeSpots();
+    this.makeObstacles();
     this.webTex = webTexture();
     ui.setupHud(this);
   }
@@ -100,7 +102,7 @@ export class Game {
       radius: ANT.radius, eye: ANT.eye, hp: 2, state: 'ok',
       stamina: ANT.stamina, exhausted: false, boostUntil: -1e9, safeUntil: -1e9, stuckUntil: -1e9, revealUntil: -1e9, shieldUntil: -1e9,
       atkReady: 0, recoverUntil: 0, atkT: -1, abilityReady: 3, camo: false, camoUntil: 0,
-      dashT: 0, pullT: 0, tongueT: -1, tongueLen: 0, stepT: 0, speedNow: 0,
+      dashT: 0, pullT: 0, stunUntil: -1e9, tongueT: -1, tongueLen: 0, stepT: 0, speedNow: 0,
       rescue: 0, heal: 0, wiggle: 0, check: null, nextCheck: 0, wasCollecting: null, buryT: 0, burials: 0, spot: null, action: null, biteReady: 0,
       // de pé e jogando (pode andar, coletar, ser atacada)
       get alive() { return this.state === 'ok' || this.state === 'hurt'; },
@@ -254,6 +256,8 @@ export class Game {
       if (d < bd) { bd = d; best = { kind, target: a }; }
     }
     if (best) return best;
+    const tw = this.twigNear(e);
+    if (tw) return { kind: 'twig', target: tw };
     const ex = this.exitAt(e);
     if (ex) return { kind: 'exitdig', target: ex };
     if (e.state === 'hurt' && this.nearFungus(e)) return { kind: 'selfheal', target: e };
@@ -347,6 +351,150 @@ export class Game {
       if (d < bd) { bd = d; best = s; }
     }
     return best;
+  }
+
+  // ---------- obstáculos ----------
+  // barreira atravessando o túnel: bloqueia só o monstro (formigas passam por baixo/por cima)
+  makeObstacles() {
+    const map = this.map, R = this.R;
+    const mids = map.tunnelMids.filter((t) => t.len > 7);
+    for (let i = mids.length - 1; i > 0; i--) {
+      const j = (R() * (i + 1)) | 0;
+      [mids[i], mids[j]] = [mids[j], mids[i]];
+    }
+    const leafTex = leafTexture();
+    this.blockers = [];
+    const used = [];
+    const free = (p) => used.every((u) => hyp(u, p) > 7) && this.eggs.every((e) => hyp(e, p) > 3) && this.spots.every((s) => hyp(s, p) > 3);
+    for (const t of mids) {
+      const leaf = this.blockers.filter((b) => b.kind === 'leaf').length, twig = this.blockers.length - leaf;
+      if (leaf >= LEAF_DOORS && twig >= TWIGS) break;
+      const y = map.floorNear(t.x, t.z, t.y + 0.5, 1, 1.5);
+      if (y === null || map.antOnlyAt(t.x, y, t.z)) continue;
+      const p = { x: t.x, y, z: t.z };
+      if (!free(p)) continue;
+      // largura do túnel ali (para a barreira tapar tudo)
+      const px = -t.dz, pz = t.dx;
+      let w = 0;
+      for (const sgn of [-1, 1]) {
+        let d = 0;
+        while (d < 3 && map.field(t.x + px * d * sgn, y + 0.8, t.z + pz * d * sgn) > 0) d += 0.1;
+        w = Math.max(w, d);
+      }
+      const kind = leaf < LEAF_DOORS && (twig >= TWIGS || R() < 0.45) ? 'leaf' : 'twig';
+      const b = { kind, ...p, dx: t.dx, dz: t.dz, half: w + 0.4, hp: kind === 'leaf' ? LEAF_HP : TWIG_HP, up: kind === 'twig', broken: false, nextHit: 0 };
+      const g = new THREE.Group();
+      g.position.set(p.x, p.y, p.z);
+      g.rotation.y = Math.atan2(t.dx, t.dz);
+      if (kind === 'leaf') {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w * 2 + 0.6, 2.6), new THREE.MeshStandardMaterial({ map: leafTex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.8, emissive: 0x0c2a08 }));
+        m.position.y = 1.1;
+        g.add(m);
+        b.mesh = m;
+      } else {
+        const wood = new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 1 });
+        const stick = new THREE.Group();
+        const main = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, w * 2 + 0.8, 7), wood);
+        stick.add(main);
+        for (const k of [-0.6, 0.4]) {
+          const br = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.6, 5), wood);
+          br.position.set(0.15, k * w, 0);
+          br.rotation.z = -0.7;
+          stick.add(br);
+        }
+        g.add(stick);
+        b.stick = stick;
+        b.w = w;
+        this.poseTwig(b);
+      }
+      this.scene.add(g);
+      b.group = g;
+      this.blockers.push(b);
+      used.push(p);
+    }
+  }
+
+  poseTwig(b) {
+    const s = b.stick;
+    if (b.up) {
+      // encostado na parede do túnel
+      s.rotation.set(0, 0, 0.32);
+      s.position.set(b.w - 0.45, b.w + 0.3, 0);
+    } else {
+      // deitado atravessando o túnel
+      s.rotation.set(0, 0, Math.PI / 2 - 0.12);
+      s.position.set(0, 0.45, 0);
+    }
+  }
+
+  // barreira de pé (porta de folha inteira ou graveto derrubado)
+  blocking(b) { return !b.broken && (b.kind === 'leaf' || !b.up); }
+
+  blockedAt(x, y, z, r) {
+    for (const b of this.blockers) {
+      if (!this.blocking(b) || Math.abs(b.y - y) > 2) continue;
+      const vx = x - b.x, vz = z - b.z;
+      if (Math.abs(vx * b.dx + vz * b.dz) < 0.25 + r && Math.abs(vx * b.dz - vz * b.dx) < b.half) return b;
+    }
+    return null;
+  }
+
+  // barreira logo à frente do monstro (para atacar/quebrar)
+  blockerAhead(m, reach = 1.6) {
+    const fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
+    for (let d = 0.4; d <= reach + 0.5; d += 0.3) {
+      const b = this.blockedAt(m.x + fx * d, m.y, m.z + fz * d, 0.1);
+      if (b) return b;
+    }
+    return null;
+  }
+
+  // graveto em pé ao alcance da formiga
+  twigNear(e) {
+    return this.blockers.find((b) => b.kind === 'twig' && b.up && !b.broken && hyp(b, e) < 2) || null;
+  }
+
+  dropTwig(b, by) {
+    b.up = false;
+    this.poseTwig(b);
+    this.near(b) && this.sfx.hit();
+    const m = this.monster;
+    const vx = m.x - b.x, vz = m.z - b.z;
+    const hitM = Math.abs(m.y - b.y) < 2 && Math.abs(vx * b.dx + vz * b.dz) < 1.7 && Math.abs(vx * b.dz - vz * b.dx) < b.half;
+    if (hitM) {
+      m.stunUntil = this.now + TWIG_STUN;
+      if (m.camo) this.endCamo(m);
+      if (m === this.local) this.ui.flash();
+      let msg = `${by === this.local ? 'Você derrubou' : by.name + ' derrubou'} o graveto no monstro!`;
+      if (m.carrying) {
+        const c = m.carrying;
+        this.dropFree(c);
+        m.recoverUntil = m.stunUntil;
+        msg += ` Ele soltou ${c === this.local ? 'você' : c.name}!`;
+      }
+      this.ui.toast(msg, this.role === 'monster' ? 'bad' : 'good', 3);
+      // empurra o monstro para fora da barreira
+      const side = vx * b.dx + vz * b.dz >= 0 ? 1 : -1;
+      if (this.blockedAt(m.x, m.y, m.z, 0.5)) this.place(m, b.x + b.dx * side * 1.2, b.y, b.z + b.dz * side * 1.2);
+    } else if (by === this.local) this.ui.toast('Graveto derrubado: o monstro vai ter que quebrar', 'good', 2);
+    else if (this.role === 'monster' && hyp(b, m) < 20) this.ui.toast('Um graveto caiu bloqueando o túnel', 'bad', 2);
+  }
+
+  // monstro bate na barreira
+  hitBlocker(m, b) {
+    if (this.now < b.nextHit) return;
+    b.nextHit = this.now + BREAK_CD;
+    b.hp--;
+    m.atkT = 0;
+    this.near(b) && (b.kind === 'leaf' ? this.sfx.web() : this.sfx.swing());
+    if (b.mesh) b.mesh.scale.set(1, 0.4 + 0.6 * (b.hp / LEAF_HP), 1);
+    if (b.stick) b.stick.rotation.y = (this.R() - 0.5) * 0.3;
+    if (b.hp > 0) return;
+    b.broken = true;
+    b.group.visible = false;
+    this.near(b) && this.sfx.hit();
+    m.recoverUntil = this.now + 0.4;
+    if (m === this.local) this.ui.toast(b.kind === 'leaf' ? 'Porta de folha rasgada' : 'Graveto quebrado', 'good', 1.5);
   }
 
   // ---------- saídas (2), escotilha e desabamento ----------
@@ -512,6 +660,9 @@ export class Game {
 
   // ---------- combate ----------
   attack(m) {
+    if (this.now < m.stunUntil) return;
+    const blk = this.blockerAhead(m);
+    if (blk) return this.hitBlocker(m, blk);
     if (this.now < m.atkReady) return;
     // carregando: atacar solta a formiga no chão (para se livrar de quem está mordendo)
     if (m.carrying) return this.dropCarried(m);
@@ -793,6 +944,7 @@ export class Game {
     const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / 0.15));
     const sx = e.x, sz = e.z;
     const tryAt = (x, z) => {
+      if (mon && this.blockedAt(x, e.y, z, r)) return null;
       if (e.air) return map.field(x, e.y + 0.45, z) >= r * 0.8 ? e.y : null;
       // formiga escala degraus maiores que o monstro (sai de buracos do terreno)
       const f = map.floorNear(x, z, e.y, mon ? 0.55 : 0.8);
@@ -862,7 +1014,8 @@ export class Game {
       } else {
         if (inp.interact || inp.presses) {
           const t = inp.target || this.helpTarget(e) || this.aimEgg(e);
-          if (t && t.kind === 'egg' && !t.taken && inp.interact) { e.collecting = t; mx = mz = 0; }
+          if (t && t.kind === 'twig') { if (inp.presses) this.dropTwig(t.target, e); }
+          else if (t && t.kind === 'egg' && !t.taken && inp.interact) { e.collecting = t; mx = mz = 0; }
           else if (t && t.kind === 'bite') { if (inp.presses) this.bite(e, t.target); }
           else if (t && t.kind === 'ant') e.action = this.helpFor(e, t);
           else if (t && t.kind && inp.interact) e.action = t;
@@ -922,9 +1075,11 @@ export class Game {
       if (e.carrying) sp *= CARRY_SPEED * (1 - 0.08 * Math.min(e.bites, 4));
       if (this.now < e.recoverUntil) sp *= 0.4;
       if (e.camo) sp *= 0.92;
+      const stunned = this.now < e.stunUntil;
+      if (stunned) sp = 0;
       if (inp.attack) this.attack(e);
-      if (inp.ability) this.ability(e);
-      if (inp.interact || inp.presses) this.monsterAct(e);
+      if (inp.ability && !stunned) this.ability(e);
+      if ((inp.interact || inp.presses) && !stunned) this.monsterAct(e);
       if (e.camo && this.now > e.camoUntil) this.endCamo(e);
       if (e.atkT >= 0) { e.atkT += dt / 0.3; if (e.atkT >= 1) e.atkT = -1; }
       if (e.tongueT >= 0) { e.tongueT += dt / 0.4; if (e.tongueT >= 1) e.tongueT = -1; }
@@ -1133,6 +1288,7 @@ export class Game {
         if (e.state === 'carried') mdl.root.rotation.y = this.monster.yaw + Math.PI / 2;
       } else {
         setAlpha(mdl, !monsterLocal && e.camo ? 0.06 : 1);
+        mdl.root.rotation.z = this.now < e.stunUntil ? Math.sin(this.now * 22) * 0.12 : 0;
         const s = e.atkT >= 0 ? Math.sin(e.atkT * Math.PI) : 0;
         if (mdl.arms) mdl.arms.forEach((a) => (a.rotation.x = s * 1.2));
         mdl.body.rotation.x = -s * 0.15;
@@ -1212,6 +1368,37 @@ export class Game {
       if (o.material) [].concat(o.material).forEach((m) => m.dispose());
     });
   }
+}
+
+function leafTexture() {
+  const c = canvas(256, 256, (g, w) => {
+    g.translate(w / 2, w / 2);
+    g.fillStyle = '#3f7a24';
+    g.beginPath();
+    g.moveTo(0, -122);
+    g.bezierCurveTo(115, -80, 120, 70, 0, 124);
+    g.bezierCurveTo(-120, 70, -115, -80, 0, -122);
+    g.fill();
+    g.strokeStyle = '#a6d46a';
+    g.lineWidth = 4;
+    g.beginPath();
+    g.moveTo(0, -118);
+    g.lineTo(0, 120);
+    g.stroke();
+    g.lineWidth = 2;
+    for (let k = -90; k < 100; k += 24)
+      for (const s of [-1, 1]) {
+        g.beginPath();
+        g.moveTo(0, k);
+        g.quadraticCurveTo(s * 40, k - 10, s * 85, k - 34);
+        g.stroke();
+      }
+    g.fillStyle = 'rgba(20,40,10,.35)';
+    for (let i = 0; i < 40; i++) g.fillRect((Math.random() - 0.5) * 160, (Math.random() - 0.5) * 200, 5, 5);
+  });
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 const arrow = (dy) => (dy > 2.5 ? ' ↑' : dy < -2.5 ? ' ↓' : '');

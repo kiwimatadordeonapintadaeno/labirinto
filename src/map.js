@@ -277,8 +277,9 @@ export class AntMap {
       });
     }
     this.carvePath(this.base, pts);
-    const m = pts[pts.length >> 1];
-    this.tunnelMids.push({ x: m.x, y: m.f, z: m.z, level: a.level });
+    const k = pts.length >> 1, m = pts[k], p0 = pts[Math.max(k - 1, 0)], p1 = pts[Math.min(k + 1, pts.length - 1)];
+    const dl = Math.hypot(p1.x - p0.x, p1.z - p0.z) || 1;
+    this.tunnelMids.push({ x: m.x, y: m.f, z: m.z, level: a.level, dx: (p1.x - p0.x) / dl, dz: (p1.z - p0.z) / dl, len });
   }
 
   carvePath(arr, pts, rad) {

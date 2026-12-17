@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Game } from './game.js';
 import { Controls } from './controls.js';
 import { Sfx } from './audio.js';
-import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT, CHECK } from './config.js';
+import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT, CHECK, LEAF_HP, TWIG_HP } from './config.js';
 import { angDiff, yawTo } from './util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -98,6 +98,9 @@ const ui = {
           } else if (help.kind === 'heal' || help.kind === 'selfheal') {
             prompt = L.action ? (help.kind === 'heal' ? `Curando ${t.name}...` : 'Se curando nos fungos...') : key(help.kind === 'heal' ? `curar ${t.name}` : 'se curar nos fungos', 'Curar');
             ring = t.heal;
+          } else if (help.kind === 'twig') {
+            btn = 'Derrubar';
+            prompt = coarse ? 'Toque DERRUBAR: graveto bloqueia o monstro' : 'Aperte E para derrubar o graveto';
           } else if (help.kind === 'exitdig') {
             prompt = L.action ? `Cavando a saída... ${Math.round(t.dig * 100)}%` : key('cavar a saída', 'Cavar');
             ring = t.dig;
@@ -124,6 +127,14 @@ const ui = {
         const d = g.ants.find((a) => a.state === 'down' && Math.hypot(a.x - m.x, a.y - m.y, a.z - m.z) < 1.8);
         if (d) { prompt = coarse ? 'Toque CARREGAR' : `E para carregar ${d.name}`; btn = 'Carregar'; }
         else if (g.hatch.open && Math.hypot(g.hatch.x - m.x, g.hatch.y - m.y, g.hatch.z - m.z) < 2.2) { prompt = coarse ? 'Toque FECHAR' : 'E para fechar a escotilha'; btn = 'Fechar'; }
+      }
+    }
+    if (g.role === 'monster') {
+      const b = g.blockerAhead(L);
+      if (L.stunUntil > g.now) prompt = 'Tonto!';
+      else if (b) {
+        prompt = coarse ? 'Toque ATACAR várias vezes para quebrar!' : `Clique várias vezes para ${b.kind === 'leaf' ? 'rasgar a folha' : 'quebrar o graveto'}!`;
+        ring = 1 - b.hp / (b.kind === 'leaf' ? LEAF_HP : TWIG_HP);
       }
     }
     if (g.role === 'ant' && L.alive && L.shieldUntil > g.now && !prompt) prompt = `Escudo ativo · ${Math.ceil(L.shieldUntil - g.now)} s`;

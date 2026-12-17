@@ -113,6 +113,14 @@ export class AntBot {
     // acabou de levar um golpe: corre sem pensar
     if (g.now < e.boostUntil && dm < 12) this.seenT = Math.max(this.seenT, this.react + 0.01);
 
+    // graveto ao lado: derruba em cima do monstro (atordoa) ou atrás de si fugindo
+    const tw = g.twigNear(e);
+    if (tw && g.now >= m.stunUntil && Math.abs(m.y - e.y) < 2 && (hyp(tw, m) < 1.7 || (this.flee > 0 && dm < 6))) {
+      inp.presses = 1;
+      inp.target = { kind: 'twig', target: tw };
+      return inp;
+    }
+
     // monstro carregando uma colega: as duas mais próximas vão morder
     if (m.carrying && m.carrying !== e && dm < 12 && this.brave > 0.15) {
       const closer = g.ants.filter((a) => a !== e && a.alive && hyp(a, m) < dm).length;
@@ -289,6 +297,15 @@ export class MonsterBot {
       this.repath = 0;
       this.pf.rawUntil = g.now + 5;
       this.patrol = null;
+    }
+
+    // barreira (porta de folha / graveto derrubado) no caminho: quebrar clicando
+    const blk = g.blockers.find((b) => g.blocking(b) && Math.abs(b.y - m.y) < 2 && hyp2(b, m) < 2.3);
+    if (blk) {
+      face(m, inp, blk, dt);
+      inp.mz = 0.4;
+      inp.attack = true;
+      return inp;
     }
 
     // carregando: levar à parede marcada mais próxima e enterrar

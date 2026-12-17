@@ -51,6 +51,13 @@ export const COLLAPSE_TIME = 90;     // depois da 1ª saída aberta (ou escotilh
 export const LATE_COLLAPSE_AT = 600; // partida longa demais: o formigueiro começa a desabar sozinho
 export const LATE_COLLAPSE_TIME = 120;
 export const HATCH_REACH = 1.1;
+// Obstáculos: portas de folha (o monstro quebra clicando várias vezes) e gravetos (formiga derruba)
+export const LEAF_DOORS = 6;
+export const LEAF_HP = 8;           // cliques do monstro para rasgar uma porta de folha
+export const TWIGS = 8;
+export const TWIG_HP = 6;           // cliques para quebrar um graveto derrubado
+export const TWIG_STUN = 2.5;       // monstro atingido pelo graveto fica tonto
+export const BREAK_CD = 0.22;       // intervalo mínimo entre cliques quebrando
 export const EGG_REACH = 2.3;       // distância máxima para mirar num ovo
 export const TERROR_RADIUS = 15;    // coração acelera quando o monstro está perto
 export const ESCAPE_RADIUS = 1.8;
