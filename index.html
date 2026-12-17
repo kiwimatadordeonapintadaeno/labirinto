@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Formigueiro</title>
+<meta name="claude:search" content="Formigueiro é um jogo de terror assimétrico em primeira pessoa dentro de túneis de formigas. Formigas procuram e coletam 7 ovos no escuro enquanto um monstro sorteado (aranha, louva-a-deus, sapo ou grilo) as caça; com os ovos, abre-se a saída para a superfície. Feito para celular com joystick na tela, também roda no PC, parecido com Dead by Daylight.">
+<meta name="theme-color" content="#0b0604">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Eater&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0604;--earth:#2a170d;--earth2:#3d2414;--ink:#f1e6d4;--dim:#b9a58c;--egg:#ffd34d;--red:#e0392b;--teal:#58ffc8;
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:600 17px/1.4 "Barlow Condensed",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit;cursor:pointer;border:0;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--egg);outline-offset:3px}
+[hidden]{display:none!important}
+
+/* ---------- telas ---------- */
+.screen{position:fixed;inset:0;display:grid;place-items:center;padding:calc(16px + var(--st)) calc(16px + var(--sr)) calc(16px + var(--sb)) calc(16px + var(--sl));overflow:auto;z-index:20}
+#menu{background:var(--earth);place-items:stretch}
+#menu .art{position:absolute;inset:0;width:100%;height:100%}
+#menu .wrap{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:center;max-width:1100px;margin:auto;width:100%}
+h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);text-shadow:0 0 24px rgba(255,180,40,.35),0 4px 0 #000}
+.lede{font-size:19px;color:var(--dim);margin:10px 0 0;max-width:34ch;font-weight:500}
+.panel{background:rgba(11,6,4,.82);border:1px solid #5a3a22;border-radius:14px;padding:18px;backdrop-filter:blur(4px)}
+.panel h2{margin:0 0 8px;font-size:15px;color:var(--dim);font-weight:600}
+.roles{display:grid;gap:10px}
+.big{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:54px;padding:10px 16px;border-radius:10px;background:var(--earth2);font-size:21px;text-align:left}
+.big small{font-size:15px;color:var(--dim);font-weight:500}
+.big.main{background:var(--egg);color:#1c1005}
+.big.main small{color:#4a3510}
+.big:active{transform:translateY(1px)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.chip{min-height:44px;padding:8px 14px;border-radius:999px;background:#1d110a;border:1px solid #5a3a22;font-size:17px}
+.chip[aria-pressed=true]{background:var(--ink);color:#1c1005;border-color:var(--ink)}
+.help{margin:14px 0 0;color:var(--dim);font-size:15px;font-weight:500}
+
+#reveal,#end,#pause,#rotate{background:radial-gradient(circle at 50% 40%,#2b160c,#050302 75%)}
+.card{max-width:560px;text-align:center}
+.card .k{font-size:18px;color:var(--dim);margin:0}
+.card .who{font:400 clamp(40px,9vw,76px)/1.05 "Eater",serif;margin:8px 0 6px}
+.card p{font-size:19px;margin:6px auto 0;max-width:40ch;font-weight:500}
+.card .abil{margin-top:14px;padding:12px 14px;border-radius:10px;background:rgba(255,255,255,.06);font-size:17px}
+.card .go{margin-top:22px;min-width:220px;justify-content:center}
+.roll{font:700 34px/1 "Barlow Condensed";color:var(--egg);height:40px}
+.stats{display:flex;justify-content:center;gap:28px;margin:14px 0 4px}
+.stats b{display:block;font-size:44px;line-height:1;color:var(--egg)}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+
+/* ---------- HUD ---------- */
+#hud{position:fixed;inset:0;pointer-events:none;z-index:10}
+#vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(160,0,0,.85) 100%);opacity:0}
+#flash{position:absolute;inset:0;background:#b00000;opacity:0}
+#flash.on{animation:fl .6s ease-out}
+@keyframes fl{from{opacity:.65}to{opacity:0}}
+#team{position:absolute;top:calc(10px + var(--st));left:calc(12px + var(--sl));display:grid;gap:4px;font-size:16px}
+#team div{display:flex;align-items:center;gap:6px;background:rgba(0,0,0,.45);padding:2px 10px 2px 6px;border-radius:999px}
+#team i{width:12px;height:12px;border-radius:50%;display:inline-block}
+#team .hurt{color:#ff9b7a}#team .caught{color:#8a7a6a;text-decoration:line-through}#team .escaped{color:var(--teal)}
+#eggs{position:absolute;top:calc(10px + var(--st));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:5px;background:rgba(0,0,0,.45);padding:5px 12px;border-radius:999px;font-size:18px}
+#eggs svg{width:15px;height:19px}
+#compass{position:absolute;top:calc(52px + var(--st));left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;color:var(--teal);font-size:15px}
+#compass svg{width:34px;height:34px;filter:drop-shadow(0 0 6px var(--teal))}
+#cross{position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%)}
+#cross svg{width:100%;height:100%;overflow:visible}
+#prompt{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%);background:rgba(0,0,0,.55);padding:4px 14px;border-radius:8px;font-size:19px;white-space:nowrap;color:var(--egg)}
+#prompt:empty{display:none}
+#toasts{position:absolute;left:50%;top:calc(96px + var(--st));transform:translateX(-50%);display:grid;gap:6px;justify-items:center;width:min(90vw,520px)}
+#toasts div{background:rgba(0,0,0,.65);padding:6px 14px;border-radius:8px;font-size:18px;text-align:center;animation:tin .25s ease-out}
+#toasts .good{color:var(--teal)}#toasts .bad{color:#ff8a70}
+@keyframes tin{from{opacity:0;transform:translateY(-6px)}}
+#meter{position:absolute;left:50%;bottom:calc(16px + var(--sb));transform:translateX(-50%);width:min(240px,40vw);height:8px;border-radius:9px;background:rgba(0,0,0,.5);overflow:hidden}
+#meter i{display:block;height:100%;width:100%;background:var(--ink);border-radius:9px}
+#meter.low i{background:#ff8a70}
+#abil{position:absolute;left:50%;bottom:calc(14px + var(--sb));transform:translateX(-50%);background:rgba(0,0,0,.55);padding:5px 14px;border-radius:999px;font-size:18px}
+#abil.ready{color:var(--egg)}
+#joy{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:2px solid rgba(255,255,255,.25);background:rgba(0,0,0,.2)}
+#joy i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(241,230,212,.45)}
+#btns{position:absolute;right:calc(16px + var(--sr));bottom:calc(20px + var(--sb));display:grid;grid-template-columns:auto auto;gap:12px;align-items:end;pointer-events:none}
+#btns button{pointer-events:auto;width:84px;height:84px;border-radius:50%;background:rgba(20,10,5,.6);border:2px solid rgba(241,230,212,.45);font-size:16px;line-height:1.05;padding:6px;touch-action:none}
+#btns button.on{background:rgba(241,230,212,.85);color:#1c1005}
+#btns #bAttack{width:100px;height:100px;border-color:var(--red);background:rgba(120,20,10,.55);font-size:18px}
+#btns #bCollect{border-color:var(--egg);color:var(--egg)}
+#btns #bCollect.on{background:var(--egg);color:#1c1005}
+#btns #bAbility[disabled]{opacity:.45}
+#bPause{position:absolute;top:calc(10px + var(--st));right:calc(12px + var(--sr));width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.45);pointer-events:auto;font-size:18px}
+#hint{position:absolute;right:calc(14px + var(--sr));bottom:calc(14px + var(--sb));color:var(--dim);font-size:15px;text-align:right;background:rgba(0,0,0,.4);padding:6px 10px;border-radius:8px;font-weight:500}
+
+@media (max-width:760px){#menu .wrap{grid-template-columns:minmax(0,1fr)}h1{font-size:clamp(36px,10vw,64px)}}
+@media (max-height:500px){#menu .wrap{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}h1{font-size:38px}.lede{font-size:16px}.big{min-height:46px;font-size:19px}.panel{padding:12px}}
+@media (prefers-reduced-motion:reduce){#flash.on,#toasts div{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<section id="menu" class="screen">
+  <svg class="art" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <radialGradient id="gl"><stop offset="0" stop-color="#ffe9a8"/><stop offset=".35" stop-color="#ffcf4d" stop-opacity=".5"/><stop offset="1" stop-color="#ffcf4d" stop-opacity="0"/></radialGradient>
+      <radialGradient id="fg"><stop offset="0" stop-color="#7affd8" stop-opacity=".7"/><stop offset="1" stop-color="#7affd8" stop-opacity="0"/></radialGradient>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#21324a"/><stop offset="1" stop-color="#4b3a2a"/></linearGradient>
+    </defs>
+    <rect width="1200" height="110" fill="url(#sky)"/>
+    <path d="M0 110 Q300 92 600 108 T1200 100 V800 H0Z" fill="#2a170d"/>
+    <path d="M0 230 Q400 210 800 240 T1200 225" stroke="#33200f" stroke-width="30" fill="none"/>
+    <path d="M0 470 Q300 450 700 480 T1200 460" stroke="#22130a" stroke-width="40" fill="none"/>
+    <g fill="none" stroke="#0e0704" stroke-linecap="round" stroke-width="44">
+      <path d="M610 100 C600 180 650 230 700 270 S760 380 690 450 S560 520 470 560"/>
+      <path d="M700 270 C820 300 900 330 980 420"/>
+      <path d="M690 450 C760 520 860 560 960 640"/>
+      <path d="M470 560 C380 600 300 640 200 700"/>
+      <path d="M560 330 C480 300 400 330 300 380"/>
+    </g>
+    <g fill="#0e0704"><ellipse cx="980" cy="440" rx="110" ry="58"/><ellipse cx="300" cy="390" rx="100" ry="54"/><ellipse cx="960" cy="650" rx="120" ry="60"/><ellipse cx="200" cy="700" rx="120" ry="58"/><ellipse cx="560" cy="330" rx="70" ry="40"/></g>
+    <circle cx="960" cy="455" r="80" fill="url(#gl)"/>
+    <g fill="#f4ecd6"><ellipse cx="950" cy="470" rx="13" ry="17"/><ellipse cx="972" cy="476" rx="9" ry="12"/><ellipse cx="932" cy="478" rx="8" ry="11"/></g>
+    <circle cx="240" cy="705" r="90" fill="url(#fg)"/>
+    <g fill="#7affd8"><path d="M220 735 q10 -22 20 0z"/><path d="M245 738 q14 -30 28 0z"/><path d="M270 740 q8 -16 16 0z"/></g>
+    <circle cx="560" cy="335" r="60" fill="url(#gl)" opacity=".6"/>
+    <ellipse cx="560" cy="350" rx="10" ry="13" fill="#f4ecd6"/>
+    <!-- aranha à espreita -->
+    <g transform="translate(300 380)">
+      <g stroke="#000" stroke-width="5" fill="none" stroke-linecap="round">
+        <path d="M-10 0 L-60 -40 L-110 10"/><path d="M-10 6 L-70 -20 L-120 30"/><path d="M-8 10 L-60 10 L-100 50"/><path d="M-5 14 L-40 30 L-70 60"/>
+        <path d="M10 0 L60 -40 L110 10"/><path d="M10 6 L70 -20 L120 30"/><path d="M8 10 L60 10 L100 50"/><path d="M5 14 L40 30 L70 60"/>
+      </g>
+      <ellipse cx="0" cy="14" rx="30" ry="24" fill="#000"/><ellipse cx="0" cy="-12" rx="20" ry="16" fill="#000"/>
+      <g fill="#ff2a1a"><circle cx="-6" cy="-16" r="3"/><circle cx="6" cy="-16" r="3"/><circle cx="-12" cy="-12" r="2"/><circle cx="12" cy="-12" r="2"/></g>
+    </g>
+    <!-- formiga fugindo -->
+    <g transform="translate(470 560) rotate(-20)" fill="#5a2a18">
+      <ellipse cx="22" cy="0" rx="14" ry="10"/><ellipse cx="4" cy="0" rx="8" ry="6"/><ellipse cx="-12" cy="-1" rx="8" ry="7"/>
+      <g stroke="#5a2a18" stroke-width="2.4" fill="none"><path d="M2 2 l-6 12 M6 2 l2 13 M10 2 l10 11 M-16 -6 l-8 -10 M-14 -7 l-2 -12"/></g>
+    </g>
+  </svg>
+  <div class="wrap">
+    <div>
+      <h1>Formigueiro</h1>
+      <p class="lede">Terror assimétrico debaixo da terra. Quatro formigas, sete ovos, um predador sorteado entre os jogadores.</p>
+    </div>
+    <div class="panel">
+      <h2>Escolha como jogar</h2>
+      <div class="roles">
+        <button class="big main" id="playRandom">Sortear papel <small>1 em 5 chances de ser o monstro</small></button>
+        <button class="big" id="playAnt">Jogar como formiga <small>colete os ovos e fuja</small></button>
+        <button class="big" id="playMonster">Jogar como monstro <small>cace as formigas</small></button>
+      </div>
+      <h2 style="margin-top:16px">Monstro da partida</h2>
+      <div class="chips" id="chips"></div>
+      <p class="help" id="help"></p>
+    </div>
+  </div>
+</section>
+
+<section id="reveal" class="screen" hidden>
+  <div class="card">
+    <p class="k" id="rvK">Sorteando o monstro...</p>
+    <div class="roll" id="rvRoll"></div>
+    <div id="rvBody" hidden>
+      <div class="who" id="rvWho"></div>
+      <p id="rvText"></p>
+      <div class="abil" id="rvAbil"></div>
+      <button class="big main go" id="rvGo">Começar</button>
+    </div>
+  </div>
+</section>
+
+<section id="end" class="screen" hidden>
+  <div class="card">
+    <p class="k" id="enK"></p>
+    <div class="who" id="enWho"></div>
+    <div class="stats" id="enStats"></div>
+    <p id="enText"></p>
+    <div class="row" style="margin-top:20px">
+      <button class="big main go" id="enAgain">Jogar de novo</button>
+      <button class="big go" id="enMenu">Menu</button>
+    </div>
+  </div>
+</section>
+
+<section id="pause" class="screen" hidden>
+  <div class="card">
+    <div class="who" style="font-size:52px">Pausado</div>
+    <div class="row" style="margin-top:20px">
+      <button class="big main go" id="psGo">Continuar</button>
+      <button class="big go" id="psMenu">Sair para o menu</button>
+    </div>
+  </div>
+</section>
+
+<section id="rotate" class="screen" hidden>
+  <div class="card">
+    <svg width="90" height="90" viewBox="0 0 24 24" fill="none" stroke="#ffd34d" stroke-width="1.5"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M8 3h3M17 20.5a8 8 0 0 0 3-5"/></svg>
+    <p>O jogo fica melhor com o celular deitado.</p>
+    <button class="big go" id="rtGo">Jogar assim mesmo</button>
+  </div>
+</section>
+
+<div id="hud" hidden>
+  <div id="vig"></div>
+  <div id="flash"></div>
+  <div id="team"></div>
+  <div id="eggs"></div>
+  <div id="compass" hidden><svg viewBox="0 0 24 24" id="compassArrow"><path d="M12 2 L19 20 L12 16 L5 20Z" fill="currentColor"/></svg><span id="compassD"></span></div>
+  <div id="cross"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="2.2" fill="rgba(241,230,212,.8)"/><circle id="ring" cx="22" cy="22" r="18" fill="none" stroke="#ffd34d" stroke-width="4" stroke-dasharray="113.1" stroke-dashoffset="113.1" transform="rotate(-90 22 22)"/></svg></div>
+  <div id="prompt"></div>
+  <div id="toasts"></div>
+  <div id="meter" hidden><i></i></div>
+  <div id="abil" hidden></div>
+  <div id="joy" hidden><i></i></div>
+  <div id="btns">
+    <button id="bCollect" hidden>Segure p/ coletar</button>
+    <button id="bSprint" hidden>Correr</button>
+    <button id="bAbility" hidden>Habilidade</button>
+    <button id="bAttack" hidden>Atacar</button>
+  </div>
+  <div id="hint" hidden></div>
+  <button id="bPause" aria-label="Pausar">II</button>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

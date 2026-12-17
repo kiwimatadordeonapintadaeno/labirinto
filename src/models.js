@@ -1,0 +1,344 @@
+// Modelos 3D feitos de primitivas: formiga, aranha, louva-a-deus, sapo, grilo,
+// e as "mãos" de primeira pessoa (antenas, presas, garras...). Todos olham para -Z.
+import * as THREE from 'three';
+
+const Y = new THREE.Vector3(0, 1, 0);
+const SPH = new THREE.SphereGeometry(1, 16, 12);
+const CYL = new THREE.CylinderGeometry(1, 1, 1, 7);
+const CONE = new THREE.ConeGeometry(1, 1, 7);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, ...o });
+
+function blob(m, p, s, parent) {
+  const o = new THREE.Mesh(SPH, m);
+  o.position.copy(p);
+  o.scale.set(s[0], s[1], s[2]);
+  parent && parent.add(o);
+  return o;
+}
+function seg(m, a, b, r, parent, cone = false) {
+  const o = new THREE.Mesh(cone ? CONE : CYL, m);
+  const d = b.clone().sub(a);
+  o.scale.set(r, d.length(), r);
+  o.position.copy(a).add(b).multiplyScalar(0.5);
+  o.quaternion.setFromUnitVectors(Y, d.normalize());
+  parent && parent.add(o);
+  return o;
+}
+function chain(m, pts, r, parent, tipCone = false) {
+  for (let i = 0; i < pts.length - 1; i++) {
+    const rr = r * (1 - i * 0.22);
+    const last = i === pts.length - 2;
+    seg(m, pts[i], pts[i + 1], rr, parent, tipCone && last);
+    if (!last) blob(m, pts[i + 1], [rr * 1.2, rr * 1.2, rr * 1.2], parent);
+  }
+}
+// perna: grupo preso no quadril, pontos relativos ao quadril
+function leg(m, hip, pts, r, parent, list, phase) {
+  const g = new THREE.Group();
+  g.position.copy(hip);
+  chain(m, [V(0, 0, 0), ...pts], r, g, true);
+  parent.add(g);
+  list && list.push({ g, phase, side: Math.sign(pts[0].x) || 1 });
+  return g;
+}
+
+function finish(root, body, legs, extra = {}) {
+  root.traverse((o) => {
+    if (o.isMesh) o.userData.baseMat = o.material;
+  });
+  return {
+    root, body, legs, walk: 0, ...extra,
+    animate(dt, speed, stride = 7, amp = 0.4) {
+      this.walk += dt * speed * stride;
+      const moving = Math.min(speed / 2, 1);
+      for (const l of this.legs) {
+        const s = Math.sin(this.walk + l.phase);
+        l.g.rotation.y = s * amp * moving;
+        l.g.rotation.z = Math.max(0, Math.cos(this.walk + l.phase)) * 0.25 * moving * l.side;
+      }
+      body.position.y = Math.abs(Math.sin(this.walk)) * 0.02 * moving;
+    },
+  };
+}
+
+// ---------- FORMIGA ----------
+export function makeAnt(band) {
+  const root = new THREE.Group(), body = new THREE.Group();
+  root.add(body);
+  const shell = mat(0x4a2216, { roughness: 0.32, metalness: 0.2 });
+  const dark = mat(0x2a120a, { roughness: 0.5 });
+  blob(shell, V(0, 0.27, 0.35), [0.2, 0.17, 0.27], body);
+  blob(mat(band, { emissive: band, emissiveIntensity: 0.35 }), V(0, 0.29, 0.3), [0.205, 0.165, 0.06], body);
+  blob(dark, V(0, 0.24, 0.1), [0.05, 0.05, 0.07], body);
+  blob(shell, V(0, 0.25, -0.04), [0.1, 0.09, 0.17], body);
+  const head = new THREE.Group();
+  head.position.set(0, 0.29, -0.27);
+  body.add(head);
+  blob(shell, V(0, 0, 0), [0.13, 0.115, 0.13], head);
+  const legs = [];
+  for (const s of [-1, 1]) {
+    blob(mat(0x080404, { roughness: 0.1 }), V(s * 0.1, 0.03, -0.05), [0.035, 0.045, 0.045], head);
+    seg(dark, V(s * 0.06, -0.05, -0.1), V(-s * 0.01, -0.06, -0.22), 0.022, head, true);
+    chain(dark, [V(s * 0.05, 0.08, -0.06), V(s * 0.12, 0.25, -0.05), V(s * 0.2, 0.28, -0.26)], 0.013, head);
+    [-0.1, 0, 0.1].forEach((k, i) => {
+      leg(dark, V(s * 0.07, 0.22, -0.04 + k), [V(s * 0.2, 0.12, k * 1.2), V(s * 0.36, -0.22, k * 2)], 0.018, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
+    });
+  }
+  return finish(root, body, legs, { head });
+}
+
+export function makeCocoon() {
+  const g = new THREE.Group();
+  const silk = mat(0xe6dfd0, { roughness: 0.9 });
+  blob(silk, V(0, 0.22, 0), [0.24, 0.22, 0.42], g);
+  for (let i = -2; i <= 2; i++) blob(mat(0xcfc6b2, { roughness: 1 }), V(0, 0.22, i * 0.14), [0.25, 0.23, 0.03], g);
+  return g;
+}
+
+// ---------- ARANHA ----------
+function makeSpider() {
+  const root = new THREE.Group(), body = new THREE.Group();
+  root.add(body);
+  const black = mat(0x1a1310, { roughness: 0.65 });
+  const hair = mat(0x2e221a, { roughness: 1 });
+  blob(black, V(0, 0.85, 0.75), [0.62, 0.52, 0.72], body);
+  blob(mat(0x9a1c12, { emissive: 0x4a0606 }), V(0, 1.3, 0.72), [0.2, 0.1, 0.34], body);
+  blob(hair, V(0, 0.7, -0.05), [0.42, 0.3, 0.48], body);
+  const eye = mat(0xff3020, { emissive: 0xff2010, emissiveIntensity: 2.2, roughness: 0.1 });
+  [[0.07, 0.92, 0.05], [0.18, 0.88, 0.04], [0.1, 0.8, 0.035], [0.22, 0.78, 0.03]].forEach(([x, y, r]) => {
+    for (const s of [-1, 1]) blob(eye, V(s * x, y, -0.47), [r, r, r], body);
+  });
+  const legs = [];
+  for (const s of [-1, 1]) {
+    seg(black, V(s * 0.1, 0.62, -0.42), V(s * 0.08, 0.35, -0.6), 0.07, body);
+    seg(mat(0x0a0806), V(s * 0.08, 0.36, -0.6), V(s * 0.04, 0.2, -0.62), 0.04, body, true);
+    for (let i = 0; i < 4; i++) {
+      const dz = -0.95 + i * 0.62;
+      leg(hair, V(s * 0.3, 0.7, -0.25 + i * 0.16), [V(s * 0.75, 0.75, dz * 0.6), V(s * 1.4, -0.7, dz * 1.3)], 0.055, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
+    }
+  }
+  return finish(root, body, legs);
+}
+
+// ---------- LOUVA-A-DEUS ----------
+function makeMantis() {
+  const root = new THREE.Group(), body = new THREE.Group();
+  root.add(body);
+  const green = mat(0x6aa33a, { roughness: 0.45 });
+  const dark = mat(0x45722a, { roughness: 0.5 });
+  const abd = blob(green, V(0, 0.78, 0.55), [0.2, 0.18, 0.68], body);
+  abd.rotation.x = -0.15;
+  const wing = blob(mat(0xa8d878, { transparent: true, opacity: 0.55 }), V(0, 0.95, 0.45), [0.23, 0.04, 0.62], body);
+  wing.rotation.x = -0.12;
+  seg(green, V(0, 0.75, 0.02), V(0, 1.45, -0.42), 0.085, body);
+  const head = new THREE.Group();
+  head.position.set(0, 1.58, -0.5);
+  body.add(head);
+  blob(green, V(0, 0, 0), [0.2, 0.12, 0.1], head);
+  seg(green, V(0, -0.02, -0.02), V(0, -0.2, -0.06), 0.07, head, true);
+  const eye = mat(0xd8f080, { emissive: 0x88a020, emissiveIntensity: 1.2, roughness: 0.15 });
+  const legs = [], arms = [];
+  for (const s of [-1, 1]) {
+    blob(eye, V(s * 0.17, 0.04, 0), [0.085, 0.095, 0.085], head);
+    chain(dark, [V(s * 0.05, 0.08, -0.05), V(s * 0.2, 0.4, -0.3), V(s * 0.35, 0.55, -0.8)], 0.012, head);
+    const arm = new THREE.Group();
+    arm.position.set(s * 0.08, 1.3, -0.35);
+    chain(dark, [V(0, 0, 0), V(s * 0.06, -0.12, -0.42), V(s * 0.05, 0.22, -0.5)], 0.045, arm, true);
+    for (let k = 0; k < 4; k++) seg(dark, V(s * 0.06, -0.12 + k * 0.08, -0.42 - k * 0.02), V(s * 0.06, -0.08 + k * 0.08, -0.33 - k * 0.02), 0.012, arm, true);
+    body.add(arm);
+    arms.push(arm);
+    [-0.05, 0.18].forEach((k, i) => {
+      const dz = i ? 0.5 : -0.35;
+      leg(dark, V(s * 0.07, 0.78, k), [V(s * 0.45, 0.25, dz * 0.6), V(s * 0.78, -0.78, dz)], 0.03, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
+    });
+  }
+  return finish(root, body, legs, { arms });
+}
+
+// ---------- SAPO ----------
+function tongueMesh() {
+  const g = new THREE.Group();
+  const geo = new THREE.CylinderGeometry(0.05, 0.07, 1, 8);
+  geo.rotateX(Math.PI / 2);
+  geo.translate(0, 0, -0.5);
+  const pink = mat(0xe06a7a, { roughness: 0.25, emissive: 0x401018 });
+  const t = new THREE.Mesh(geo, pink);
+  const tip = blob(pink, V(0, 0, -1), [0.13, 0.1, 0.13]);
+  g.add(t);
+  g.userData.set = (len) => {
+    t.scale.z = Math.max(len, 0.01);
+    tip.position.z = -Math.max(len, 0.01);
+    g.visible = len > 0.02;
+  };
+  g.add(tip);
+  g.visible = false;
+  return g;
+}
+function makeFrog() {
+  const root = new THREE.Group(), body = new THREE.Group();
+  root.add(body);
+  const skin = mat(0x587d2c, { roughness: 0.3, metalness: 0.1 });
+  const belly = mat(0xc4bb86, { roughness: 0.6 });
+  const dark = mat(0x2c4314, { roughness: 0.4 });
+  const b = blob(skin, V(0, 0.65, 0.15), [0.75, 0.55, 0.9], body);
+  b.rotation.x = -0.25;
+  blob(skin, V(0, 0.85, -0.55), [0.66, 0.38, 0.52], body);
+  blob(belly, V(0, 0.48, -0.15), [0.6, 0.38, 0.78], body);
+  blob(dark, V(0, 0.76, -1.0), [0.5, 0.025, 0.07], body);
+  [[0.2, 1.05, 0.3, 0.15], [-0.3, 1.0, 0.55, 0.12], [0.35, 0.95, 0.75, 0.1], [-0.1, 1.15, -0.05, 0.11]].forEach(([x, y, z, r]) => blob(dark, V(x, y, z), [r, r * 0.4, r], body));
+  const iris = mat(0xe8b030, { emissive: 0x8a5a00, emissiveIntensity: 1.3, roughness: 0.1 });
+  const legs = [];
+  for (const s of [-1, 1]) {
+    blob(skin, V(s * 0.36, 1.12, -0.62), [0.2, 0.2, 0.2], body);
+    blob(iris, V(s * 0.42, 1.17, -0.74), [0.13, 0.13, 0.1], body);
+    blob(mat(0x050505, { roughness: 0.05 }), V(s * 0.44, 1.17, -0.83), [0.09, 0.035, 0.03], body);
+    blob(skin, V(s * 0.65, 0.42, 0.55), [0.24, 0.2, 0.48], body);
+    blob(skin, V(s * 0.78, 0.08, 0.2), [0.18, 0.06, 0.35], body);
+    leg(skin, V(s * 0.45, 0.5, -0.6), [V(s * 0.15, -0.2, -0.15), V(s * 0.28, -0.5, -0.3)], 0.08, body, legs, s > 0 ? Math.PI : 0);
+  }
+  const tongue = tongueMesh();
+  tongue.position.set(0, 0.76, -1.0);
+  body.add(tongue);
+  return finish(root, body, legs, { tongue });
+}
+
+// ---------- GRILO ----------
+function makeCricket() {
+  const root = new THREE.Group(), body = new THREE.Group();
+  root.add(body);
+  const brown = mat(0x3a2414, { roughness: 0.35, metalness: 0.15 });
+  const wingM = mat(0x22150b, { roughness: 0.4 });
+  const leg2 = mat(0x4a2e18, { roughness: 0.5 });
+  blob(brown, V(0, 0.65, 0.15), [0.36, 0.33, 0.8], body);
+  blob(wingM, V(0, 0.88, 0.35), [0.34, 0.13, 0.72], body);
+  blob(brown, V(0, 0.68, -0.72), [0.3, 0.3, 0.27], body);
+  const legs = [], hind = [];
+  for (const s of [-1, 1]) {
+    blob(mat(0x0a0604, { roughness: 0.05, emissive: 0x201000 }), V(s * 0.22, 0.78, -0.85), [0.07, 0.09, 0.07], body);
+    chain(leg2, [V(s * 0.08, 0.9, -0.92), V(s * 0.5, 1.4, -1.6), V(s * 0.9, 1.1, -2.6)], 0.014, body);
+    seg(leg2, V(s * 0.06, 0.55, 0.9), V(s * 0.25, 0.75, 1.5), 0.02, body, true);
+    const h = new THREE.Group();
+    h.position.set(s * 0.3, 0.6, 0.25);
+    seg(leg2, V(0, 0, 0), V(s * 0.15, 0.65, 0.6), 0.11, h);
+    seg(leg2, V(s * 0.15, 0.65, 0.6), V(s * 0.2, -0.6, 1.0), 0.045, h, true);
+    body.add(h);
+    hind.push(h);
+    [-0.5, -0.2].forEach((k, i) => {
+      leg(leg2, V(s * 0.25, 0.55, k), [V(s * 0.3, 0.1, -0.2 + i * 0.2), V(s * 0.5, -0.55, -0.35 + i * 0.4)], 0.035, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
+    });
+  }
+  return finish(root, body, legs, { hind });
+}
+
+export const builders = { aranha: makeSpider, louva: makeMantis, sapo: makeFrog, grilo: makeCricket };
+
+// ---------- PRIMEIRA PESSOA ----------
+export function makeViewmodel(kind) {
+  const g = new THREE.Group();
+  const parts = [];
+  if (kind === 'ant') {
+    const dark = mat(0x3a1a0e, { roughness: 0.4 });
+    for (const s of [-1, 1]) {
+      chain(dark, [V(s * 0.2, 0.24, -0.55), V(s * 0.34, 0.36, -0.8), V(s * 0.46, 0.3, -1.3)], 0.009, g);
+      const m = new THREE.Group();
+      m.position.set(s * 0.22, -0.3, -0.38);
+      seg(dark, V(0, 0, 0), V(-s * 0.14, 0.02, -0.24), 0.035, m, true);
+      g.add(m);
+      parts.push(m);
+    }
+  } else if (kind === 'aranha') {
+    const black = mat(0x1a1310, { roughness: 0.6 });
+    const hair = mat(0x2e221a, { roughness: 1 });
+    for (const s of [-1, 1]) {
+      const f = new THREE.Group();
+      f.position.set(s * 0.15, -0.24, -0.34);
+      seg(black, V(0, 0, 0), V(-s * 0.03, -0.16, -0.18), 0.055, f);
+      seg(mat(0x080604), V(-s * 0.03, -0.16, -0.18), V(-s * 0.07, -0.26, -0.2), 0.03, f, true);
+      g.add(f);
+      parts.push(f);
+      chain(hair, [V(s * 0.5, -0.28, -0.3), V(s * 0.68, 0.02, -0.8), V(s * 0.55, -0.45, -1.35)], 0.04, g, true);
+    }
+  } else if (kind === 'louva') {
+    const dark = mat(0x4f8030, { roughness: 0.45 });
+    for (const s of [-1, 1]) {
+      const a = new THREE.Group();
+      a.position.set(s * 0.3, -0.32, -0.3);
+      chain(dark, [V(0, 0, 0), V(-s * 0.04, -0.16, -0.4), V(-s * 0.08, 0.14, -0.48)], 0.04, a, true);
+      for (let k = 0; k < 4; k++) seg(dark, V(-s * 0.05, -0.15 + k * 0.07, -0.42 + k * 0.01), V(-s * 0.05, -0.11 + k * 0.07, -0.34), 0.01, a, true);
+      g.add(a);
+      parts.push(a);
+    }
+  } else if (kind === 'sapo') {
+    const skin = mat(0x587d2c, { roughness: 0.3 });
+    const lip = blob(skin, V(0, -0.62, -0.55), [0.75, 0.2, 0.42], g);
+    parts.push(lip);
+    const t = tongueMesh();
+    t.position.set(0, -0.38, -0.45);
+    g.add(t);
+    g.userData.tongue = t;
+  } else if (kind === 'grilo') {
+    const l = mat(0x4a2e18, { roughness: 0.5 });
+    for (const s of [-1, 1]) {
+      chain(l, [V(s * 0.1, 0.12, -0.25), V(s * 0.45, 0.45, -1.2), V(s * 0.9, 0.3, -2.6)], 0.01, g);
+      const f = new THREE.Group();
+      f.position.set(s * 0.32, -0.34, -0.36);
+      chain(l, [V(0, 0, 0), V(s * 0.04, 0.08, -0.3), V(-s * 0.04, -0.12, -0.5)], 0.03, f, true);
+      g.add(f);
+      parts.push(f);
+    }
+  }
+  g.userData.parts = parts;
+  g.userData.kind = kind;
+  return g;
+}
+
+// animação de ataque da primeira pessoa (t de 0 a 1)
+export function animateViewmodel(vm, t, bob) {
+  const k = vm.userData.kind;
+  const strike = t > 0 ? Math.sin(t * Math.PI) : 0;
+  vm.position.y = bob;
+  vm.userData.parts.forEach((p, i) => {
+    const s = i % 2 ? 1 : -1;
+    if (k === 'louva') {
+      p.rotation.x = strike * 1.1;
+      p.position.z = -0.3 - strike * 0.35;
+    } else if (k === 'aranha') {
+      p.rotation.x = -strike * 0.9;
+      p.position.z = -0.34 - strike * 0.25;
+    } else if (k === 'grilo') {
+      p.rotation.x = strike * 0.8;
+      p.position.z = -0.36 - strike * 0.3;
+    } else if (k === 'sapo') {
+      p.position.y = -0.62 - strike * 0.12;
+    } else if (k === 'ant') {
+      p.rotation.y = s * strike * 0.5;
+    }
+  });
+}
+
+// raio-x vermelho (monstro "sente" formigas correndo) e transparência (camuflagem)
+const xray = new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.75, depthTest: false });
+export function setXray(model, on) {
+  if (model.xray === on) return;
+  model.xray = on;
+  model.root.traverse((o) => {
+    if (o.isMesh) {
+      o.material = on ? xray : o.userData.baseMat;
+      o.renderOrder = on ? 10 : 0;
+    }
+  });
+}
+export function setAlpha(model, a) {
+  if (model.alpha === a) return;
+  model.alpha = a;
+  model.root.traverse((o) => {
+    if (o.isMesh && o.userData.baseMat) {
+      const m = o.userData.baseMat;
+      if (m.userData.op === undefined) m.userData.op = m.opacity;
+      m.transparent = a < 1 || m.userData.op < 1;
+      m.opacity = m.userData.op * a;
+      m.depthWrite = a >= 1;
+    }
+  });
+}
