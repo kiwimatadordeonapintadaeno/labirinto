@@ -85,7 +85,7 @@ python -m http.server 8000
 
 e abra `http://localhost:8000`.
 
-O link acima é o GitHub Pages deste repositório, servido a partir do branch `formigueiro`.
+O link acima é o GitHub Pages deste repositório, servido a partir do branch `main`.
 
 ## Estrutura
 
