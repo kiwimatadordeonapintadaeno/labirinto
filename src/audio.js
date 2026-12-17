@@ -114,5 +114,8 @@ export class Sfx {
     this.tone(220, 1.2, 'sawtooth', 0.2, -170);
     this.noise(1.0, 300, 0.4, 0.5);
   }
+  checkWarn() { this.tone(1400, 0.07, 'square', 0.07); }
+  checkGood(great) { this.tone(great ? 1500 : 1100, 0.09, 'triangle', 0.1, 200); }
+  checkFail() { this.noise(0.5, 700, 0.35, 1.2); this.tone(160, 0.5, 'sawtooth', 0.15, -60); }
   sting() { this.tone(70, 1.4, 'sawtooth', 0.35, -30); this.noise(0.8, 200, 0.3, 0.6); }
 }

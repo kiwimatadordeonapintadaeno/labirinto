@@ -36,6 +36,15 @@ export const VIEW = {
 
 export const EGGS = 7;
 export const EGG_TIME = 13;         // segundos segurando para coletar um ovo (sozinha)
+// Skill check durante a coleta: um ponteiro gira e a formiga aperta na hora certa
+export const CHECK = {
+  time: 1.15,         // segundos para o ponteiro dar a volta
+  zone: 0.12,         // tamanho da faixa boa (fração da volta)
+  great: 0.035,       // começo da faixa = acerto ótimo
+  greatBonus: 0.04,   // progresso extra no acerto ótimo
+  failLoss: 0.08,     // progresso perdido ao errar
+  gapMin: 3, gapMax: 7, // intervalo entre checks
+};
 export const EGG_REACH = 2.3;       // distância máxima para mirar num ovo
 export const TERROR_RADIUS = 15;    // coração acelera quando o monstro está perto
 export const ESCAPE_RADIUS = 1.8;
