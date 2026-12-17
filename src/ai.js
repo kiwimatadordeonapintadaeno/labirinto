@@ -61,8 +61,20 @@ export class AntBot {
     const inp = emptyInput();
     const m = g.monster;
     this.repath -= dt;
+    // carregada ou enterrada: se debate e espera
+    if (e.state === 'carried' || e.state === 'buried') { inp.interact = true; return inp; }
+    if (e.state === 'down') {
+      // rasteja na direção da colega de pé mais próxima
+      let mate = null, md = 1e9;
+      for (const a of g.ants) if (a !== e && a.alive && hyp(a, e) < md) { md = hyp(a, e); mate = a; }
+      if (mate && md > 1) {
+        if (this.repath <= 0) { this.repath = 1.5; this.pf.set(g, e, mate.x, mate.z); }
+        this.pf.follow(e, inp, dt);
+      }
+      return inp;
+    }
     const dm = hyp(e, m);
-    const sees = dm < (m.camo ? 2.5 : 11) && g.map.los(e.x, e.z, m.x, m.z);
+    const sees = dm < (m.camo ? 2.5 : 14) && g.map.los(e.x, e.z, m.x, m.z);
     const hears = dm < 4.5 && !m.camo;
     this.seenT = sees || hears ? this.seenT + dt : 0;
     if (this.seenT > this.react) {
@@ -84,6 +96,26 @@ export class AntBot {
       }
       if (!this.pf.follow(e, inp, dt, 9)) this.repath = 0;
       inp.sprint = dm < 9 || e.state === 'hurt';
+      return inp;
+    }
+
+    // resgate: levantar caída / desenterrar
+    const victim = this.pickVictim(e, g);
+    if (victim) {
+      const p = victim.state === 'buried' ? victim.spot : victim;
+      if (hyp(e, p) < 1.3) {
+        inp.dyaw = angDiff(e.yaw, yawTo(p.x - e.x, p.z - e.z)) * Math.min(1, dt * 8);
+        inp.interact = true;
+        inp.target = victim;
+        return inp;
+      }
+      if (this.mode !== 'rescue' || this.repath <= 0) {
+        this.mode = 'rescue';
+        this.repath = 1.5;
+        this.pf.set(g, e, p.x, p.z);
+      }
+      if (!this.pf.follow(e, inp, dt)) steer(e, inp, p.x, p.z, dt);
+      inp.sprint = victim.state === 'buried' && victim.buryT < 15 && e.stamina > 1;
       return inp;
     }
 
@@ -119,6 +151,23 @@ export class AntBot {
     return inp;
   }
 
+  pickVictim(e, g) {
+    let best = null, bs = 1e9;
+    for (const v of g.ants) {
+      if (v === e || (v.state !== 'down' && v.state !== 'buried')) continue;
+      const p = v.state === 'buried' ? v.spot : v;
+      const dm = hyp(p, g.monster);
+      const urgent = v.state === 'buried' && v.buryT < 14;
+      if (dm < 7 && !urgent) continue; // monstro vigiando de perto
+      // só a colega de pé mais próxima vai (ou mais uma se for urgente)
+      const closer = g.ants.filter((a) => a !== e && a.alive && hyp(a, p) < hyp(e, p)).length;
+      if (closer > (urgent ? 1 : 0)) continue;
+      const s = hyp(e, p) - (urgent ? 20 : 0);
+      if (s < bs) { bs = s; best = v; }
+    }
+    return best;
+  }
+
   fleeTarget(e, g, m) {
     const dm = Math.max(hyp(e, m), 0.1);
     let best = null, bs = -1e9;
@@ -145,6 +194,7 @@ export class MonsterBot {
     this.lastEggT = -1;
     this.stuck = new Stuck();
     this.ignore = new Map();
+    this.mode = '';
   }
 
   update(m, g, dt) {
@@ -156,13 +206,46 @@ export class MonsterBot {
       this.patrol = null;
     }
 
+    // carregando: levar ao buraco livre mais próximo e enterrar
+    if (m.carrying) {
+      const s = g.nearestFreeSpot(m);
+      if (!s) return inp;
+      if (hyp(s, m) < 1.5) { inp.interact = true; return inp; }
+      if (this.mode !== 'carry' || this.repath <= 0) {
+        this.mode = 'carry';
+        this.repath = 1.5;
+        this.pf.set(g, m, s.x, s.z);
+      }
+      if (!this.pf.follow(m, inp, dt)) steer(m, inp, s.x, s.z, dt);
+      return inp;
+    }
+    // formiga caída por perto e ninguém de pé encostado: pegar
+    let down = null, dd = 30;
+    for (const a of g.ants) if (a.state === 'down' && hyp(a, m) < dd && !g.map.antOnlyAt(a.x, a.z)) { dd = hyp(a, m); down = a; }
+    const threat = g.ants.some((a) => a.alive && hyp(a, m) < 3 && g.now > a.safeUntil);
+    if (down && !threat) {
+      if (dd < 1.4) {
+        inp.dyaw = angDiff(m.yaw, yawTo(down.x - m.x, down.z - m.z)) * Math.min(1, dt * 8);
+        inp.interact = true;
+        return inp;
+      }
+      if (this.mode !== 'pick' || this.repath <= 0) {
+        this.mode = 'pick';
+        this.repath = 0.8;
+        this.pf.set(g, m, down.x, down.z);
+      }
+      if (!this.pf.follow(m, inp, dt)) steer(m, inp, down.x, down.z, dt);
+      return inp;
+    }
+    this.mode = '';
+
     // percepção: vê, sente corrida/teia, ou ouve um ovo sendo roubado
     let best = null, bd = 1e9;
     for (const a of g.ants) {
       if (!a.alive) continue;
       const d = hyp(a, m);
       // no escuro só enxerga perto; formiga correndo/presa/roubando ovo é sentida de longe
-      const vis = (d < 7.5 && g.map.los(m.x, m.z, a.x, a.z)) || (g.now < a.revealUntil && d < 18) || d < 2.5;
+      const vis = (d < 10 && g.map.los(m.x, m.z, a.x, a.z)) || (g.now < a.revealUntil && d < 18) || d < 2.5;
       if (g.now < a.safeUntil - 1) continue; // depois de acertar, dá um respiro para a presa
       if (g.map.antOnlyAt(a.x, a.z) && d > 2.5) continue; // entrou numa passagem estreita: perde de vista
       if ((this.ignore.get(a) || 0) > g.now) continue;

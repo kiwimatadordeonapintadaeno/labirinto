@@ -96,6 +96,33 @@ export function makeCocoon() {
   return g;
 }
 
+// buraco de enterro (vazio) ou monte de terra com uma formiga embaixo
+export function makeMound(filled) {
+  const g = new THREE.Group();
+  const dirt = mat(0x4a2e1a, { roughness: 1 });
+  const dark = mat(0x0c0604, { roughness: 1 });
+  if (!filled) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.16, 8, 18), dirt);
+    ring.rotation.x = Math.PI / 2;
+    ring.scale.z = 0.6;
+    ring.position.y = 0.05;
+    g.add(ring);
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.5, 18), dark);
+    hole.rotation.x = -Math.PI / 2;
+    hole.position.y = 0.03;
+    g.add(hole);
+    for (let i = 0; i < 6; i++) blob(dirt, V(Math.cos(i) * 0.85, 0.05, Math.sin(i) * 0.85), [0.12, 0.07, 0.1], g);
+  } else {
+    blob(dirt, V(0, 0, 0), [0.7, 0.35, 0.7], g);
+    blob(mat(0x5a3a22, { roughness: 1 }), V(0.2, 0.12, -0.1), [0.35, 0.2, 0.3], g);
+    const ant = mat(0x2a120a, { roughness: 0.5 });
+    // antenas para fora da terra
+    chain(ant, [V(-0.06, 0.25, 0), V(-0.12, 0.5, -0.05), V(-0.22, 0.58, -0.2)], 0.015, g);
+    chain(ant, [V(0.06, 0.25, 0), V(0.14, 0.52, 0.02), V(0.25, 0.6, -0.12)], 0.015, g);
+  }
+  return g;
+}
+
 // ---------- ARANHA ----------
 function makeSpider() {
   const root = new THREE.Group(), body = new THREE.Group();

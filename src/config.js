@@ -9,6 +9,23 @@ export const ANT = {
   radius: 0.28,
   hurtBoost: 1.4,      // velocidade extra logo após levar dano
   hurtBoostTime: 3.5,
+  crawl: 0.7,          // rastejando depois de cair
+};
+
+// Enterro e resgate
+export const BURY_TIME = 30;      // segundos enterrada até ser eliminada
+export const MAX_BURIALS = 3;     // na 3ª vez que é enterrada, a formiga é eliminada na hora
+export const WIGGLE_TIME = 14;    // segundos se debatendo até escapar do monstro
+export const LIFT_TIME = 4;       // segurar para levantar uma formiga caída
+export const DIG_TIME = 3.5;      // segurar para desenterrar
+export const RESCUE_REACH = 1.8;
+export const CARRY_SPEED = 0.9;   // monstro carregando anda um pouco mais devagar
+export const BURIAL_SPOTS = 8;
+
+// Visão: neblina e luz de cada lado (formiga enxerga 3x, monstro 2x a versão inicial)
+export const VIEW = {
+  ant: { fog: 0.037, fogColor: 0x070403, ambient: 0.6, lamp: 4.5, lampRange: 26, lampColor: 0xffcf9a },
+  monster: { fog: 0.0375, fogColor: 0x0a0608, ambient: 0.8, lamp: 5, lampRange: 26, lampColor: 0xb8a8ff },
 };
 
 export const EGGS = 7;

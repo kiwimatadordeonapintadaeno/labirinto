@@ -1,22 +1,28 @@
 # Formigueiro
 
+**Jogar agora:** https://kiwimatadordeonapintadaeno.github.io/labirinto/
+
 Terror assimétrico em primeira pessoa dentro de um formigueiro. Quatro formigas tentam salvar 7 ovos e fugir para a superfície; um monstro, sorteado entre os jogadores, caça todas elas.
 
-Roda no navegador (celular ou PC), sem instalar nada. Feito com [three.js](https://threejs.org/) carregado de CDN.
+Roda no navegador, no PC ou no celular, sem instalar nada. Ao clicar em **Jogar**, o jogo sorteia se você é formiga ou monstro (1 chance em 5) e qual monstro. Feito com [three.js](https://threejs.org/) carregado de CDN.
 
 ## Como jogar
 
 **Formigas**
 - Mire num ovo: ele ganha contorno amarelo. Segure **E** (ou o botão **Segure p/ coletar** no celular) até encher o anel.
 - Com os 7 ovos, a saída para a superfície abre (uma seta aponta o caminho). Chegue lá para escapar.
-- Dois golpes e você vira casulo. Depois de levar um golpe você ganha um pique de velocidade e alguns segundos de proteção.
+- Um golpe te deixa **ferida**; o segundo te **derruba**. Depois de cada golpe você ganha um pique de velocidade e alguns segundos de proteção.
+- Caída, você rasteja. Uma colega pode te **levantar** (segure E perto de você).
+- O monstro te **carrega** até um buraco e te **enterra**. Se debata (segure E) para escapar enquanto é carregada.
+- Enterrada, as outras têm **30 segundos para te desenterrar** (segure E no monte de terra). Se ninguém vier, você é eliminada. Na 3ª vez que for enterrada, é eliminada na hora.
 - Correr gasta vigor e **faz o monstro te sentir** através das paredes.
 - **Trilhas roxas de feromônio** marcam passagens estreitas: só formiga cabe ali. Use para despistar.
 
 **Monstro**
 - Ataque com clique / botão **Atacar**. Habilidade com **Q**, botão direito ou o botão da habilidade.
 - Formigas correndo, presas em teia ou roubando ovo aparecem em vermelho para você.
-- Vence se capturar 3 das 4 formigas.
+- Formiga derrubada: chegue perto e aperte **E** (ou **Carregar**) para pegá-la. Os buracos de enterro aparecem marcados em vermelho, com a distância. Lá, aperte **E** (ou **Enterrar**).
+- Vence se no máximo 1 formiga escapar.
 
 | Monstro | Habilidade |
 |---|---|
@@ -38,7 +44,7 @@ python -m http.server 8000
 
 e abra `http://localhost:8000`.
 
-Para jogar pelo celular sem servidor próprio, ative o **GitHub Pages** do repositório (Settings → Pages → branch `main`, pasta `/`).
+O link acima é o GitHub Pages deste repositório, servido a partir do branch `formigueiro`.
 
 ## Estrutura
 

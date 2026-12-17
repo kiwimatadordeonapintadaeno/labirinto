@@ -1,8 +1,16 @@
-// A partida: entidades, regras, habilidades dos monstros, ovos, saída e câmera.
+// A partida: entidades, regras, habilidades dos monstros, ovos, enterro/resgate, saída e câmera.
+//
+// Estados da formiga:
+//   ok -> hurt (1 golpe) -> down (2º golpe, caída) -> carried (monstro carregando)
+//   -> buried (enterrada, 30 s para desenterrarem) -> caught (eliminada)
+//   escaped = fugiu pela saída
 import * as THREE from 'three';
 import { AntMap, HC, glowTexture } from './map.js';
-import { makeAnt, makeCocoon, builders, makeViewmodel, animateViewmodel, setXray, setAlpha } from './models.js';
-import { ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, MONSTERS } from './config.js';
+import { makeAnt, makeCocoon, makeMound, builders, makeViewmodel, animateViewmodel, setXray, setAlpha } from './models.js';
+import {
+  ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, MONSTERS,
+  BURY_TIME, MAX_BURIALS, WIGGLE_TIME, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
+} from './config.js';
 import { AntBot, MonsterBot } from './ai.js';
 import { clamp, fwdX, fwdZ, rng, canvas } from './util.js';
 import { emptyInput } from './controls.js';
@@ -22,18 +30,18 @@ export class Game {
 
     const scene = (this.scene = new THREE.Scene());
     const monsterView = role === 'monster';
-    const fogCol = monsterView ? 0x0a0608 : 0x070403;
-    scene.background = new THREE.Color(fogCol);
-    scene.fog = new THREE.FogExp2(fogCol, monsterView ? 0.075 : 0.11);
-    scene.add(new THREE.HemisphereLight(0x6a5a50, 0x1a0e08, monsterView ? 0.55 : 0.28));
+    const v = monsterView ? VIEW.monster : VIEW.ant;
+    scene.background = new THREE.Color(v.fogColor);
+    scene.fog = new THREE.FogExp2(v.fogColor, v.fog);
+    scene.add(new THREE.HemisphereLight(0x6a5a50, 0x1a0e08, v.ambient));
 
     this.map = new AntMap(seed);
     this.map.build(scene);
 
-    this.camera = new THREE.PerspectiveCamera(monsterView ? 80 : 74, innerWidth / innerHeight, 0.03, 70);
+    this.camera = new THREE.PerspectiveCamera(monsterView ? 80 : 74, innerWidth / innerHeight, 0.03, 90);
     this.camera.rotation.order = 'YXZ';
     scene.add(this.camera);
-    const lamp = new THREE.PointLight(monsterView ? 0xb8a8ff : 0xffcf9a, monsterView ? 3.2 : 2.4, monsterView ? 13 : 8.5, 1.3);
+    const lamp = new THREE.PointLight(v.lampColor, v.lamp, v.lampRange, 1);
     lamp.position.set(0, 0.15, 0);
     this.camera.add(lamp);
 
@@ -42,7 +50,7 @@ export class Game {
     this.ants = [];
     for (let i = 0; i < 4; i++) {
       const name = role === 'ant' && i === 0 ? 'Você' : ANT_NAMES[i];
-      const a = this.makeEntity('ant', { name, color: ANT_COLORS[i] });
+      const a = this.makeEntity('ant', { name, color: ANT_COLORS[i], idx: i });
       const ang = (i / 4) * Math.PI * 2;
       this.place(a, sp.x + Math.cos(ang) * 1.5, sp.z + Math.sin(ang) * 1.5);
       a.yaw = this.R() * Math.PI * 2;
@@ -56,6 +64,8 @@ export class Game {
     m.def = MONSTERS[monsterType];
     m.radius = m.def.radius;
     m.eye = m.def.eye;
+    m.carrying = null;
+    m.actReady = 0;
     this.place(m, ms.x, ms.z);
     m.model = builders[monsterType]();
     scene.add(m.model.root);
@@ -69,6 +79,7 @@ export class Game {
 
     this.makeEggs();
     this.makeExit();
+    this.makeSpots();
     this.webTex = webTexture();
     ui.setupHud(this);
   }
@@ -80,12 +91,15 @@ export class Game {
       stamina: ANT.stamina, exhausted: false, boostUntil: 0, safeUntil: 0, stuckUntil: 0, revealUntil: 0,
       atkReady: 0, recoverUntil: 0, atkT: -1, abilityReady: 3, camo: false, camoUntil: 0,
       dashT: 0, pullT: 0, tongueT: -1, tongueLen: 0, stepT: 0, speedNow: 0,
+      rescue: 0, wiggle: 0, buryT: 0, burials: 0, spot: null, action: null,
+      // de pé e jogando (pode andar, coletar, ser atacada)
       get alive() { return this.state === 'ok' || this.state === 'hurt'; },
+      // ainda na partida (pode ser salva)
+      get inGame() { return this.state !== 'caught' && this.state !== 'escaped'; },
     };
   }
 
   place(e, x, z) {
-    // achar um lugar livre perto de (x,z)
     for (let r = 0; r < 4; r += 0.25)
       for (let k = 0; k < 12; k++) {
         const px = x + Math.cos(k) * r, pz = z + Math.sin(k) * r;
@@ -110,7 +124,6 @@ export class Game {
       const j = (R() * (i + 1)) | 0;
       [cands[i], cands[j]] = [cands[j], cands[i]];
     }
-    // câmaras primeiro, túneis só se faltar
     cands.splice(0, cands.length, ...cands.filter((c) => c.r > 1), ...cands.filter((c) => c.r <= 1));
     const eggGeo = new THREE.SphereGeometry(1, 18, 14);
     const glow = glowTexture();
@@ -137,7 +150,6 @@ export class Game {
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xfff0c0, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
       halo.scale.set(1.3, 1.3, 1.3);
       halo.position.y = 0.3;
-      // ovinhos menores em volta (o "ninho")
       for (let k = 0; k < 3; k++) {
         const s = new THREE.Mesh(eggGeo, shell.material);
         const a = k * 2.1 + R();
@@ -147,7 +159,7 @@ export class Game {
       }
       g.add(shell, outline, halo);
       this.scene.add(g);
-      this.eggs.push({ x: p.x, z: p.z, y: y + 0.27, progress: 0, taken: false, group: g, outline, halo, claim: null });
+      this.eggs.push({ kind: 'egg', x: p.x, z: p.z, y: y + 0.27, progress: 0, taken: false, group: g, outline, halo, claim: null });
     }
   }
 
@@ -168,6 +180,11 @@ export class Game {
   }
 
   patrolPoint() {
+    const buried = this.ants.filter((a) => a.state === 'buried');
+    if (buried.length && this.R() < 0.4) {
+      const b = buried[(this.R() * buried.length) | 0], a = this.R() * 6.28;
+      return { x: b.spot.x + Math.cos(a) * 5, z: b.spot.z + Math.sin(a) * 5 };
+    }
     if (this.exitOpen && this.R() < 0.6) {
       const a = this.R() * 6.28;
       return { x: this.map.exit.x + Math.cos(a) * 3, z: this.map.exit.z + Math.sin(a) * 3 };
@@ -196,6 +213,18 @@ export class Game {
     return best;
   }
 
+  // formiga caída ou enterrada perto o bastante para ser salva
+  rescueTarget(e) {
+    let best = null, bd = RESCUE_REACH;
+    for (const a of this.ants) {
+      if (a === e || (a.state !== 'down' && a.state !== 'buried')) continue;
+      const p = a.state === 'buried' ? a.spot : a;
+      const d = hyp(p, e);
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
+
   takeEgg(egg, e) {
     egg.taken = true;
     egg.group.visible = false;
@@ -207,6 +236,56 @@ export class Game {
     if (this.role === 'monster') this.ui.toast('Um ovo foi roubado! A formiga está revelada.', 'bad');
     else this.ui.toast(e === this.local ? 'Você pegou um ovo!' : `${e.name} pegou um ovo`);
     if (this.eggsTaken >= this.eggs.length) this.openExit();
+  }
+
+  // ---------- buracos de enterro ----------
+  makeSpots() {
+    const map = this.map, R = this.R;
+    const cands = [
+      ...map.chambers.filter((c, i) => i !== map.antSpawn && i !== map.exitChamber).map((c) => ({ x: c.x, z: c.z, r: c.r * 0.5 })),
+      ...map.tunnelMids.map((t) => ({ x: t.x, z: t.z, r: 0.6 })),
+    ];
+    for (let i = cands.length - 1; i > 0; i--) {
+      const j = (R() * (i + 1)) | 0;
+      [cands[i], cands[j]] = [cands[j], cands[i]];
+    }
+    const glow = glowTexture();
+    this.spots = [];
+    for (const c of cands) {
+      if (this.spots.length >= BURIAL_SPOTS) break;
+      let p = null;
+      for (let t = 0; t < 30 && !p; t++) {
+        const a = R() * 6.28, d = R() * c.r;
+        const x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d;
+        const far = this.spots.every((s) => Math.hypot(s.x - x, s.z - z) > 9) && this.eggs.every((s) => Math.hypot(s.x - x, s.z - z) > 2.5);
+        if (map.sdfAt(x, z) > 1.3 && !map.antOnlyAt(x, z) && far) p = { x, z };
+      }
+      if (!p) continue;
+      const y = map.floorAt(p.x, p.z);
+      const pit = makeMound(false);
+      pit.position.set(p.x, y, p.z);
+      const mound = makeMound(true);
+      mound.position.set(p.x, y, p.z);
+      mound.visible = false;
+      // marcação que só o monstro vê (através das paredes)
+      const mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xff3a20, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      mark.position.set(p.x, y + 1.2, p.z);
+      mark.scale.set(1.6, 1.6, 1.6);
+      mark.renderOrder = 20;
+      mark.visible = false;
+      this.scene.add(pit, mound, mark);
+      this.spots.push({ x: p.x, z: p.z, y, pit, mound, mark, ant: null });
+    }
+  }
+
+  nearestFreeSpot(e, max = Infinity) {
+    let best = null, bd = max;
+    for (const s of this.spots) {
+      if (s.ant) continue;
+      const d = hyp(s, e);
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best;
   }
 
   // ---------- saída ----------
@@ -243,7 +322,7 @@ export class Game {
 
   // ---------- combate ----------
   attack(m) {
-    if (this.now < m.atkReady) return;
+    if (this.now < m.atkReady || m.carrying) return;
     m.atkT = 0;
     this.near(m) && this.sfx.swing();
     const range = m.def.range + (m.camo ? 0.9 : 0);
@@ -269,40 +348,119 @@ export class Game {
   }
 
   damage(a, m) {
-    if (this.now < a.safeUntil) return; // alguns segundos de proteção depois de cada golpe
+    if (this.now < a.safeUntil || !a.alive) return;
     a.hp--;
     a.safeUntil = this.now + 3;
     m.atkReady = Math.max(m.atkReady, this.now + 2.6);
     if (a === this.local) this.ui.flash();
     if (this.near(a)) this.sfx.hit();
-    if (a.hp <= 0) return this.capture(a);
+    if (a.hp <= 0) return this.knockDown(a);
     a.state = 'hurt';
     a.boostUntil = this.now + ANT.hurtBoostTime;
     a.stamina = Math.max(a.stamina, 1.5);
     a.exhausted = false;
     if (a.ctrl) { a.ctrl.flee = 4; a.ctrl.repath = 0; }
-    this.ui.toast(a === this.local ? 'Você foi ferida! Mais um golpe e já era.' : `${a.name} foi ferida`, a === this.local ? 'bad' : '');
+    this.ui.toast(a === this.local ? 'Você foi ferida! Mais um golpe e você cai.' : `${a.name} foi ferida`, a === this.local ? 'bad' : '');
   }
 
-  capture(a) {
-    a.state = 'caught';
-    a.model.root.visible = false;
-    const c = makeCocoon();
-    c.position.set(a.x, a.y, a.z);
-    c.rotation.y = a.yaw;
-    this.scene.add(c);
+  knockDown(a) {
+    a.state = 'down';
+    a.rescue = 0;
     for (const egg of this.eggs) if (egg.claim === a) egg.claim = null;
     if (a === this.local) {
       this.sfx.caught();
-      this.ui.toast('Você foi capturada. Assistindo as outras...', 'bad', 4);
       this.controls.stopSprint();
+      this.ui.toast('Você caiu! Rasteje e espere alguém te levantar.', 'bad', 4);
     } else {
       this.sfx.sting();
-      this.ui.toast(this.role === 'monster' ? `Você capturou ${a.name}!` : `${a.name} foi capturada!`, this.role === 'monster' ? 'good' : 'bad');
+      this.ui.toast(this.role === 'monster' ? `${a.name} caiu! Carregue até um buraco marcado.` : `${a.name} caiu! Vá levantá-la.`, this.role === 'monster' ? 'good' : 'bad', 3.5);
     }
   }
 
+  // monstro aperta "interagir": pegar formiga caída ou enterrar
+  monsterAct(m) {
+    if (this.now < m.actReady) return;
+    if (!m.carrying) {
+      let best = null, bd = RESCUE_REACH;
+      for (const a of this.ants) {
+        if (a.state !== 'down') continue;
+        const d = hyp(a, m);
+        if (d < bd) { bd = d; best = a; }
+      }
+      if (!best) return;
+      m.carrying = best;
+      best.state = 'carried';
+      best.wiggle = 0;
+      best.rescue = 0;
+      m.actReady = this.now + 0.6;
+      if (m.camo) this.endCamo(m);
+      this.ui.toast(best === this.local ? 'O monstro te pegou! Se debata (segure E) para escapar.' : m === this.local ? `Carregando ${best.name}. Leve até um buraco vermelho.` : `${best.name} está sendo carregada!`, m === this.local ? 'good' : 'bad', 3.5);
+      return;
+    }
+    const s = this.nearestFreeSpot(m, RESCUE_REACH + 0.4);
+    if (!s) return;
+    this.bury(m.carrying, s);
+    m.carrying = null;
+    m.actReady = this.now + 0.6;
+    m.recoverUntil = this.now + 1;
+  }
+
+  bury(a, s) {
+    a.burials++;
+    if (a.burials >= MAX_BURIALS) return this.eliminate(a, `${a.name} foi enterrada pela ${a.burials}ª vez e não voltou.`);
+    a.state = 'buried';
+    a.spot = s;
+    a.buryT = BURY_TIME;
+    a.rescue = 0;
+    a.x = s.x; a.z = s.z;
+    s.ant = a;
+    s.mound.visible = true;
+    s.pit.visible = false;
+    this.near(a) && this.sfx.sting();
+    this.ui.toast(
+      a === this.local ? `Você foi enterrada! ${BURY_TIME} s para alguém te desenterrar.` : this.role === 'monster' ? `${a.name} enterrada!` : `${a.name} foi enterrada! ${BURY_TIME} s para desenterrar.`,
+      this.role === 'monster' ? 'good' : 'bad', 4,
+    );
+  }
+
+  unbury(a, by) {
+    const s = a.spot;
+    s.ant = null;
+    s.mound.visible = false;
+    s.pit.visible = true;
+    a.spot = null;
+    this.standUp(a, by);
+  }
+
+  standUp(a, by) {
+    a.state = 'hurt';
+    a.hp = 1;
+    a.rescue = 0;
+    a.safeUntil = this.now + 4;
+    a.boostUntil = this.now + ANT.hurtBoostTime;
+    a.stamina = ANT.stamina;
+    a.exhausted = false;
+    if (by === this.local) this.sfx.collect();
+    this.ui.toast(by ? `${by.name === 'Você' ? 'Você salvou' : by.name + ' salvou'} ${a === this.local ? 'você' : a.name}!` : `${a.name} se soltou!`, this.role === 'monster' ? 'bad' : 'good');
+  }
+
+  eliminate(a, msg) {
+    a.state = 'caught';
+    a.model.root.visible = false;
+    if (a.spot) { a.spot.ant = null; a.spot.mound.visible = false; a.spot.pit.visible = true; }
+    const c = makeCocoon();
+    const p = a.spot || a;
+    c.position.set(p.x, this.map.floorAt(p.x, p.z), p.z);
+    c.rotation.y = a.yaw;
+    this.scene.add(c);
+    a.spot = null;
+    if (a === this.local) this.sfx.caught();
+    else this.sfx.sting();
+    this.ui.toast(msg || (a === this.local ? 'Você foi eliminada. Assistindo as outras...' : `${a.name} foi eliminada!`), this.role === 'monster' ? 'good' : 'bad', 4);
+  }
+
   ability(m) {
+    if (m.carrying) return;
     if (this.now < m.abilityReady) {
       if (m.type === 'louva' && m.camo) this.endCamo(m);
       return;
@@ -323,7 +481,7 @@ export class Game {
     } else if (m.type === 'louva') {
       m.camo = true;
       m.camoUntil = this.now + 12;
-      m.abilityReady = this.now + 0.6; // pode desligar depois de um instante
+      m.abilityReady = this.now + 0.6;
       if (m === this.local) { this.sfx.camo(); this.ui.toast('Camuflado: o bote alcança mais longe'); }
     } else if (m.type === 'sapo') {
       m.tongueT = 0;
@@ -340,12 +498,10 @@ export class Game {
       m.tongueLen = best ? ba : 9;
       if (best) {
         this.damage(best, m);
-        if (best.alive) {
-          const tx = m.x + fx * 1.4, tz = m.z + fz * 1.4;
-          best.pullT = 0.3;
-          best.pullVX = (tx - best.x) / 0.3;
-          best.pullVZ = (tz - best.z) / 0.3;
-        }
+        const tx = m.x + fx * 1.4, tz = m.z + fz * 1.4;
+        best.pullT = 0.3;
+        best.pullVX = (tx - best.x) / 0.3;
+        best.pullVZ = (tz - best.z) / 0.3;
         m.recoverUntil = this.now + 1.2;
       }
       m.abilityReady = this.now + cd;
@@ -388,10 +544,9 @@ export class Game {
   // ---------- simulação ----------
   move(e, dx, dz) {
     const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / 0.15));
-    const sx = e.x, sz = e.z, r = e.radius;
+    const sx = e.x, sz = e.z, r = e.radius, mon = e.kind === 'monster';
     for (let i = 0; i < steps; i++) {
       const nx = e.x + dx / steps;
-      const mon = e.kind === 'monster';
       if (this.map.walkable(nx, e.z, r, mon)) e.x = nx;
       const nz = e.z + dz / steps;
       if (this.map.walkable(e.x, nz, r, mon)) e.z = nz;
@@ -407,41 +562,67 @@ export class Game {
     if (l > 1) { mx /= l; mz /= l; }
     let sp;
     if (e.kind === 'ant') {
+      // estados em que a formiga não anda de pé
+      if (e.state === 'carried') {
+        e.wiggle += (dt / WIGGLE_TIME) * (inp.interact || l > 0.5 ? 1.5 : 1);
+        if (e.wiggle >= 1) this.dropFree(e);
+        return;
+      }
+      if (e.state === 'buried') {
+        e.buryT -= dt;
+        if (e.buryT <= 0) this.eliminate(e);
+        return;
+      }
       e.collecting = null;
-      if (inp.interact) {
-        const egg = inp.target || this.aimEgg(e);
-        if (egg && !egg.taken) { e.collecting = egg; mx = mz = 0; }
-      }
-      const moving = Math.hypot(mx, mz) > 0.1;
-      const running = inp.sprint && moving && !e.exhausted && e.stamina > 0;
-      if (running) {
-        e.stamina -= dt;
-        if (e.stamina <= 0) {
-          e.stamina = 0;
-          e.exhausted = true;
-          if (e === this.local) this.controls.stopSprint();
-        }
-        e.revealUntil = Math.max(e.revealUntil, this.now + 0.6);
+      e.action = null;
+      if (e.state === 'down') {
+        sp = ANT.crawl;
+        e.running = false;
       } else {
-        e.stamina = Math.min(ANT.stamina, e.stamina + dt * ANT.staminaRegen);
-        if (e.stamina > 1.2) e.exhausted = false;
-      }
-      e.running = running;
-      sp = running ? ANT.sprint : ANT.walk;
-      if (this.now < e.boostUntil) sp *= ANT.hurtBoost;
-      if (this.now < e.stuckUntil) sp *= 0.15;
-      if (e.collecting) {
-        const eg = e.collecting;
-        eg.progress += dt / EGG_TIME;
-        if (e === this.local && Math.random() < dt * 4) this.sfx.collectTick();
-        if (eg.progress >= 1) this.takeEgg(eg, e);
+        if (inp.interact) {
+          const t = inp.target || this.rescueTarget(e) || this.aimEgg(e);
+          if (t && t.kind === 'egg' && !t.taken) { e.collecting = t; mx = mz = 0; }
+          else if (t && t.kind === 'ant' && (t.state === 'down' || t.state === 'buried')) { e.action = t; mx = mz = 0; }
+        }
+        const moving = Math.hypot(mx, mz) > 0.1;
+        const running = inp.sprint && moving && !e.exhausted && e.stamina > 0;
+        if (running) {
+          e.stamina -= dt;
+          if (e.stamina <= 0) {
+            e.stamina = 0;
+            e.exhausted = true;
+            if (e === this.local) this.controls.stopSprint();
+          }
+          e.revealUntil = Math.max(e.revealUntil, this.now + 0.6);
+        } else {
+          e.stamina = Math.min(ANT.stamina, e.stamina + dt * ANT.staminaRegen);
+          if (e.stamina > 1.2) e.exhausted = false;
+        }
+        e.running = running;
+        sp = running ? ANT.sprint : ANT.walk;
+        if (this.now < e.boostUntil) sp *= ANT.hurtBoost;
+        if (this.now < e.stuckUntil) sp *= 0.15;
+        if (e.collecting) {
+          const eg = e.collecting;
+          eg.progress += dt / EGG_TIME;
+          if (e === this.local && Math.random() < dt * 4) this.sfx.collectTick();
+          if (eg.progress >= 1) this.takeEgg(eg, e);
+        }
+        if (e.action) {
+          const t = e.action;
+          t.rescue += dt / (t.state === 'buried' ? DIG_TIME : LIFT_TIME);
+          if (e === this.local && Math.random() < dt * 4) this.sfx.collectTick();
+          if (t.rescue >= 1) t.state === 'buried' ? this.unbury(t, e) : this.standUp(t, e);
+        }
       }
     } else {
       sp = e.def.speed * (e.ctrl ? BOT_MONSTER_SPEED : 1);
+      if (e.carrying) sp *= CARRY_SPEED;
       if (this.now < e.recoverUntil) sp *= 0.4;
       if (e.camo) sp *= 0.92;
       if (inp.attack) this.attack(e);
       if (inp.ability) this.ability(e);
+      if (inp.interact) this.monsterAct(e);
       if (e.camo && this.now > e.camoUntil) this.endCamo(e);
       if (e.atkT >= 0) { e.atkT += dt / 0.3; if (e.atkT >= 1) e.atkT = -1; }
       if (e.tongueT >= 0) { e.tongueT += dt / 0.4; if (e.tongueT >= 1) e.tongueT = -1; }
@@ -470,9 +651,20 @@ export class Game {
     }
   }
 
+  // formiga carregada se soltou
+  dropFree(a) {
+    const m = this.monster;
+    m.carrying = null;
+    m.recoverUntil = this.now + 2;
+    m.actReady = this.now + 2;
+    this.place(a, m.x + fwdX(m.yaw) * 0.8, m.z + fwdZ(m.yaw) * 0.8);
+    a.yaw = m.yaw + Math.PI;
+    this.standUp(a, null);
+  }
+
   viewer() {
-    if (this.local.alive || this.local.kind === 'monster') return this.local;
-    if (!this.spectate || !this.spectate.alive) this.spectate = this.ants.find((a) => a.alive) || this.local;
+    if (this.local.kind === 'monster' || this.local.inGame) return this.local;
+    if (!this.spectate || !this.spectate.inGame) this.spectate = this.ants.find((a) => a.alive) || this.ants.find((a) => a.inGame) || this.local;
     return this.spectate;
   }
 
@@ -480,14 +672,22 @@ export class Game {
     dt = Math.min(dt, 0.05);
     this.now += dt;
     const inpL = this.controls.read();
-    if (!this.local.alive && this.local.kind === 'ant' && inpL.next) {
-      const alive = this.ants.filter((a) => a.alive);
-      if (alive.length) this.spectate = alive[(alive.indexOf(this.spectate) + 1) % alive.length];
+    if (!this.local.inGame && this.local.kind === 'ant' && inpL.next) {
+      const list = this.ants.filter((a) => a.inGame);
+      if (list.length) this.spectate = list[(list.indexOf(this.spectate) + 1) % list.length];
     }
     for (const e of this.entities) {
-      if (!e.alive) continue;
+      if (e.kind === 'ant' && !e.inGame) continue;
       const inp = e === this.local ? inpL : e.ctrl ? e.ctrl.update(e, this, dt) : emptyInput();
       this.step(e, inp, dt);
+    }
+    // formiga carregada acompanha a boca do monstro
+    const m = this.monster;
+    if (m.carrying) {
+      const a = m.carrying;
+      a.x = m.x + fwdX(m.yaw) * (m.radius + 0.15);
+      a.z = m.z + fwdZ(m.yaw) * (m.radius + 0.15);
+      a.y = m.y + m.eye * 0.55;
     }
     // teias
     for (const w of [...this.webs])
@@ -509,6 +709,7 @@ export class Game {
         if (a === this.local) this.controls.stopSprint();
         this.ui.toast(a === this.local ? 'Você escapou para a superfície!' : `${a.name} escapou!`, this.role === 'ant' ? 'good' : 'bad');
       }
+    // fim: ninguém mais de pé para salvar ninguém
     if (!this.over && !this.ants.some((a) => a.alive)) {
       this.over = true;
       setTimeout(() => this.onEnd(this.results()), 2200);
@@ -518,8 +719,29 @@ export class Game {
 
   results() {
     const escaped = this.ants.filter((a) => a.state === 'escaped').length;
-    const caught = this.ants.filter((a) => a.state === 'caught').length;
+    const caught = this.ants.length - escaped;
     return { escaped, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= 2, role: this.role, monster: this.monster.def.name, you: this.local.state };
+  }
+
+  // marcadores na tela (nome + tempo) para quem precisa de ajuda / onde enterrar
+  markers(v) {
+    const out = [];
+    if (this.role === 'monster') {
+      const m = this.local;
+      if (m.carrying) for (const s of this.spots) if (!s.ant) out.push({ x: s.x, y: s.y + 1.2, z: s.z, text: `enterrar · ${Math.round(hyp(s, m))} m`, cls: 'spot' });
+      for (const a of this.ants) {
+        if (a.state === 'down') out.push({ x: a.x, y: a.y + 0.6, z: a.z, text: `${a.name} caída`, cls: 'down' });
+        if (a.state === 'buried') out.push({ x: a.spot.x, y: a.spot.y + 0.8, z: a.spot.z, text: `${a.name} · ${Math.ceil(a.buryT)} s`, cls: 'buried' });
+      }
+    } else {
+      for (const a of this.ants) {
+        if (a === v) continue;
+        if (a.state === 'down') out.push({ x: a.x, y: a.y + 0.6, z: a.z, text: `${a.name} caída · ${Math.round(hyp(a, v))} m`, cls: 'down' });
+        if (a.state === 'carried') out.push({ x: a.x, y: a.y + 0.6, z: a.z, text: `${a.name} carregada`, cls: 'down' });
+        if (a.state === 'buried') out.push({ x: a.spot.x, y: a.spot.y + 0.8, z: a.spot.z, text: `${a.name} · ${Math.ceil(a.buryT)} s`, cls: 'buried' });
+      }
+    }
+    return out;
   }
 
   render(dt) {
@@ -527,14 +749,15 @@ export class Game {
     const monsterLocal = this.role === 'monster';
     for (const e of this.entities) {
       const mdl = e.model;
-      if (!e.alive) continue;
+      if (e.kind === 'ant' && (!e.inGame || e.state === 'buried')) { mdl.root.visible = false; continue; }
       mdl.root.visible = e !== v;
       mdl.root.position.set(e.x, e.y, e.z);
       mdl.root.rotation.y = e.yaw;
       mdl.animate(dt, e.speedNow, e.kind === 'ant' ? 9 : 3.5, e.kind === 'ant' ? 0.45 : 0.35);
       if (e.kind === 'ant') {
-        setXray(mdl, monsterLocal && this.now < e.revealUntil && hyp(e, v) < 30);
-        mdl.root.rotation.z = e.collecting ? Math.sin(this.now * 18) * 0.05 : 0;
+        setXray(mdl, monsterLocal && ((this.now < e.revealUntil && hyp(e, v) < 30) || e.state === 'down'));
+        mdl.root.rotation.z = e.state === 'down' ? 1.3 : e.state === 'carried' ? 1.6 + Math.sin(this.now * 14) * 0.25 : e.collecting || e.action ? Math.sin(this.now * 18) * 0.05 : 0;
+        if (e.state === 'carried') mdl.root.rotation.y = this.monster.yaw + Math.PI / 2;
       } else {
         setAlpha(mdl, !monsterLocal && e.camo ? 0.06 : 1);
         const s = e.atkT >= 0 ? Math.sin(e.atkT * Math.PI) : 0;
@@ -544,17 +767,27 @@ export class Game {
         if (mdl.hind) mdl.hind.forEach((h) => (h.rotation.x = e.dashT > 0 ? -0.8 : 0));
       }
     }
+    // buracos: marcação vermelha só para o monstro jogador
+    for (const s of this.spots) {
+      s.mark.visible = monsterLocal && !s.ant;
+      s.mark.material.opacity = this.local.carrying ? 0.75 + Math.sin(this.now * 6) * 0.2 : 0.25;
+    }
 
     // câmera
     const cam = this.camera;
     const bob = v.model ? Math.sin(v.model.walk) * (v.kind === 'ant' ? 0.025 : 0.05) * Math.min(v.speedNow / 3, 1) : 0;
-    cam.position.set(v.x, v.y + v.eye + bob, v.z);
+    let eye = v.eye;
+    if (v.state === 'down') eye = 0.18;
+    if (v.state === 'buried') eye = 0.12;
+    if (v.state === 'carried') eye = 0.15;
+    const vp = v.state === 'buried' ? v.spot : v;
+    cam.position.set(vp.x, (v.state === 'buried' ? v.spot.y : v.y) + eye + bob, vp.z);
     cam.rotation.y = v.yaw;
     cam.rotation.x = v === this.local ? v.pitch : 0;
-    const showVm = v === this.local && v.alive;
+    const showVm = v === this.local && (v.kind === 'monster' || v.alive);
     this.viewmodel.visible = showVm;
     if (showVm) {
-      if (v.kind === 'ant') animateViewmodel(this.viewmodel, v.collecting ? (this.now * 3) % 1 : 0, bob * 0.5);
+      if (v.kind === 'ant') animateViewmodel(this.viewmodel, v.collecting || v.action ? (this.now * 3) % 1 : 0, bob * 0.5);
       else {
         animateViewmodel(this.viewmodel, v.atkT >= 0 ? v.atkT : 0, bob * 0.5);
         if (this.viewmodel.userData.tongue) this.viewmodel.userData.tongue.userData.set(v.tongueT >= 0 ? Math.sin(v.tongueT * Math.PI) * v.tongueLen : 0);
@@ -562,7 +795,9 @@ export class Game {
     }
 
     // ovos
-    const aim = this.role === 'ant' && this.local.alive ? this.aimEgg(this.local) : null;
+    const L = this.local;
+    const help = this.role === 'ant' && L.alive ? this.rescueTarget(L) : null;
+    const aim = this.role === 'ant' && L.alive && !help ? this.aimEgg(L) : null;
     for (const egg of this.eggs) {
       if (egg.taken) continue;
       egg.outline.visible = egg === aim;
@@ -571,12 +806,13 @@ export class Game {
 
     // medo
     let fear = 0;
-    if (!monsterLocal && v.alive) {
+    if (!monsterLocal && v.inGame && v.state !== 'carried') {
       const d = hyp(v, this.monster);
       fear = this.monster.camo ? 0 : clamp(1 - d / TERROR_RADIUS, 0, 1);
     }
+    if (v.state === 'buried') fear = Math.max(fear, 1 - v.buryT / BURY_TIME);
     this.sfx.heart(dt, fear);
-    this.ui.updateHud(this, { aim, fear, viewer: v });
+    this.ui.updateHud(this, { aim, help, fear, viewer: v, markers: this.markers(v), camera: cam });
     this.renderer.render(this.scene, cam);
   }
 
