@@ -21,7 +21,7 @@ import { MatchEvents } from './events.js';
 import { Tutorial } from './tutorial.js';
 import { BurialTrails } from './trails.js';
 import { Ambience } from './themes.js';
-import { Juice } from './juice.js';
+import { Juice, Burst } from './juice.js';
 
 // deslizar, ovo pesado e fúria do monstro
 const SLIDE = { time: 0.6, cd: 2.2, mult: 1.75, cost: 0.8 };
@@ -154,6 +154,7 @@ export class Game {
     this.tut = tutorial ? new Tutorial(this, coarse) : null;
     this.trails = new BurialTrails(this);
     this.juice = new Juice(role);
+    this.burst = new Burst(this.scene, glowTexture());
     this.downs = [];
     setTimeout(() => ui.place(this.theme.name), 600);
     if (!tutorial) document.getElementById('tut').hidden = true;
@@ -359,6 +360,7 @@ export class Game {
     }
     e.model.eggMesh.visible = true;
     this.pts(e, 'obj', 150, 'Ovo pego');
+    this.burst.emit(egg.x, egg.floor + 0.4, egg.z, 0xffe9a8, 40, 2.5, 3.5);
     if (!this.firstEgg) { this.firstEgg = true; this.juice.banner('PRIMEIRO OVO!', this.role === 'ant' ? '#ffd34d' : '#ff6a50'); }
     if (this.role === 'monster') this.ui.toast('Um ovo foi roubado! A formiga está revelada.', 'bad');
     else this.ui.toast(e === this.local ? 'Você pegou um ovo! Leve até a Câmara da Rainha' : `${e.name} pegou um ovo`);
@@ -375,6 +377,7 @@ export class Game {
     if (this.role === 'monster') this.ui.toast(`Um ovo chegou na rainha (${this.eggsTaken}/${this.eggs.length})`, 'bad');
     else this.ui.toast(e === this.local ? `Ovo entregue à rainha! (${this.eggsTaken}/${this.eggs.length})` : `${e.name} entregou um ovo (${this.eggsTaken}/${this.eggs.length})`, 'good');
     this.pts(e, 'obj', 300, 'Ovo na rainha');
+    this.burst.emit(e.x, e.y + 0.6, e.z, 0xffd34d, 60, 3, 5);
     if (this.eggsTaken >= this.eggs.length) {
       this.powerExits();
       this.juice.banner(this.role === 'ant' ? 'SAÍDAS LIBERADAS!' : 'ELAS VÃO FUGIR!', this.role === 'ant' ? '#58ffc8' : '#ff5a4a', 'cavem uma saída no andar de cima');
@@ -1130,6 +1133,8 @@ export class Game {
     a.hp--;
     if (a === this.local) this.ui.flash();
     this.pts(m, 'bru', 200, 'Golpe certeiro');
+    this.burst.emit(a.x, a.y + 0.4, a.z, 0xff4a2a, 36, 4, 3);
+    if (m === this.local) this.ui.hitMark();
     this.hitstop(m === this.local || a === this.local ? 0.09 : 0);
     if (m.type === 'lacraia' && this.now < m.venomUntil) {
       a.poisonUntil = this.now + 30;
@@ -1187,11 +1192,12 @@ export class Game {
     a.state = 'down';
     a.downT = 0;
     this.pts(this.monster, 'caca', 400, `Derrubou ${a.name}`);
-    this.downs = this.downs.filter((t) => this.now - t < 25);
+    this.burst.emit(a.x, a.y + 0.4, a.z, 0xffd34d, 50, 5, 4);
+    this.downs = this.downs.filter((t) => this.now - t < 12);
     this.downs.push(this.now);
     if (!this.firstDown) { this.firstDown = true; this.juice.banner('PRIMEIRA QUEDA!', '#ff5a4a', a.name); }
     else if (this.downs.length === 2) this.juice.banner('QUEDA DUPLA!', '#ff5a4a');
-    else if (this.downs.length === 3) this.juice.banner('MASSACRE!', '#ff5a4a');
+    else if (this.downs.length === 3) { this.juice.banner('MASSACRE!', '#ff5a4a'); this.downs = []; }
     this.dropEgg(a);
     this.monster.calmSince = this.now;
     if (this.furyStep > 0 && this.role === 'monster') this.ui.toast('A fúria passou', '', 1.5);
@@ -1291,6 +1297,7 @@ export class Game {
     a.exhausted = false;
     if (by === this.local) { this.sfx.collect(); this.juice.banner('RESGATE!', '#58ffc8', a.name); }
     if (by && by !== a) this.pts(by, 'alt', 400, `Salvou ${a.name}`);
+    this.burst.emit(a.x, a.y + 0.4, a.z, 0x58ffc8, 40, 3, 4);
     this.ui.toast(by ? `${by.name === 'Você' ? 'Você salvou' : by.name + ' salvou'} ${a === this.local ? 'você' : a.name}!` : `${a === this.local ? 'Você se soltou' : a.name + ' se soltou'}!`, this.role === 'monster' ? 'bad' : 'good');
   }
 
@@ -1942,6 +1949,7 @@ export class Game {
     this.now += dt;
     this.events.update(dt);
     this.trails.update(dt);
+    this.burst.update(dt);
     this.ambience.update(dt, this.map, this.viewer(), this.now);
     this.tut && this.tut.update(dt);
     const fu = this.fury(), step = fu >= 1 ? 2 : fu >= 0.5 ? 1 : 0;

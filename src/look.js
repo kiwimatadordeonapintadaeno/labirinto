@@ -27,7 +27,7 @@ export class Look {
     const st = this.st;
     this.th = th;
     // visão do monstro: mundo quase sem cor, esverdeado e com borda colorida; as formigas em vermelho saltam
-    if (monsterView) this.post.set({ exposure: st.exposure ?? 1.15, ...(st.post || {}), pixel: 1, sat: 0.3, tint: 0xd8ffcc, aberr: 2.5, vignette: 0.95, contrast: 1.2, keepRed: 1 });
+    if (monsterView) this.post.set({ exposure: st.exposure ?? 1.15, ...(st.post || {}), pixel: 1, sat: 0.62, tint: 0xeaffe4, aberr: 2, vignette: 0.85, contrast: 1.15, keepRed: 1 });
     scene.fog.color.set(th ? th.fog : GAME.fog);
     scene.background = new THREE.Color(th ? th.fog : GAME.fog);
     hemi.color.set(th ? th.hemiSky : st.hemi[0]);

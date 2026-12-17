@@ -288,6 +288,13 @@ const ui = {
     void h.offsetWidth;
     h.classList.add('on');
   },
+  // marcador de acerto na mira (monstro)
+  hitMark() {
+    const c = $('cross');
+    c.classList.remove('hit');
+    void c.offsetWidth;
+    c.classList.add('hit');
+  },
   flash() {
     const f = $('flash');
     f.classList.remove('on');

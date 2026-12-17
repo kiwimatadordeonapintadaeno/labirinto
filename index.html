@@ -108,6 +108,11 @@ body.shake canvas#c{animation:shake .5s linear}
 #compass svg{width:34px;height:34px;filter:drop-shadow(0 0 6px var(--teal))}
 #cross{position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%)}
 #cross svg{width:100%;height:100%;overflow:visible}
+#cross::before,#cross::after{content:'';position:absolute;left:50%;top:50%;width:34px;height:4px;background:#ff4a2a;opacity:0;transform:translate(-50%,-50%) rotate(45deg);box-shadow:0 0 6px #000}
+#cross::after{transform:translate(-50%,-50%) rotate(-45deg)}
+#cross.hit::before{animation:hm .35s ease-out}#cross.hit::after{animation:hm2 .35s ease-out}
+@keyframes hm{0%{opacity:1;width:54px}100%{opacity:0;width:30px}}
+@keyframes hm2{0%{opacity:1;width:54px}100%{opacity:0;width:30px}}
 #prompt{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%);background:rgba(0,0,0,.55);padding:4px 14px;border-radius:8px;font-size:19px;white-space:nowrap;color:var(--egg)}
 #prompt:empty{display:none}
 #prompt svg{width:22px;height:22px;vertical-align:-5px;margin-right:6px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
