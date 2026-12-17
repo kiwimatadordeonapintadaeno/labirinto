@@ -11,15 +11,17 @@ Roda no navegador, no PC ou no celular, sem instalar nada. No menu, escolha **Jo
 ## Como jogar
 
 **Formigas**
-- Mire num ovo: ele ganha contorno amarelo. Segure **E** (ou o botão **Segure p/ coletar** no celular) até encher o anel.
-- Com os 7 ovos, dá para **cavar uma das 2 saídas** do andar de cima (segure E embaixo do tampão, 12 s; mais formigas cavam mais rápido). Quando a primeira abre, o formigueiro começa a **desabar**: 90 s para fugir, e quem ficar lá dentro é eliminada.
+- Mire num ovo: ele ganha contorno amarelo. Segure **E** (ou o botão **Coletar** no celular) até encher o anel.
+- O ovo é **pesado**: você anda mais devagar até levá-lo à **Câmara da Rainha** (um marcador mostra o caminho). Se cair no meio do caminho, o ovo fica no chão para alguém pegar.
+- Correndo, aperte **C** (ou **Deslizar** no celular) para **deslizar**: um arranque rápido que **desvia do golpe** do monstro.
+- Com os 7 ovos na rainha, dá para **cavar uma das 2 saídas** do andar de cima (segure E embaixo do tampão, 12 s; mais formigas cavam mais rápido). Quando a primeira abre, o formigueiro começa a **desabar**: 90 s para fugir, e quem ficar lá dentro é eliminada.
 - A **escotilha** abre para a última formiga que sobrar: é só pular nela. O monstro pode fechá-la (aí as saídas ficam liberadas e o desabamento começa).
 - Se a partida passar de 10 minutos, o formigueiro cede sozinho: começa o desabamento e a escotilha abre para todas.
 - Um golpe te deixa **ferida**; o segundo te **derruba**. Depois de cada golpe você ganha um pique de velocidade e alguns segundos de proteção.
 - Ferida, uma colega te **cura** (segure E perto dela, 8 s). Sozinha, dá para se curar devagar perto dos **fungos brilhantes** (25 s).
 - Caída, você rasteja. Uma colega pode te **levantar** (segure E perto de você).
 - O monstro te **carrega** até uma **parede marcada** e te **enterra** nela. Sozinha você **não consegue se soltar**: só uma colega pode te salvar.
-- As colegas podem **morder o monstro** enquanto ele carrega alguém (aperte E várias vezes / botão **Morder**). Com **15 mordidas** ele solta a formiga. Só dá para morder nessa hora.
+- As colegas podem **morder o monstro** enquanto ele carrega alguém (aperte E várias vezes / botão **Morder**). Com **15 mordidas** ele solta a formiga. Só dá para morder nessa hora. **Combo:** duas formigas mordendo juntas (menos de 1 s entre as mordidas) contam mordida dupla.
 - Enterrada, as outras têm **30 segundos para te desenterrar** (segure E no monte de terra na parede). Se ninguém vier, você é eliminada. Na 3ª vez que for enterrada, é eliminada na hora.
 - Quem é desenterrada ganha um **escudo de 15 s**: aguenta um golpe sem se ferir.
 - Andando contra um degrau ou abertura de até uns 2 m de altura, você **escala** (o monstro também).
@@ -27,7 +29,9 @@ Roda no navegador, no PC ou no celular, sem instalar nada. No menu, escolha **Jo
 - **Portas de folha** bloqueiam só o monstro (ele precisa clicar várias vezes para rasgar). **Gravetos** ficam encostados na parede: aperte E para derrubar. Se cair no monstro, ele fica tonto e solta quem estiver carregando; derrubado, o graveto tapa o túnel até o monstro quebrar.
 - **Montes de folhas secas** são esconderijos: E para entrar e sair. O monstro não te vê lá dentro, mas pode vasculhar o monte.
 - **Itens** (1 por vez, **F** ou botão para usar): Gota de melada (cura e enche o fôlego), Pedrinha (barulho longe para enganar o monstro), Seiva grudenta (poça que atrasa o monstro), Esporo luminoso (clarão que deixa o monstro tonto e faz soltar quem carrega) e Pá de quitina (cava e desenterra 2x mais rápido).
-- **Trilhas roxas de feromônio** marcam passagens estreitas: só formiga cabe ali. Use para despistar.
+- **Trilhas roxas de feromônio** marcam as **frestas**: só formiga cabe ali. **Trilhas cor de âmbar** marcam as **tocas**: formiga e monstro pequeno (lacraia e escorpião) passam.
+- Quando uma colega cai, é pega ou enterrada, aparece um aviso com **seta e distância** e ela pisca no minimapa. Levar um golpe mostra uma **seta vermelha** de onde ele veio.
+- Com o monstro chegando, a tela fica **vermelha e pulsa** no ritmo do coração, a luz dos fungos e a lanterna **falham** (às vezes a lanterna apaga) e dá para ouvir ele **respirando** e **arranhando a terra** do outro lado da parede, do lado certo.
 
 **Monstro**
 - Ataque com clique / botão **Atacar**. Se tiver uma formiga até uns 4,5 m na sua frente, o monstro dá um **bote** sozinho até ela. Errar custa só meio segundo.
@@ -39,6 +43,9 @@ Roda no navegador, no PC ou no celular, sem instalar nada. No menu, escolha **Jo
 - Formigas correndo, presas em teia ou roubando ovo aparecem em vermelho para você.
 - Formiga derrubada: chegue perto e aperte **E** (ou **Carregar**) para pegá-la. Os lugares de enterro nas paredes aparecem marcados em vermelho, com a distância e se ficam acima ou abaixo. Lá, aperte **E** (ou **Enterrar**).
 - Cuidado com as mordidas: cada uma te deixa um pouco mais lento, e na 15ª você solta a formiga. Atacar enquanto carrega também faz soltar.
+- **Fúria:** muito tempo sem derrubar ninguém deixa você mais rápido (até 25%). Volta ao normal quando derruba alguém.
+- **Porte:** monstros pequenos (lacraia, escorpião) passam nas tocas; os grandes (louva-a-deus, sapo) não cabem em alguns túneis e precisam dar a volta. Os médios (aranha, grilo, vespa) ficam no meio.
+- Sua visão é **esverdeada e quase sem cor**: as formigas reveladas aparecem em vermelho forte, e as pegadas soltam uma **fumacinha de cheiro**.
 - Vence se no máximo 1 formiga escapar.
 
 | Monstro | Habilidade (Q) | Habilidade 2 (R) | Passiva |
@@ -50,6 +57,14 @@ Roda no navegador, no PC ou no celular, sem instalar nada. No menu, escolha **Jo
 | Lacraia | **Investida**: dispara reto, rasga barreiras, atropela | **Veneno**: feridas ficam reveladas e sem cura por 30 s | **Muitas patas**: quebra barreiras com metade dos golpes |
 | Vespa | **Ferroada**: ferrão até 7 m | **Zumbido**: formigas a até 14 m ficam tontas e reveladas | **Voo**: não gruda na seiva, graveto não atordoa |
 | Escorpião | **Ferrão**: derruba uma formiga saudável de uma vez | **Couraça**: 7 s sem ficar tonto e sem contar mordidas | **Pinças**: mordidas não deixam ele lento carregando |
+
+**Eventos no meio da partida** (a partir de 1 min, mais ou menos a cada 1 min e meio): **desabamento** fecha um túnel com pedras por 45 s (o monstro quebra com 4 golpes); **a água sobe** no andar de baixo e deixa todo mundo lento por meio minuto; **a rainha chama** e aparece uma **geleia real** que cura e acelera a formiga que pegar.
+
+**Equilíbrio automático:** se o monstro ganhar 2 ou mais seguidas, as formigas ficam um pouco mais rápidas (4% por vitória a mais, até 12%); se as formigas ganharem seguidas, o monstro ganha o mesmo bônus.
+
+**Tutorial:** no menu, *Tutorial de formiga* e *Tutorial de monstro* ensinam o básico passo a passo numa partida de verdade; o perigo só começa no fim.
+
+Música: uma música tensa toca a partida inteira e fica mais alta quanto mais perto o monstro está. Nos menus fica em silêncio.
 
 Sustos: quando você cai ou é achada no esconderijo, a câmera vira para a cara do monstro. Perto dele toca a música de perseguição, e o subsolo tem gotas, terra caindo e arranhões ao longe.
 
@@ -82,7 +97,10 @@ O link acima é o GitHub Pages deste repositório, servido a partir do branch `f
 | `src/game.js` | Regras da partida: ovos, ataques, habilidades, obstáculos, esconderijos, itens, saídas, desabamento, câmera |
 | `src/ai.js` | Bots de formiga e de monstro |
 | `src/controls.js` | Teclado, mouse e toque |
-| `src/audio.js` | Sons gerados (coração, passos, efeitos, música de perseguição, ambiente) |
+| `src/audio.js` | Sons gerados (coração, passos, efeitos, música tensa e de perseguição, ambiente, sons com direção) |
+| `src/events.js` | Eventos no meio da partida (desabamento, água, geleia real) |
+| `src/tutorial.js` | Tutorial passo a passo de formiga e de monstro |
+| `src/look.js`, `src/styles.js`, `src/post.js` | Visual retrô de 32 bits, visão do monstro, tela vermelha de perigo; vitrine de estilos em `estilos.html` |
 | `src/main.js` | Menu, sorteio, HUD e laço principal |
 
 ## Multiplayer online (próximo passo)
