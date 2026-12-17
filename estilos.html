@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Formigueiro · Estilos visuais</title>
+<meta name="theme-color" content="#0b0604">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Eater&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0604;--card:#1a0e08;--line:#4a2e1a;--ink:#f1e6d4;--dim:#b9a58c;--egg:#ffd34d}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:500 17px/1.4 "Barlow Condensed",system-ui,sans-serif}
+header{max-width:1400px;margin:0 auto;padding:24px 18px 8px}
+h1{font-family:Eater,serif;font-weight:400;color:var(--egg);font-size:clamp(30px,5vw,48px);margin:0}
+header p{color:var(--dim);margin:6px 0 0;max-width:70ch}
+#prog{color:var(--egg);margin-top:8px}
+main{max-width:1400px;margin:0 auto;padding:12px 18px 40px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:zoom-in}
+.card img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#000}
+.card .t{padding:10px 12px 12px}
+.card b{font-size:21px;font-weight:700}
+.card b span{color:var(--egg);margin-right:6px}
+.card p{margin:2px 0 0;color:var(--dim);font-size:16px}
+#big{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;place-items:center;cursor:zoom-out;padding:12px;z-index:5}
+#big.on{display:grid}
+#big img{max-width:100%;max-height:calc(100vh - 70px)}
+#big div{text-align:center;margin-top:8px;font-size:20px}
+canvas{position:fixed;left:-99999px;top:0}
+body.solo canvas{position:static;display:block;width:100vw;height:auto}
+body.solo header,body.solo main{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Estilos visuais</h1>
+  <p>Os mesmos bonecos, na mesma pose, no salão da rainha, desenhados ao vivo pelo motor do jogo em cada estilo. Toque numa imagem para ver grande e me diga o número do estilo que tu quer (ou uma mistura, tipo "o contorno do 1 com a luz do 2").</p>
+  <div id="prog">Gerando as imagens...</div>
+</header>
+<main id="grid"></main>
+<div id="big"><div><img alt=""><div></div></div></div>
+<canvas id="c"></canvas>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+<script type="module">
+import { Showcase } from './src/showcase.js';
+import { STYLES } from './src/styles.js';
+
+const W = 1600, H = 900;
+const qs = new URLSearchParams(location.search);
+const show = new Showcase(document.getElementById('c'), W, H, Number(qs.get('seed')) || 11);
+window.__show = show;
+window.__STYLES = STYLES;
+
+// ?s=N mostra só um estilo, grande, no próprio canvas
+if (qs.has('s')) {
+  document.body.classList.add('solo');
+  show.shot(Number(qs.get('s')));
+} else {
+  const grid = document.getElementById('grid'), big = document.getElementById('big');
+  const done = [];
+  for (let i = 0; i < STYLES.length; i++) {
+    await new Promise((r) => requestAnimationFrame(r));
+    const st = STYLES[i];
+    const url = show.shot(i).toDataURL('image/jpeg', 0.9);
+    done.push(url);
+    const card = document.createElement('div');
+    card.className = 'card';
+    const n = i === 0 ? '' : `<span>${i}.</span>`;
+    card.innerHTML = `<img src="${url}" alt="${st.name}"><div class="t"><b>${n}${st.name}</b><p>${st.desc}</p></div>`;
+    card.onclick = () => {
+      big.querySelector('img').src = url;
+      big.querySelector('img + div').textContent = (i ? i + '. ' : '') + st.name;
+      big.classList.add('on');
+    };
+    grid.appendChild(card);
+    document.getElementById('prog').textContent = i < STYLES.length - 1 ? `Gerando as imagens... ${i + 1}/${STYLES.length}` : '';
+  }
+  big.onclick = () => big.classList.remove('on');
+  window.__urls = done;
+}
+</script>
+</body>
+</html>
