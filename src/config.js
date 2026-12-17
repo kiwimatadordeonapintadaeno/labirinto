@@ -7,8 +7,8 @@ export const ANT = {
   staminaRegen: 0.75,  // por segundo
   eye: 0.42,
   radius: 0.28,
-  hurtBoost: 1.4,      // velocidade extra logo após levar dano
-  hurtBoostTime: 4.5,
+  hurtBoost: 1.2,      // velocidade extra logo após levar dano
+  hurtBoostTime: 3,
   crawl: 0.7,          // rastejando depois de cair
 };
 
@@ -68,7 +68,13 @@ export const SPORE_STUN = 2.2;
 export const EGG_REACH = 2.3;       // distância máxima para mirar num ovo
 export const TERROR_RADIUS = 15;    // coração acelera quando o monstro está perto
 export const ESCAPE_RADIUS = 1.8;
-export const HIT_CD = 3.2;           // tempo do monstro se recuperar depois de acertar
+export const HIT_CD = 1.4;           // tempo do monstro se recuperar depois de acertar
+export const MISS_CD = 0.5;          // golpe no vazio
+export const LUNGE_RANGE = 4.5;      // ataque com formiga até essa distância na frente: o monstro dá um bote até ela
+export const LUNGE_SPEED = 13;
+export const PLAYER_MONSTER_SPEED = 1.1; // monstro jogador anda um pouco mais rápido
+export const TRACK_RANGE = 28;       // monstro vê pegadas vermelhas das formigas até essa distância
+export const TRACK_TIME = 7;         // segundos até a pegada sumir
 export const BOT_MONSTER_SPEED = 0.85;  // monstro controlado pelo computador é um pouco mais lento
 
 export const ANT_NAMES = ['Saúva', 'Tanajura', 'Lava-pés', 'Quenquém', 'Cortadeira'];

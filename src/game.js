@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { AntMap, TOP, LANDMARKS, LEVEL_NAMES, glowTexture } from './map.js';
 import { makeAnt, makeCocoon, makeWallMound, builders, makeViewmodel, animateViewmodel, setXray, setAlpha } from './models.js';
 import {
+  MISS_CD, LUNGE_RANGE, LUNGE_SPEED, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME,
   ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, MONSTERS,
   BURY_TIME, MAX_BURIALS, WIGGLE_PRESS, WIGGLE_DECAY, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
@@ -901,34 +902,86 @@ export class Game {
     if (this.now < m.atkReady) return;
     // carregando: atacar solta a formiga no chão (para se livrar de quem está mordendo)
     if (m.carrying) return this.dropCarried(m);
+    if (m.lungeT > 0) return;
     m.atkT = 0;
     this.near(m) && this.sfx.swing();
-    const range = m.def.range + (m.camo ? 0.9 : 0);
-    const fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
-    let best = null, bd = 1e9;
-    for (const a of this.ants) {
-      if (!a.alive || a.hidden) continue;
-      const d = hyp(a, m);
-      if (d > range + a.radius) continue;
-      const dot = ((a.x - m.x) * fx + (a.z - m.z) * fz) / Math.max(hyp2(a, m), 0.01);
-      if (dot < 0.35 || !this.map.sees(m, a)) continue;
-      if (d < bd) { bd = d; best = a; }
-    }
+    const range = this.reach(m);
+    const best = this.swingTarget(m, range, 0.35);
     if (best) {
-      this.damage(best, m);
-      m.atkReady = this.now + HIT_CD;
-      m.recoverUntil = this.now + 1.9;
+      m.yaw = yawTo(best.x - m.x, best.z - m.z);
+      this.finishSwing(m, best);
     } else {
-      m.atkReady = this.now + 0.9;
-      m.recoverUntil = this.now + 0.6;
+      // bote: formiga um pouco mais longe, na frente -> o monstro avança sozinho até ela
+      const far = this.swingTarget(m, range + LUNGE_RANGE, 0.55, true);
+      m.lungeTarget = far;
+      m.lungeT = far ? 0.4 : 0.14;
+      m.atkReady = this.now + 10; // resolvido quando o bote terminar
+      if (far) m.yaw = yawTo(far.x - m.x, far.z - m.z);
     }
     if (m.camo) this.endCamo(m);
   }
 
+  reach(m) {
+    return m.def.range + (m.camo ? 0.9 : 0);
+  }
+
+  swingTarget(m, range, cone, lunge = false) {
+    const fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
+    let best = null, bd = 1e9;
+    for (const a of this.ants) {
+      if (!a.alive || a.hidden) continue;
+      if (lunge && (a.state === 'down' || a.state === 'carried' || Math.abs(a.y - m.y) > 1.6)) continue;
+      const d = hyp(a, m);
+      if (d > range + a.radius) continue;
+      const dot = ((a.x - m.x) * fx + (a.z - m.z) * fz) / Math.max(hyp2(a, m), 0.01);
+      if (dot < cone || !this.map.sees(m, a)) continue;
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
+
+  finishSwing(m, a) {
+    m.lungeT = 0;
+    m.lungeTarget = null;
+    if (a) {
+      this.damage(a, m);
+      m.atkReady = this.now + HIT_CD;
+      m.recoverUntil = this.now + 0.7;
+    } else {
+      m.atkReady = this.now + MISS_CD;
+      m.recoverUntil = this.now + 0.2;
+    }
+  }
+
+  // pegadas vermelhas (só o monstro jogador vê)
+  footprint(a) {
+    if (!this.tracks) {
+      const geo = new THREE.CircleGeometry(0.09, 8);
+      geo.rotateX(-Math.PI / 2);
+      geo.scale(1, 1, 1.6);
+      this.tracks = [];
+      for (let i = 0; i < 240; i++) {
+        const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+        mesh.visible = false;
+        mesh.renderOrder = 5;
+        this.scene.add(mesh);
+        this.tracks.push({ mesh, t: -1e9 });
+      }
+      this.trackI = 0;
+    }
+    const tr = this.tracks[this.trackI++ % this.tracks.length];
+    a.stepSide = -(a.stepSide || 1);
+    const rx = -fwdZ(a.yaw), rz = fwdX(a.yaw);
+    tr.mesh.position.set(a.x + rx * 0.1 * a.stepSide, a.y + 0.04, a.z + rz * 0.1 * a.stepSide);
+    tr.mesh.rotation.y = a.yaw;
+    tr.t = this.now;
+    tr.run = a.running;
+  }
+
   damage(a, m) {
     if (this.now < a.safeUntil || !a.alive) return;
-    a.safeUntil = this.now + 3;
-    m.atkReady = Math.max(m.atkReady, this.now + 2.6);
+    a.safeUntil = this.now + 2;
+    m.atkReady = Math.max(m.atkReady, this.now + 1.3);
     if (this.now < a.shieldUntil) {
       a.shieldUntil = 0;
       a.boostUntil = this.now + ANT.hurtBoostTime;
@@ -1434,13 +1487,13 @@ export class Game {
         }
       }
     } else {
-      sp = e.def.speed * (e.ctrl ? BOT_MONSTER_SPEED : 1);
+      sp = e.def.speed * (e.ctrl ? BOT_MONSTER_SPEED : PLAYER_MONSTER_SPEED);
       if (e.carrying) sp *= CARRY_SPEED * (1 - 0.08 * Math.min(e.bites, 4));
       if (this.now < e.recoverUntil) sp *= 0.4;
       if (e.camo) sp *= 0.92;
       if (this.now < e.slowUntil) sp *= SAP_SLOW;
       const stunned = this.now < e.stunUntil;
-      if (stunned) sp = 0;
+      if (stunned) { sp = 0; if (e.lungeT > 0) this.finishSwing(e, null); }
       if (inp.attack) this.attack(e);
       if (inp.ability && !stunned) this.ability(e);
       if (inp.ability2 && !stunned) this.ability2(e);
@@ -1470,6 +1523,27 @@ export class Game {
       e.lift = Math.sin(Math.PI * (1 - Math.max(e.dashT, 0) / e.dashDur)) * e.dashLift;
       if (e.dashT <= 0) this.land(e);
     }
+    if (e.lungeT > 0) {
+      // bote do ataque: vai na direção da formiga (segue ela) e acerta ao alcançar
+      e.lungeT -= dt;
+      const t = e.lungeTarget;
+      const range = this.reach(e);
+      let dx = fwdX(e.yaw), dz = fwdZ(e.yaw), sp2 = 8;
+      if (t) {
+        const d = hyp2(t, e);
+        dx = (t.x - e.x) / Math.max(d, 0.01);
+        dz = (t.z - e.z) / Math.max(d, 0.01);
+        e.yaw = yawTo(dx, dz);
+        sp2 = LUNGE_SPEED;
+        if (d < range * 0.75 + t.radius) e.lungeT = 0;
+      }
+      vx = dx * sp2;
+      vz = dz * sp2;
+      if (e.lungeT <= 0) {
+        const hit = t && t.alive && !t.hidden && hyp(t, e) < range + t.radius + 0.3 && this.map.sees(e, t) ? t : this.swingTarget(e, range, 0.35);
+        this.finishSwing(e, hit);
+      }
+    }
     if (e.pullT > 0) {
       e.pullT -= dt;
       vx = e.pullVX; vz = e.pullVZ;
@@ -1480,6 +1554,7 @@ export class Game {
     e.stepT -= moved;
     if (e.stepT <= 0) {
       e.stepT = e.kind === 'ant' ? 0.6 : 1.1;
+      if (e.kind === 'ant' && this.role === 'monster' && !e.hidden && e.alive && e.state !== 'carried' && hyp(e, this.local) < TRACK_RANGE) this.footprint(e);
       const v = this.viewer();
       if (e === v || (e.kind === 'monster' && !e.camo && hyp(e, v) < 14) || (e.running && hyp(e, v) < 8)) this.sfx.step(e.kind === 'monster');
     }
@@ -1664,6 +1739,12 @@ export class Game {
       if (h.shake > 0) h.shake = Math.max(0, h.shake - dt);
       h.group.rotation.z = Math.sin(this.now * 40) * h.shake * 0.12;
     }
+    if (this.tracks)
+      for (const tr of this.tracks) {
+        const k = 1 - (this.now - tr.t) / TRACK_TIME;
+        tr.mesh.visible = k > 0;
+        if (k > 0) tr.mesh.material.opacity = k * (tr.run ? 0.95 : 0.6);
+      }
     // rainha respira
     if (this.map.queenModel) this.map.queenModel.root.scale.y = 5 * (1 + Math.sin(this.now * 0.9) * 0.025);
 
@@ -1718,7 +1799,12 @@ export class Game {
     const aim = this.role === 'ant' && L.alive && (!help || help.kind === 'selfheal') ? this.aimEgg(L) : null;
     for (const egg of this.eggs) {
       if (egg.taken) continue;
-      egg.outline.visible = egg === aim;
+      // monstro jogador vê os ovos através das paredes
+      const xr = this.role === 'monster';
+      egg.outline.visible = egg === aim || xr;
+      egg.outline.material.depthTest = !xr;
+      egg.outline.renderOrder = xr ? 9 : 0;
+      egg.halo.material.depthTest = !xr;
       egg.halo.material.opacity = 0.35 + Math.sin(this.now * 2 + egg.x) * 0.15;
     }
 

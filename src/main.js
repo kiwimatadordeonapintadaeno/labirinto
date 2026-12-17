@@ -5,6 +5,7 @@ import { Controls } from './controls.js';
 import { Sfx } from './audio.js';
 import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT, LEAF_HP, TWIG_HP, ITEMS } from './config.js';
 import { angDiff, yawTo } from './util.js';
+import { Minimap } from './minimap.js';
 
 const $ = (id) => document.getElementById(id);
 const coarse = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -38,13 +39,14 @@ const ui = {
     $('bSprint').classList.remove('on');
     $('hint').hidden = coarse;
     $('hint').innerHTML = ant
-      ? 'WASD mover · mouse olhar · Shift correr · segure E coletar / ajudar · F usar item · Esc pausa'
-      : 'WASD mover · mouse olhar · clique atacar · Q ou botão direito: ' + esc(g.monster.def.ability.name) + ' · R ou botão do meio: ' + esc(g.monster.def.ability2.name) + ' · E carregar / enterrar · Esc pausa';
+      ? 'WASD mover · mouse olhar · Shift correr · segure E coletar / ajudar · F usar item · M mapa · Esc pausa'
+      : 'WASD mover · mouse olhar · clique atacar · Q ou botão direito: ' + esc(g.monster.def.ability.name) + ' · R ou botão do meio: ' + esc(g.monster.def.ability2.name) + ' · E carregar / enterrar · M mapa · Esc pausa';
     clearTimeout(this.hintT);
     this.hintT = setTimeout(() => ($('hint').hidden = true), 12000);
   },
   updateHud(g, { aim, help, fear, viewer, markers, camera }) {
     const L = g.local;
+    minimap.draw(g, viewer.kind === 'ant' && viewer.state === 'buried' ? null : viewer);
     // ovos
     const es = `${g.eggsTaken}/${g.eggs.length}`;
     if (es !== this.sig.eggs) {
@@ -350,6 +352,8 @@ function start(role, type) {
     try { $('c').requestPointerLock()?.catch?.(() => {}); } catch {}
   }
   game = new Game({ renderer, ui, sfx, controls, role, monsterType: type, seed: (Math.random() * 1e9) | 0, onEnd: end });
+  minimap.build(game.map);
+  minimap.toggle(false);
   controls.reset();
   controls.enabled = true;
   running = true;
@@ -405,12 +409,16 @@ $('enMenu').onclick = toMenu;
 $('psGo').onclick = () => pause(false);
 $('psMenu').onclick = toMenu;
 $('bPause').onclick = () => pause(true);
+const minimap = new Minimap($('mini'), $('bigmap'));
+$('mini').onclick = () => running && minimap.toggle();
+$('bigmap').onclick = () => minimap.toggle(false);
 $('rtGo').onclick = () => show(null);
 document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && running && !paused && !coarse) pause(true);
 });
 addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && running) pause(!paused);
+  if (e.code === 'KeyM' && running && !paused) minimap.toggle();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause(true);

@@ -84,7 +84,10 @@ body.shake canvas#c{animation:shake .5s linear}
 #team .hurt{color:#ff9b7a}#team .down,#team .carried{color:#ff6a50}#team .buried{color:#ffd34d}#team .caught{color:#8a7a6a;text-decoration:line-through}#team .escaped{color:var(--teal)}
 #eggs{position:absolute;top:calc(10px + var(--st));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:5px;background:rgba(0,0,0,.45);padding:5px 12px;border-radius:999px;font-size:18px}
 #eggs svg{width:15px;height:19px}
-#compass{position:absolute;top:calc(62px + var(--st));right:calc(12px + var(--sr));display:flex;flex-direction:column;align-items:center;color:var(--teal);font-size:15px}
+#mini{position:absolute;top:calc(62px + var(--st));right:calc(10px + var(--sr));width:132px;height:132px;border-radius:50%;border:2px solid rgba(241,230,212,.35);pointer-events:auto;cursor:pointer}
+#bigmap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;background:rgba(0,0,0,.55);pointer-events:auto;z-index:5;color:#f1e6d4;font-size:13px}
+#bigmap[hidden]{display:none}
+#compass{position:absolute;top:calc(204px + var(--st));right:calc(12px + var(--sr));display:flex;flex-direction:column;align-items:center;color:var(--teal);font-size:15px}
 #compass svg{width:34px;height:34px;filter:drop-shadow(0 0 6px var(--teal))}
 #cross{position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%)}
 #cross svg{width:100%;height:100%;overflow:visible}
@@ -231,6 +234,8 @@ body.shake canvas#c{animation:shake .5s linear}
   <div id="team"></div>
   <div id="eggs"></div>
   <div id="collapse" hidden></div>
+  <canvas id="mini" width="132" height="132"></canvas>
+  <div id="bigmap" hidden><canvas></canvas><span>marrom: túneis · verde: rampas entre andares · roxo: passagem só de formiga · toque ou M para fechar</span></div>
   <div id="compass" hidden><svg viewBox="0 0 24 24" id="compassArrow"><path d="M12 2 L19 20 L12 16 L5 20Z" fill="currentColor"/></svg><span id="compassD"></span></div>
   <div id="cross"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="2.2" fill="rgba(241,230,212,.8)"/><circle id="ring" cx="22" cy="22" r="18" fill="none" stroke="#ffd34d" stroke-width="4" stroke-dasharray="113.1" stroke-dashoffset="113.1" transform="rotate(-90 22 22)"/></svg></div>
   <div id="prompt"></div>

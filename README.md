@@ -29,7 +29,9 @@ Roda no navegador, no PC ou no celular, sem instalar nada. Ao clicar em **Jogar*
 - **Trilhas roxas de feromônio** marcam passagens estreitas: só formiga cabe ali. Use para despistar.
 
 **Monstro**
-- Ataque com clique / botão **Atacar**. Habilidade com **Q** ou botão direito; segunda habilidade com **R** ou botão do meio (no celular, os dois botões de habilidade). Cada monstro também tem uma **passiva**.
+- Ataque com clique / botão **Atacar**. Se tiver uma formiga até uns 4,5 m na sua frente, o monstro dá um **bote** sozinho até ela. Errar custa só meio segundo.
+- Você vê **todos os ovos através das paredes** e as **pegadas vermelhas** das formigas (até 28 m, somem em 7 s).
+- Habilidade com **Q** ou botão direito; segunda habilidade com **R** ou botão do meio (no celular, os dois botões de habilidade). Cada monstro também tem uma **passiva**.
 - Portas de folha e gravetos derrubados: clique várias vezes para quebrar. Montes de folhas: **E** para vasculhar.
 - Formigas correndo, presas em teia ou roubando ovo aparecem em vermelho para você.
 - Formiga derrubada: chegue perto e aperte **E** (ou **Carregar**) para pegá-la. Os lugares de enterro nas paredes aparecem marcados em vermelho, com a distância e se ficam acima ou abaixo. Lá, aperte **E** (ou **Enterrar**).
@@ -47,6 +49,8 @@ Roda no navegador, no PC ou no celular, sem instalar nada. Ao clicar em **Jogar*
 | Escorpião | **Ferrão**: derruba uma formiga saudável de uma vez | **Couraça**: 7 s sem ficar tonto e sem contar mordidas | **Pinças**: quem ele carrega demora mais para se soltar |
 
 Sustos: quando você cai ou é achada no esconderijo, a câmera vira para a cara do monstro. Perto dele toca a música de perseguição, e o subsolo tem gotas, terra caindo e arranhões ao longe.
+
+O **minimapa** no canto direito gira junto com você e mostra o andar atual (verde = rampas, roxo = passagem só de formiga). **M** ou toque no minimapa abre o mapa dos 3 andares com os nomes das câmaras.
 
 Os marcadores na tela mostram setas **↑ / ↓** quando o objetivo está em outro andar, e a bússola diz "suba" ou "desça".
 
