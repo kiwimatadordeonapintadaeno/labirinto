@@ -41,6 +41,7 @@ export class Game {
     const v = monsterView ? VIEW.monster : VIEW.ant;
     scene.background = new THREE.Color(v.fogColor);
     scene.fog = new THREE.FogExp2(v.fogColor, v.fog);
+    this.baseFog = v.fog;
     scene.add(new THREE.HemisphereLight(0x6a5a50, 0x1a0e08, v.ambient));
 
     this.map = new AntMap(seed);
@@ -104,7 +105,7 @@ export class Game {
       radius: ANT.radius, eye: ANT.eye, hp: 2, state: 'ok',
       stamina: ANT.stamina, exhausted: false, boostUntil: -1e9, safeUntil: -1e9, stuckUntil: -1e9, revealUntil: -1e9, shieldUntil: -1e9,
       atkReady: 0, recoverUntil: 0, atkT: -1, abilityReady: 3, camo: false, camoUntil: 0,
-      dashT: 0, dashDur: 0.55, dashLift: 0.9, ability2Ready: 8, sprintUntil: -1e9, pullT: 0, stunUntil: -1e9, slowUntil: -1e9, item: null, tongueT: -1, tongueLen: 0, stepT: 0, speedNow: 0,
+      dashT: 0, dashDur: 0.55, dashLift: 0.9, ability2Ready: 8, sprintUntil: -1e9, chargeUntil: -1e9, venomUntil: -1e9, armorUntil: -1e9, poisonUntil: -1e9, dazeUntil: -1e9, pullT: 0, stunUntil: -1e9, slowUntil: -1e9, item: null, tongueT: -1, tongueLen: 0, stepT: 0, speedNow: 0,
       rescue: 0, heal: 0, wiggle: 0, hidden: null, buryT: 0, burials: 0, spot: null, action: null, biteReady: 0,
       // de pé e jogando (pode andar, coletar, ser atacada)
       get alive() { return this.state === 'ok' || this.state === 'hurt'; },
@@ -252,7 +253,7 @@ export class Game {
       let p = null, kind = null;
       if (a.state === 'down') { p = a; kind = 'lift'; }
       else if (a.state === 'buried') { p = a.spot; kind = 'dig'; }
-      else if (a.state === 'hurt') { p = a; kind = 'heal'; }
+      else if (a.state === 'hurt' && this.now >= a.poisonUntil) { p = a; kind = 'heal'; }
       if (!p) continue;
       const d = hyp(p, e) + (kind === 'heal' ? 0.6 : 0);
       if (d < bd) { bd = d; best = { kind, target: a }; }
@@ -266,7 +267,7 @@ export class Game {
     if (hd && !hd.ant && !this.aimEgg(e)) return { kind: 'hide', target: hd };
     const ex = this.exitAt(e);
     if (ex) return { kind: 'exitdig', target: ex };
-    if (e.state === 'hurt' && this.nearFungus(e)) return { kind: 'selfheal', target: e };
+    if (e.state === 'hurt' && this.now >= e.poisonUntil && this.nearFungus(e)) return { kind: 'selfheal', target: e };
     return null;
   }
 
@@ -439,7 +440,7 @@ export class Game {
     if (k === 'pa') { if (a === this.local) this.ui.toast('A pá funciona sozinha: cave uma saída ou desenterre alguém', '', 2.5); return; }
     a.item = null;
     if (k === 'mel') {
-      if (a.state === 'hurt') { a.state = 'ok'; a.hp = 2; a.heal = 0; }
+      if (a.state === 'hurt' && this.now >= a.poisonUntil) { a.state = 'ok'; a.hp = 2; a.heal = 0; }
       a.stamina = ANT.stamina;
       a.exhausted = false;
       if (a === this.local) { this.sfx.collect(); this.ui.toast('Melada: curada e com fôlego', 'good', 2); }
@@ -473,7 +474,7 @@ export class Game {
       if (a === this.local) this.ui.flashWhite?.();
       const vx = m.x - a.x, vz = m.z - a.z, d = Math.hypot(vx, vz);
       const facing = (vx * fwdX(a.yaw) + vz * fwdZ(a.yaw)) / Math.max(d, 0.01) > 0.55;
-      if (d < 4.5 && facing && Math.abs(m.y - a.y) < 2 && this.map.sees(a, m)) {
+      if (d < 4.5 && facing && Math.abs(m.y - a.y) < 2 && this.map.sees(a, m) && !this.stunImmune(m, false)) {
         m.stunUntil = this.now + SPORE_STUN;
         if (m.camo) this.endCamo(m);
         if (m === this.local) this.ui.flashWhite?.();
@@ -692,7 +693,9 @@ export class Game {
     const m = this.monster;
     const vx = m.x - b.x, vz = m.z - b.z;
     const hitM = Math.abs(m.y - b.y) < 2 && Math.abs(vx * b.dx + vz * b.dz) < 1.7 && Math.abs(vx * b.dz - vz * b.dx) < b.half;
-    if (hitM) {
+    if (hitM && this.stunImmune(m, true)) {
+      if (m === this.local) this.ui.toast(m.type === 'vespa' ? 'Voou por cima do graveto' : 'A couraça aguentou', 'good', 1.5);
+    } else if (hitM) {
       m.stunUntil = this.now + TWIG_STUN;
       if (m.camo) this.endCamo(m);
       if (m === this.local) this.ui.flash();
@@ -715,7 +718,7 @@ export class Game {
   hitBlocker(m, b) {
     if (this.now < b.nextHit) return;
     b.nextHit = this.now + BREAK_CD;
-    b.hp--;
+    b.hp -= m.type === 'lacraia' ? 2 : 1; // passiva Muitas patas
     m.atkT = 0;
     this.near(b) && (b.kind === 'leaf' ? this.sfx.web() : this.sfx.swing());
     if (b.mesh) b.mesh.scale.set(1, 0.4 + 0.6 * (b.hp / LEAF_HP), 1);
@@ -934,6 +937,11 @@ export class Game {
     }
     a.hp--;
     if (a === this.local) this.ui.flash();
+    if (m.type === 'lacraia' && this.now < m.venomUntil) {
+      a.poisonUntil = this.now + 30;
+      a.revealUntil = this.now + 8;
+      if (a === this.local) this.ui.toast('Envenenada! Sem cura por 30 s', 'bad', 3);
+    }
     if (this.near(a)) this.sfx.hit();
     if (a.hp <= 0) return this.knockDown(a);
     a.state = 'hurt';
@@ -1044,6 +1052,11 @@ export class Game {
   }
 
   heal(a, by) {
+    if (this.now < a.poisonUntil) {
+      a.heal = 0;
+      if (a === this.local || by === this.local) this.ui.toast('Envenenada: não dá para curar ainda', 'bad', 2);
+      return;
+    }
     a.state = 'ok';
     a.hp = 2;
     a.heal = 0;
@@ -1076,6 +1089,10 @@ export class Game {
     if (this.now < a.biteReady || !m.carrying) return;
     a.biteReady = this.now + BITE_CD;
     if (this.now - m.lastBite > 10) m.bites = 0;
+    if (this.now < m.armorUntil) {
+      if (a === this.local) this.ui.toast('A couraça segura a mordida!', 'bad', 1);
+      return;
+    }
     m.bites++;
     m.lastBite = this.now;
     if (this.near(a)) this.sfx.hit();
@@ -1134,6 +1151,27 @@ export class Game {
         m.recoverUntil = this.now + 1.2;
       }
       m.abilityReady = this.now + cd;
+    } else if (m.type === 'lacraia') {
+      m.chargeUntil = this.now + 2.2;
+      this.near(m) && this.sfx.charge();
+      m.abilityReady = this.now + cd;
+    } else if (m.type === 'vespa') {
+      this.near(m) && this.sfx.sting2();
+      const t = this.lineTarget(m, 7, 0.6);
+      m.atkT = 0;
+      if (t) { this.damage(t, m); m.recoverUntil = this.now + 0.8; }
+      m.abilityReady = this.now + cd;
+    } else if (m.type === 'escorpiao') {
+      this.near(m) && this.sfx.swing();
+      m.atkT = 0;
+      const t = this.lineTarget(m, 2.8, 0.9);
+      if (t) {
+        this.damage(t, m);
+        // ferrão: um segundo golpe na hora (escudo aguenta só o primeiro)
+        if (t.alive) { t.safeUntil = 0; this.damage(t, m); }
+        m.recoverUntil = this.now + 1.6;
+      }
+      m.abilityReady = this.now + cd;
     } else if (m.type === 'grilo') {
       m.dashT = m.dashDur = 0.55;
       m.dashLift = 0.9;
@@ -1145,6 +1183,23 @@ export class Game {
   }
 
   // passivas
+  stunImmune(m, twig) { return this.now < m.armorUntil || (twig && m.type === 'vespa'); }
+
+  // formiga mais perto numa linha reta à frente (ferroada, ferrão)
+  lineTarget(m, len, width) {
+    const fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
+    let best = null, ba = 1e9;
+    for (const a of this.ants) {
+      if (!a.alive || a.hidden) continue;
+      const vx = a.x - m.x, vz = a.z - m.z;
+      const along = vx * fx + vz * fz, perp = Math.abs(vx * fz - vz * fx);
+      if (along < 0.2 || along > len || perp > width || Math.abs(a.y - m.y) > 1.6) continue;
+      if (!this.map.sees(m, a) || along >= ba) continue;
+      ba = along; best = a;
+    }
+    return best;
+  }
+
   bitesToDrop() { return this.monster.type === 'sapo' ? 7 : BITES_TO_DROP; }
   terrorRadius() { return TERROR_RADIUS * (this.monster.type === 'louva' ? 0.55 : 1); }
   // grilo sente formigas perto mesmo através das paredes
@@ -1152,7 +1207,7 @@ export class Game {
 
   // segunda habilidade (R / botão do meio / botão Hab. 2)
   ability2(m) {
-    if (this.now < m.ability2Ready || m.carrying) return;
+    if (this.now < m.ability2Ready || (m.carrying && m.type !== 'escorpiao')) return;
     const d = m.def.ability2;
     m.ability2Ready = this.now + d.cd;
     const fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
@@ -1178,6 +1233,23 @@ export class Game {
         a.revealUntil = this.now + 3;
         if (a === this.local) this.ui.toast('Coaxo! O chão treme e você ficou lenta', 'bad', 2);
       }
+    } else if (m.type === 'lacraia') {
+      m.venomUntil = this.now + 10;
+      this.near(m) && this.sfx.camo();
+      if (m === this.local) this.ui.toast('Garras com veneno por 10 s', 'good', 2);
+    } else if (m.type === 'vespa') {
+      this.sfx.buzz();
+      for (const a of this.ants) {
+        if (!a.alive || a.hidden || hyp(a, m) > 14) continue;
+        a.dazeUntil = this.now + 4;
+        a.slowUntil = this.now + 2;
+        a.revealUntil = this.now + 4;
+        if (a === this.local) this.ui.toast('Zumbido! Você ficou tonta', 'bad', 2);
+      }
+    } else if (m.type === 'escorpiao') {
+      m.armorUntil = this.now + 7;
+      this.near(m) && this.sfx.hit();
+      if (m === this.local) this.ui.toast('Couraça ativa por 7 s', 'good', 2);
     } else if (m.type === 'grilo') {
       m.sprintUntil = this.now + 4;
       this.near(m) && this.sfx.jump();
@@ -1268,7 +1340,7 @@ export class Game {
     if (e.kind === 'ant') {
       // estados em que a formiga não anda de pé
       if (e.state === 'carried') {
-        e.wiggle = Math.max(0, e.wiggle - WIGGLE_DECAY * dt) + (inp.presses || 0) * WIGGLE_PRESS;
+        e.wiggle = Math.max(0, e.wiggle - WIGGLE_DECAY * dt) + (inp.presses || 0) * WIGGLE_PRESS * (this.monster.type === 'escorpiao' ? 0.65 : 1);
         if (e.wiggle >= 1) {
           this.dropFree(e);
           this.ui.toast(`${e === this.local ? 'Você se soltou' : e.name + ' se soltou'} do monstro!`, this.role === 'monster' ? 'bad' : 'good');
@@ -1365,6 +1437,17 @@ export class Game {
       if (inp.ability && !stunned) this.ability(e);
       if (inp.ability2 && !stunned) this.ability2(e);
       if (this.now < e.sprintUntil) sp *= 1.35;
+      if (this.now < e.chargeUntil) {
+        // investida: anda sempre para frente, rasga barreiras, atropela
+        sp *= 2;
+        inp.mz = 1;
+        inp.mx = 0;
+        mx = 0; mz = 1;
+        const b = this.blockerAhead(e, 1.2);
+        if (b) { b.hp = 1; b.nextHit = 0; this.hitBlocker(e, b); }
+        const a = this.lineTarget(e, e.radius + 0.9, 0.7);
+        if (a) { this.damage(a, e); e.chargeUntil = 0; e.recoverUntil = this.now + 1.2; }
+      }
       if ((inp.interact || inp.presses) && !stunned) this.monsterAct(e);
       if (e.camo && this.now > e.camoUntil) this.endCamo(e);
       if (e.atkT >= 0) { e.atkT += dt / 0.3; if (e.atkT >= 1) e.atkT = -1; }
@@ -1456,7 +1539,7 @@ export class Game {
     // seiva grudenta
     for (const p of [...this.puddles]) {
       if (this.now > p.until) { this.scene.remove(p.mesh); this.puddles.splice(this.puddles.indexOf(p), 1); continue; }
-      if (hyp(m, p) < 1.1) {
+      if (hyp(m, p) < 1.1 && m.type !== 'vespa') {
         m.slowUntil = this.now + SAP_TIME;
         this.scene.remove(p.mesh);
         this.puddles.splice(this.puddles.indexOf(p), 1);
@@ -1559,6 +1642,8 @@ export class Game {
         mdl.body.rotation.x = -s * 0.15;
         if (mdl.tongue) mdl.tongue.userData.set(e.tongueT >= 0 ? Math.sin(e.tongueT * Math.PI) * e.tongueLen : 0);
         if (mdl.hind) mdl.hind.forEach((h) => (h.rotation.x = e.dashT > 0 ? -0.8 : 0));
+        if (mdl.wings) mdl.wings.forEach((w, i) => (w.rotation.z = Math.sin(this.now * 60 + i * Math.PI) * 0.35));
+        if (mdl.tail) mdl.tail.rotation.x = e.atkT >= 0 ? -Math.sin(e.atkT * Math.PI) * 0.5 : 0;
       }
     }
     // lugares de enterro: marcação vermelha só para o monstro jogador
@@ -1574,6 +1659,8 @@ export class Game {
     // rainha respira
     if (this.map.queenModel) this.map.queenModel.root.scale.y = 5 * (1 + Math.sin(this.now * 0.9) * 0.025);
 
+    // zumbido da vespa: visão escurece
+    this.scene.fog.density = this.baseFog * (v.kind === 'ant' && this.now < v.dazeUntil ? 2.6 : 1);
     // câmera
     const cam = this.camera;
     const bob = v.model ? Math.sin(v.model.walk) * (v.kind === 'ant' ? 0.025 : 0.05) * Math.min(v.speedNow / 3, 1) : 0;

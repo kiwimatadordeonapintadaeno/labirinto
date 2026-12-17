@@ -366,6 +366,7 @@ export class MonsterBot {
     // carregando: levar à parede marcada mais próxima e enterrar
     if (m.carrying) {
       // muitas mordidas: larga e bate em quem está mordendo
+      if (m.type === 'escorpiao' && m.bites > 0 && g.now >= m.ability2Ready) inp.ability2 = true;
       if (m.bites >= 3 && g.ants.some((a) => a.alive && hyp(a, m) < 2.2)) { inp.attack = true; return inp; }
       const s = g.nearestFreeSpot(m);
       if (!s) return inp;
@@ -430,11 +431,18 @@ export class MonsterBot {
       if (m.type === 'sapo' && los && d > 3 && d < 8.5 && fa < 0.1) inp.ability = true;
       if (m.type === 'grilo' && clear && d > 4.5 && d < 9.5 && fa < 0.15) inp.ability = true;
       if (m.type === 'louva' && m.camo && d < 2.6) inp.attack = true;
+      if (g.now >= m.abilityReady) {
+        if (m.type === 'lacraia' && clear && d > 3 && d < 10 && fa < 0.12) inp.ability = true;
+        if (m.type === 'vespa' && los && d > 2.4 && d < 6.8 && fa < 0.1) inp.ability = true;
+        if (m.type === 'escorpiao' && d < 2.7 && fa < 0.25) { inp.ability = true; inp.attack = false; }
+      }
       // segunda habilidade
       if (g.now >= m.ability2Ready) {
         if (m.type === 'louva' && clear && d > 2.6 && d < 5 && fa < 0.15) inp.ability2 = true;
         if (m.type === 'sapo' && d < 8 && Math.abs(best.y - m.y) < 2) inp.ability2 = true;
         if (m.type === 'grilo' && d > 5) inp.ability2 = true;
+        if (m.type === 'lacraia' && d < 6) inp.ability2 = true;
+        if (m.type === 'vespa' && d < 12) inp.ability2 = true;
       }
     } else {
       if (this.searchGoal) {

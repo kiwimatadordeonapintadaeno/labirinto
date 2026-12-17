@@ -1,4 +1,4 @@
-// Modelos 3D feitos de primitivas: formiga, aranha, louva-a-deus, sapo, grilo,
+// Modelos 3D feitos de primitivas: formiga, aranha, louva-a-deus, sapo, grilo, lacraia, vespa, escorpião,
 // e as "mãos" de primeira pessoa (antenas, presas, garras...). Todos olham para -Z.
 import * as THREE from 'three';
 
@@ -260,7 +260,98 @@ function makeCricket() {
   return finish(root, body, legs, { hind });
 }
 
-export const builders = { aranha: makeSpider, louva: makeMantis, sapo: makeFrog, grilo: makeCricket };
+// ---------- LACRAIA ----------
+function makeCentipede() {
+  const root = new THREE.Group(), body = new THREE.Group();
+  root.add(body);
+  const shell = mat(0x8a2a14, { roughness: 0.3, metalness: 0.2 });
+  const band = mat(0x2a0e06, { roughness: 0.4 });
+  const legM = mat(0xd88a3a, { roughness: 0.5 });
+  const legs = [];
+  const N = 11;
+  for (let i = 0; i < N; i++) {
+    const z = -0.7 + i * 0.32, k = 1 - i / (N * 1.6);
+    blob(i % 2 ? band : shell, V(0, 0.32, z), [0.32 * k, 0.16 * k, 0.2], body);
+    for (const s of [-1, 1]) leg(legM, V(s * 0.25 * k, 0.3, z), [V(s * 0.35, 0.05, -0.05), V(s * 0.55, -0.3, -0.1)], 0.025, body, legs, (i % 2) * Math.PI + (s > 0 ? Math.PI / 2 : 0));
+  }
+  // cabeça com garras venenosas e antenas
+  blob(shell, V(0, 0.34, -1.0), [0.3, 0.15, 0.22], body);
+  const arms = [];
+  for (const s of [-1, 1]) {
+    const f = new THREE.Group();
+    f.position.set(s * 0.16, 0.26, -1.15);
+    chain(mat(0x1a0804, { roughness: 0.2 }), [V(0, 0, 0), V(s * 0.12, 0, -0.18), V(-s * 0.06, 0, -0.32)], 0.04, f, true);
+    body.add(f);
+    arms.push(f);
+    chain(legM, [V(s * 0.08, 0.42, -1.15), V(s * 0.3, 0.7, -1.5), V(s * 0.5, 0.6, -2.0)], 0.014, body);
+    blob(mat(0x000000, { emissive: 0x401000 }), V(s * 0.17, 0.42, -1.12), [0.04, 0.04, 0.04], body);
+  }
+  return finish(root, body, legs, { arms });
+}
+
+// ---------- VESPA ----------
+function makeWasp() {
+  const root = new THREE.Group(), body = new THREE.Group();
+  root.add(body);
+  const yellow = mat(0xe8b818, { roughness: 0.35 });
+  const black = mat(0x14100a, { roughness: 0.4 });
+  // corpo flutua (ela voa)
+  for (let i = 0; i < 4; i++) blob(i % 2 ? black : yellow, V(0, 1.15 - i * 0.03, 0.35 + i * 0.2), [0.3 - i * 0.04, 0.28 - i * 0.04, 0.16], body);
+  seg(black, V(0, 1.06, 1.0), V(0, 0.98, 1.3), 0.05, body, true);
+  blob(black, V(0, 1.25, -0.15), [0.24, 0.22, 0.3], body);
+  blob(yellow, V(0, 1.3, -0.62), [0.22, 0.24, 0.18], body);
+  const eye = mat(0x301008, { emissive: 0x501000, emissiveIntensity: 0.8, roughness: 0.1 });
+  const legs = [], wings = [];
+  const wingM = mat(0xd8e8ff, { transparent: true, opacity: 0.35, roughness: 0.1, side: THREE.DoubleSide });
+  for (const s of [-1, 1]) {
+    blob(eye, V(s * 0.16, 1.33, -0.68), [0.08, 0.15, 0.09], body);
+    seg(black, V(s * 0.08, 1.14, -0.76), V(s * 0.02, 1.0, -0.82), 0.03, body, true);
+    chain(black, [V(s * 0.06, 1.45, -0.7), V(s * 0.2, 1.65, -0.9), V(s * 0.3, 1.6, -1.15)], 0.012, body);
+    const w = new THREE.Group();
+    w.position.set(s * 0.15, 1.42, -0.15);
+    const wm = blob(wingM, V(s * 0.45, 0, 0.2), [0.5, 0.02, 0.18], w);
+    wm.rotation.y = s * 0.35;
+    body.add(w);
+    wings.push(w);
+    [-0.3, -0.1, 0.1].forEach((k, i) => leg(black, V(s * 0.12, 1.05, k), [V(s * 0.25, -0.3, -0.05), V(s * 0.3, -0.7, 0.15)], 0.02, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI));
+  }
+  return finish(root, body, legs, { wings });
+}
+
+// ---------- ESCORPIÃO ----------
+function makeScorpion() {
+  const root = new THREE.Group(), body = new THREE.Group();
+  root.add(body);
+  const shell = mat(0x5a3a5a, { roughness: 0.3, metalness: 0.25 });
+  const dark = mat(0x2a1a2a, { roughness: 0.4 });
+  blob(shell, V(0, 0.42, 0), [0.45, 0.2, 0.7], body);
+  blob(dark, V(0, 0.48, -0.55), [0.35, 0.16, 0.25], body);
+  // cauda curvada por cima com ferrão
+  const tail = new THREE.Group();
+  body.add(tail);
+  const pts = [V(0, 0.45, 0.6), V(0, 0.7, 1.0), V(0, 1.1, 1.2), V(0, 1.5, 1.05), V(0, 1.7, 0.7), V(0, 1.6, 0.4)];
+  for (let i = 0; i < pts.length - 1; i++) {
+    seg(i % 2 ? dark : shell, pts[i], pts[i + 1], 0.13 - i * 0.015, tail);
+    blob(shell, pts[i + 1], [0.12 - i * 0.012, 0.12 - i * 0.012, 0.12 - i * 0.012], tail);
+  }
+  seg(mat(0xd0a020, { emissive: 0x402000 }), V(0, 1.6, 0.4), V(0, 1.35, 0.25), 0.05, tail, true);
+  const legs = [], arms = [];
+  for (const s of [-1, 1]) {
+    blob(mat(0x000000, { emissive: 0x300030 }), V(s * 0.08, 0.6, -0.68), [0.04, 0.04, 0.04], body);
+    const a = new THREE.Group();
+    a.position.set(s * 0.3, 0.45, -0.6);
+    chain(shell, [V(0, 0, 0), V(s * 0.3, 0.05, -0.35), V(s * 0.15, 0.08, -0.75)], 0.07, a);
+    blob(dark, V(s * 0.15, 0.08, -0.95), [0.15, 0.1, 0.25], a);
+    seg(dark, V(s * 0.2, 0.08, -1.1), V(s * 0.08, 0.08, -1.35), 0.05, a, true);
+    seg(dark, V(s * 0.08, 0.08, -1.1), V(s * 0.0, 0.08, -1.3), 0.04, a, true);
+    body.add(a);
+    arms.push(a);
+    for (let i = 0; i < 4; i++) leg(dark, V(s * 0.35, 0.4, -0.3 + i * 0.22), [V(s * 0.45, 0.15, -0.1 + i * 0.05), V(s * 0.75, -0.4, -0.2 + i * 0.12)], 0.035, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
+  }
+  return finish(root, body, legs, { arms, tail });
+}
+
+export const builders = { aranha: makeSpider, louva: makeMantis, sapo: makeFrog, grilo: makeCricket, lacraia: makeCentipede, vespa: makeWasp, escorpiao: makeScorpion };
 
 // ---------- PRIMEIRA PESSOA ----------
 export function makeViewmodel(kind) {
@@ -316,6 +407,39 @@ export function makeViewmodel(kind) {
       g.add(f);
       parts.push(f);
     }
+  } else if (kind === 'lacraia') {
+    const d = mat(0x1a0804, { roughness: 0.2 });
+    const l = mat(0xd88a3a, { roughness: 0.5 });
+    for (const s of [-1, 1]) {
+      const f = new THREE.Group();
+      f.position.set(s * 0.2, -0.3, -0.34);
+      chain(d, [V(0, 0, 0), V(s * 0.12, 0, -0.2), V(-s * 0.1, 0.02, -0.36)], 0.035, f, true);
+      g.add(f);
+      parts.push(f);
+      chain(l, [V(s * 0.1, 0.1, -0.3), V(s * 0.4, 0.4, -1.0), V(s * 0.7, 0.3, -2.0)], 0.01, g);
+    }
+  } else if (kind === 'vespa') {
+    const b = mat(0x14100a, { roughness: 0.4 });
+    for (const s of [-1, 1]) {
+      const f = new THREE.Group();
+      f.position.set(s * 0.28, -0.32, -0.32);
+      chain(b, [V(0, 0, 0), V(s * 0.05, -0.1, -0.3), V(-s * 0.04, -0.2, -0.45)], 0.025, f, true);
+      g.add(f);
+      parts.push(f);
+      chain(b, [V(s * 0.08, 0.2, -0.3), V(s * 0.25, 0.45, -0.9), V(s * 0.4, 0.4, -1.4)], 0.01, g);
+    }
+  } else if (kind === 'escorpiao') {
+    const sh = mat(0x5a3a5a, { roughness: 0.3, metalness: 0.25 });
+    const dk = mat(0x2a1a2a, { roughness: 0.4 });
+    for (const s of [-1, 1]) {
+      const f = new THREE.Group();
+      f.position.set(s * 0.36, -0.36, -0.4);
+      blob(sh, V(0, 0, -0.1), [0.12, 0.08, 0.2], f);
+      seg(dk, V(s * 0.05, 0, -0.25), V(-s * 0.05, 0, -0.45), 0.045, f, true);
+      seg(dk, V(-s * 0.05, 0, -0.25), V(-s * 0.1, 0, -0.4), 0.035, f, true);
+      g.add(f);
+      parts.push(f);
+    }
   }
   g.userData.parts = parts;
   g.userData.kind = kind;
@@ -334,6 +458,9 @@ export function animateViewmodel(vm, t, bob) {
       p.position.z = -0.3 - strike * 0.35;
     } else if (k === 'aranha') {
       p.rotation.x = -strike * 0.9;
+      p.position.z = -0.34 - strike * 0.25;
+    } else if (k === 'lacraia' || k === 'vespa' || k === 'escorpiao') {
+      p.rotation.y = s * strike * 0.6;
       p.position.z = -0.34 - strike * 0.25;
     } else if (k === 'grilo') {
       p.rotation.x = strike * 0.8;

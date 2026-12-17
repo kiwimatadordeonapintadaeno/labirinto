@@ -123,5 +123,8 @@ export class Sfx {
   spore() { this.noise(0.5, 3000, 0.25, 0.8); this.tone(1200, 0.4, 'sine', 0.12, -700); }
   croak() { this.tone(95, 0.5, 'sawtooth', 0.35, 30); this.tone(80, 0.45, 'square', 0.2, 20, 0.45); this.noise(0.9, 150, 0.4, 0.8); }
   vibrate() { for (let i = 0; i < 6; i++) this.tone(180 + i * 15, 0.12, 'triangle', 0.08, 40, i * 0.07); }
+  charge() { this.noise(0.8, 400, 0.35, 0.6); for (let i = 0; i < 10; i++) this.noise(0.04, 2500, 0.08, 4, i * 0.07); }
+  sting2() { this.tone(1800, 0.12, 'sawtooth', 0.1, -900); this.noise(0.15, 3000, 0.15, 3); }
+  buzz() { this.tone(210, 1.4, 'sawtooth', 0.12, 20); this.tone(214, 1.4, 'sawtooth', 0.1, -15); }
   sting() { this.tone(70, 1.4, 'sawtooth', 0.35, -30); this.noise(0.8, 200, 0.3, 0.6); }
 }

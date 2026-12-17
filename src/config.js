@@ -111,5 +111,32 @@ export const MONSTERS = {
     passive: { name: 'Antenas', desc: 'Sente formigas a até 7 m, mesmo atrás das paredes.' },
     color: '#c58b4f',
   },
+  lacraia: {
+    name: 'Lacraia',
+    tagline: 'Comprida e cheia de patas, atropela tudo pelo túnel.',
+    speed: 3.9, eye: 0.85, radius: 0.5, range: 1.9,
+    ability: { name: 'Investida', cd: 11, desc: 'Dispara reto por 2 s, rasgando barreiras na hora e acertando quem estiver no caminho.' },
+    ability2: { name: 'Veneno', cd: 22, desc: 'Por 10 s, quem ela ferir fica envenenada: revelada e sem poder se curar por 30 s.' },
+    passive: { name: 'Muitas patas', desc: 'Quebra portas de folha e gravetos com metade dos golpes.' },
+    color: '#d0502a',
+  },
+  vespa: {
+    name: 'Vespa',
+    tagline: 'Voa baixo pelos túneis e ferroa de longe.',
+    speed: 4.2, eye: 1.5, radius: 0.45, range: 1.8,
+    ability: { name: 'Ferroada', cd: 9, desc: 'Dispara o ferrão até 7 m à frente.' },
+    ability2: { name: 'Zumbido', cd: 20, desc: 'Formigas a até 14 m ficam tontas (lentas e com a visão escura) e reveladas por 4 s.' },
+    passive: { name: 'Voo', desc: 'Não gruda na seiva e não fica tonta com graveto.' },
+    color: '#f0c020',
+  },
+  escorpiao: {
+    name: 'Escorpião',
+    tagline: 'Blindado, com pinças e um ferrão que derruba de uma vez.',
+    speed: 3.6, eye: 0.8, radius: 0.55, range: 2.0,
+    ability: { name: 'Ferrão', cd: 14, desc: 'Golpe de ferrão de 2,8 m: uma formiga saudável cai na hora.' },
+    ability2: { name: 'Couraça', cd: 25, desc: 'Por 7 s não fica tonto e as mordidas não contam.' },
+    passive: { name: 'Pinças', desc: 'Quem ele carrega demora mais para se soltar se debatendo.' },
+    color: '#b080c0',
+  },
 };
 export const MONSTER_KEYS = Object.keys(MONSTERS);
