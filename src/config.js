@@ -36,15 +36,6 @@ export const VIEW = {
 
 export const EGGS = 7;
 export const EGG_TIME = 13;         // segundos segurando para coletar um ovo (sozinha)
-// Skill check durante a coleta: um ponteiro gira e a formiga aperta na hora certa
-export const CHECK = {
-  time: 1.15,         // segundos para o ponteiro dar a volta
-  zone: 0.12,         // tamanho da faixa boa (fração da volta)
-  great: 0.035,       // começo da faixa = acerto ótimo
-  greatBonus: 0.04,   // progresso extra no acerto ótimo
-  failLoss: 0.08,     // progresso perdido ao errar
-  gapMin: 3, gapMax: 7, // intervalo entre checks
-};
 // Fim de jogo
 export const EXIT_DIG_TIME = 12;     // segurar E para cavar o tampão de uma saída (sozinha)
 export const COLLAPSE_TIME = 90;     // depois da 1ª saída aberta (ou escotilha fechada), tudo desaba

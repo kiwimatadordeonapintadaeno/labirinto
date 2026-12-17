@@ -10,7 +10,7 @@ import { makeAnt, makeCocoon, makeWallMound, builders, makeViewmodel, animateVie
 import {
   ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, MONSTERS,
   BURY_TIME, MAX_BURIALS, WIGGLE_PRESS, WIGGLE_DECAY, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
-  BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD, CHECK,
+  BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
   ITEMS, ITEM_COUNT, SAP_SLOW, SAP_TIME, SPORE_STUN, HIDES, HIDE_REACH, SEARCH_MISS_CD, LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN, BREAK_CD,
   EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, HATCH_REACH,
 } from './config.js';
@@ -105,7 +105,7 @@ export class Game {
       stamina: ANT.stamina, exhausted: false, boostUntil: -1e9, safeUntil: -1e9, stuckUntil: -1e9, revealUntil: -1e9, shieldUntil: -1e9,
       atkReady: 0, recoverUntil: 0, atkT: -1, abilityReady: 3, camo: false, camoUntil: 0,
       dashT: 0, pullT: 0, stunUntil: -1e9, slowUntil: -1e9, item: null, tongueT: -1, tongueLen: 0, stepT: 0, speedNow: 0,
-      rescue: 0, heal: 0, wiggle: 0, hidden: null, check: null, nextCheck: 0, wasCollecting: null, buryT: 0, burials: 0, spot: null, action: null, biteReady: 0,
+      rescue: 0, heal: 0, wiggle: 0, hidden: null, buryT: 0, burials: 0, spot: null, action: null, biteReady: 0,
       // de pé e jogando (pode andar, coletar, ser atacada)
       get alive() { return this.state === 'ok' || this.state === 'hurt'; },
       // ainda na partida (pode ser salva)
@@ -546,7 +546,6 @@ export class Game {
     h.ant = a;
     a.hidden = h;
     a.collecting = a.action = null;
-    a.check = null;
     a.x = h.x; a.y = h.y; a.z = h.z;
     a.yaw = yawTo(h.nx, h.nz);
     h.shake = 0.5;
@@ -1247,7 +1246,6 @@ export class Game {
         return;
       }
       if (inp.use && e.alive) this.useItem(e);
-      e.wasCollecting = e.collecting;
       e.collecting = null;
       e.action = null;
       if (e.state === 'down') {
@@ -1288,10 +1286,8 @@ export class Game {
           const eg = e.collecting;
           eg.progress += dt / EGG_TIME;
           if (e === this.local && Math.random() < dt * 4) this.sfx.collectTick();
-          this.skillCheck(e, inp);
           if (eg.progress >= 1) this.takeEgg(eg, e);
         }
-        if (!e.collecting) e.check = null;
         if (e.action) {
           const { kind, target: t } = e.action;
           if (e === this.local && Math.random() < dt * 4) this.sfx.collectTick();
@@ -1350,42 +1346,6 @@ export class Game {
       e.stepT = e.kind === 'ant' ? 0.6 : 1.1;
       const v = this.viewer();
       if (e === v || (e.kind === 'monster' && !e.camo && hyp(e, v) < 14) || (e.running && hyp(e, v) < 8)) this.sfx.step(e.kind === 'monster');
-    }
-  }
-
-  // skill check na coleta: o ponteiro gira, aperte (Espaço / clique / botão) dentro da faixa
-  skillCheck(e, inp) {
-    const eg = e.collecting;
-    if (e.wasCollecting !== eg) { e.check = null; e.nextCheck = this.now + 1.2 + this.R() * 2.5; }
-    if (!e.check) {
-      if (this.now < e.nextCheck) return;
-      const zone = 0.4 + this.R() * 0.42;
-      // bot: acerta quase sempre, às vezes ótimo, às vezes erra
-      const r = Math.random();
-      const botAt = r < 0.14 ? zone + CHECK.great / 2 : r < 0.9 ? zone + CHECK.zone * 0.6 : null;
-      e.check = { t0: this.now, zone, botAt };
-      if (e === this.local) this.sfx.checkWarn();
-      return;
-    }
-    const c = e.check, p = (this.now - c.t0) / CHECK.time;
-    const press = e.ctrl ? c.botAt !== null && p >= c.botAt : inp.attack;
-    if (!press && p < 1) return;
-    const at = press ? p : 1;
-    e.check = null;
-    e.nextCheck = this.now + CHECK.gapMin + this.R() * (CHECK.gapMax - CHECK.gapMin);
-    if (at >= c.zone && at <= c.zone + CHECK.great) {
-      eg.progress += CHECK.greatBonus;
-      if (e === this.local) { this.sfx.checkGood(true); this.ui.toast('Ótimo!', 'good', 1); }
-    } else if (at >= c.zone && at <= c.zone + CHECK.zone) {
-      if (e === this.local) this.sfx.checkGood(false);
-    } else {
-      // erro: o ovo racha e faz barulho, o monstro escuta
-      eg.progress = Math.max(0, eg.progress - CHECK.failLoss);
-      e.revealUntil = this.now + 4;
-      this.eggEvent = { t: this.now, x: eg.x, y: eg.floor, z: eg.z };
-      if (this.near(e)) this.sfx.checkFail();
-      if (e === this.local) this.ui.toast('Errou! A casca estalou e fez barulho', 'bad', 2);
-      else if (this.role === 'monster') this.ui.toast(`Barulho de ovo! ${e.name} está revelada`, 'good', 2);
     }
   }
 

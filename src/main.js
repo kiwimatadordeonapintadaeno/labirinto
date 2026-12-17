@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Game } from './game.js';
 import { Controls } from './controls.js';
 import { Sfx } from './audio.js';
-import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT, CHECK, LEAF_HP, TWIG_HP, ITEMS } from './config.js';
+import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT, LEAF_HP, TWIG_HP, ITEMS } from './config.js';
 import { angDiff, yawTo } from './util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -37,7 +37,7 @@ const ui = {
     $('bSprint').classList.remove('on');
     $('hint').hidden = coarse;
     $('hint').innerHTML = ant
-      ? 'WASD mover · mouse olhar · Shift correr · segure E coletar / ajudar · F usar item · Espaço no skill check · Esc pausa'
+      ? 'WASD mover · mouse olhar · Shift correr · segure E coletar / ajudar · F usar item · Esc pausa'
       : 'WASD mover · mouse olhar · clique atacar · Q ou botão direito: ' + esc(g.monster.def.ability.name) + ' · E carregar / enterrar · Esc pausa';
     clearTimeout(this.hintT);
     this.hintT = setTimeout(() => ($('hint').hidden = true), 12000);
@@ -153,7 +153,6 @@ const ui = {
     $('bCollect').hidden = !coarse || !btn;
     if (btn && $('bCollect').textContent !== btn) $('bCollect').textContent = btn;
     $('prompt').textContent = prompt;
-    this.drawCheck(g);
     // marcadores no mundo (formigas precisando de ajuda, buracos para o monstro)
     this.drawMarks(markers, camera);
     // medo
@@ -191,21 +190,6 @@ const ui = {
     const cl = g.collapseEnd !== null && isFinite(g.collapseEnd) ? Math.max(0, g.collapseEnd - g.now) : null;
     $('collapse').hidden = cl === null;
     if (cl !== null) $('collapse').textContent = `Desabamento · ${Math.floor(cl / 60)}:${String(Math.floor(cl % 60)).padStart(2, '0')}`;
-  },
-  // skill check: faixa boa (branca), faixa ótima (amarela) e ponteiro vermelho girando
-  drawCheck(g) {
-    const c = g.role === 'ant' && g.local.alive ? g.local.check : null;
-    $('check').hidden = !c;
-    $('bCheck').hidden = !c || !coarse;
-    if (!c) return;
-    const C = 2 * Math.PI * 40;
-    $('ckZone').style.strokeDasharray = `${CHECK.zone * C} ${C}`;
-    $('ckZone').style.strokeDashoffset = -c.zone * C;
-    $('ckGreat').style.strokeDasharray = `${CHECK.great * C} ${C}`;
-    $('ckGreat').style.strokeDashoffset = -c.zone * C;
-    const p = Math.min((g.now - c.t0) / CHECK.time, 1);
-    $('ckNeedle').setAttribute('transform', `rotate(${p * 360} 50 50)`);
-    $('prompt').textContent = coarse ? 'Toque AGORA! na faixa' : 'Espaço (ou clique) na faixa!';
   },
   drawMarks(list, cam) {
     const box = $('marks');
@@ -277,7 +261,6 @@ const controls = new Controls($('c'), ui);
 controls.bindHold($('bCollect'), 'interact');
 controls.bindTap($('bSprint'), 'sprint');
 controls.bindTap($('bAttack'), 'attack');
-controls.bindTap($('bCheck'), 'attack');
 controls.bindTap($('bUse'), 'use');
 controls.bindTap($('bAbility'), 'ability');
 

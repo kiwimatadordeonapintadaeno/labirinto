@@ -114,9 +114,6 @@ export class Sfx {
     this.tone(220, 1.2, 'sawtooth', 0.2, -170);
     this.noise(1.0, 300, 0.4, 0.5);
   }
-  checkWarn() { this.tone(1400, 0.07, 'square', 0.07); }
-  checkGood(great) { this.tone(great ? 1500 : 1100, 0.09, 'triangle', 0.1, 200); }
-  checkFail() { this.noise(0.5, 700, 0.35, 1.2); this.tone(160, 0.5, 'sawtooth', 0.15, -60); }
   rumble(v = 0.4) { this.noise(1.6, 90, v, 0.7); this.noise(0.5, 300, v * 0.4, 1, 0.3); }
   hatch() { this.tone(260, 0.5, 'triangle', 0.15, 120); this.noise(0.4, 900, 0.15, 2); }
   pickup() { this.tone(700, 0.08, 'triangle', 0.1, 300); }

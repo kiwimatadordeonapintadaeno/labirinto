@@ -107,9 +107,6 @@ h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);tex
 #btns #bCollect.on{background:var(--egg);color:#1c1005}
 #btns #bAbility[disabled]{opacity:.45}
 #bPause{position:absolute;top:calc(10px + var(--st));right:calc(12px + var(--sr));width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.45);pointer-events:auto;font-size:18px}
-#check{position:absolute;left:50%;top:50%;width:150px;height:150px;transform:translate(-50%,-50%)}
-#check svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 0 4px #000)}
-#btns #bCheck{position:fixed;right:calc(130px + var(--sr));bottom:calc(150px + var(--sb));width:110px;height:110px;border-color:#fff;background:rgba(255,211,77,.35);font-size:22px;color:#fff}
 #hint{position:absolute;left:calc(14px + var(--sl));bottom:calc(14px + var(--sb));max-width:min(300px,30vw);color:var(--dim);font-size:15px;text-align:left;background:rgba(0,0,0,.4);padding:6px 10px;border-radius:8px;font-weight:500}
 
 @media (max-width:760px){#menu .wrap{grid-template-columns:minmax(0,1fr)}h1{font-size:clamp(36px,10vw,64px)}}
@@ -234,7 +231,6 @@ h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);tex
   <div id="collapse" hidden></div>
   <div id="compass" hidden><svg viewBox="0 0 24 24" id="compassArrow"><path d="M12 2 L19 20 L12 16 L5 20Z" fill="currentColor"/></svg><span id="compassD"></span></div>
   <div id="cross"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="2.2" fill="rgba(241,230,212,.8)"/><circle id="ring" cx="22" cy="22" r="18" fill="none" stroke="#ffd34d" stroke-width="4" stroke-dasharray="113.1" stroke-dashoffset="113.1" transform="rotate(-90 22 22)"/></svg></div>
-  <div id="check" hidden><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="none" stroke="rgba(241,230,212,.55)" stroke-width="3"/><circle id="ckZone" cx="50" cy="50" r="40" fill="none" stroke="#f1e6d4" stroke-width="9" transform="rotate(-90 50 50)"/><circle id="ckGreat" cx="50" cy="50" r="40" fill="none" stroke="#ffd34d" stroke-width="11" transform="rotate(-90 50 50)"/><line id="ckNeedle" x1="50" y1="50" x2="50" y2="4" stroke="#e0392b" stroke-width="3.5" stroke-linecap="round"/></svg></div>
   <div id="prompt"></div>
   <div id="toasts"></div>
   <div id="meter" hidden><i></i></div>
@@ -242,7 +238,6 @@ h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);tex
   <div id="abil" hidden></div>
   <div id="joy" hidden><i></i></div>
   <div id="btns">
-    <button id="bCheck" hidden>Agora!</button>
     <button id="bCollect" hidden>Segure p/ coletar</button>
     <button id="bUse" hidden>Usar</button>
     <button id="bSprint" hidden>Correr</button>
