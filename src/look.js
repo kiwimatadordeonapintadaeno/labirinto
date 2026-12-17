@@ -25,6 +25,8 @@ export class Look {
   // luz e neblina do estilo
   setup(scene, hemi, lamp, monsterView) {
     const st = this.st;
+    // visão do monstro: mundo quase sem cor, esverdeado e com borda colorida; as formigas em vermelho saltam
+    if (monsterView) this.post.set({ exposure: st.exposure ?? 1.15, ...(st.post || {}), pixel: 1, sat: 0.3, tint: 0xd8ffcc, aberr: 2.5, vignette: 0.95, contrast: 1.2, keepRed: 1 });
     scene.fog.color.set(GAME.fog);
     scene.background = new THREE.Color(GAME.fog);
     hemi.color.set(st.hemi[0]);
@@ -84,11 +86,20 @@ export class Look {
     mesh.userData.looked = true;
   }
 
+  // luzes do mapa (fungos): guarda a força de cada uma para poderem piscar
   mapLights(scene, before) {
+    const out = [];
     for (const o of scene.children) {
       if (before.has(o)) continue;
-      o.traverse((l) => { if (l.isLight) l.intensity *= this.st.lampScale ?? 1; });
+      o.traverse((l) => {
+        if (!l.isLight) return;
+        l.intensity *= this.st.lampScale ?? 1;
+        l.userData.base = l.intensity;
+        l.userData.pos = l.getWorldPosition(new THREE.Vector3());
+        out.push(l);
+      });
     }
+    return out;
   }
 
   resize() {

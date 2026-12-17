@@ -5,7 +5,7 @@ import * as THREE from 'three';
 export const POST_DEFAULTS = {
   exposure: 1.15, contrast: 1, bright: 0, sat: 1, mode: 0, poster: 0, pixel: 1,
   edge: 0, edgeColor: 0x000000, edgeDepth: 0.06, edgeTint: 0, halftone: 0, hatch: 0,
-  paper: 0, grain: 0, vignette: 0.6, scan: 0, bloom: 0, aberr: 0, wobble: 0, scratch: 0,
+  paper: 0, grain: 0, vignette: 0.6, scan: 0, bloom: 0, aberr: 0, wobble: 0, scratch: 0, tint: 0xffffff, keepRed: 0,
 };
 
 const frag = /* glsl */ `
@@ -13,9 +13,9 @@ const frag = /* glsl */ `
 uniform sampler2D tColor, tDepth;
 uniform vec2 res;
 uniform float near, far, time;
-uniform float exposure, contrast, bright, sat, poster, pixel, edge, edgeDepth, edgeTint, halftone, hatch, paper, grain, vignette, scan, bloom, aberr, wobble, scratch;
+uniform float exposure, contrast, bright, sat, poster, pixel, edge, edgeDepth, edgeTint, halftone, hatch, paper, grain, vignette, scan, bloom, aberr, wobble, scratch, keepRed;
 uniform int mode;
-uniform vec3 edgeColor;
+uniform vec3 edgeColor, tint;
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -54,7 +54,11 @@ void main() {
   }
   c = (c - 0.5) * contrast + 0.5 + bright;
   float l = lum(c);
+  vec3 o = c;
   c = mix(vec3(l), c, sat);
+  // vermelho forte não perde a cor (formigas no raio-x do monstro)
+  float rd = keepRed * smoothstep(0.42, 0.62, o.r - max(o.g, o.b));
+  c = mix(c, o * vec3(1.35, 0.6, 0.55), rd);
   if (poster > 0.0) c = floor(c * poster + 0.5) / poster;
   c = clamp(c, 0.0, 1.0);
   l = lum(c);
@@ -112,6 +116,7 @@ void main() {
   if (scan > 0.0) c *= 1.0 - scan * (0.5 + 0.5 * sin(fc.y * 3.14159 * 0.5));
   if (grain > 0.0) c += (hash(fc + fract(time) * 100.0) - 0.5) * grain;
   vec2 q = vUv - 0.5;
+  c *= mix(tint, vec3(1.0), rd);
   c *= 1.0 - vignette * smoothstep(0.35, 0.85, length(q * vec2(res.x / res.y, 1.0) * 0.8));
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
@@ -128,7 +133,7 @@ export class Post {
       tColor: { value: this.rt.texture }, tDepth: { value: this.rt.depthTexture }, res: { value: new THREE.Vector2(w, h) },
       near: { value: 0.05 }, far: { value: 90 }, time: { value: 0 },
     };
-    for (const [k, v] of Object.entries(POST_DEFAULTS)) this.uniforms[k] = { value: k === 'edgeColor' ? new THREE.Color(v) : v };
+    for (const [k, v] of Object.entries(POST_DEFAULTS)) this.uniforms[k] = { value: k === 'edgeColor' || k === 'tint' ? new THREE.Color(v) : v };
     this.mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -157,7 +162,7 @@ export class Post {
   set(p) {
     const all = { ...POST_DEFAULTS, ...p };
     for (const [k, v] of Object.entries(all)) {
-      if (k === 'edgeColor') this.uniforms.edgeColor.value.set(v);
+      if (k === 'edgeColor' || k === 'tint') this.uniforms[k].value.set(v);
       else this.uniforms[k].value = v;
     }
   }

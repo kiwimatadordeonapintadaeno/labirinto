@@ -55,7 +55,7 @@ export class Game {
     scene.add(mapMesh);
     const before = new Set(scene.children);
     this.map.decorate(scene);
-    look.mapLights(scene, before);
+    this.mapLights = look.mapLights(scene, before);
 
     this.camera = new THREE.PerspectiveCamera(monsterView ? 80 : 74, innerWidth / innerHeight, 0.03, 90);
     this.camera.rotation.order = 'YXZ';
@@ -64,6 +64,10 @@ export class Game {
     lamp.position.set(0, 0.15, 0);
     this.camera.add(lamp);
     look.setup(scene, hemi, lamp, monsterView);
+    this.lamp = lamp;
+    lamp.userData.base = lamp.intensity;
+    this.blackUntil = 0;
+    this.blackNext = 0;
 
     // ---- entidades ----
     const map = this.map, sp = map.spawnRoom;
@@ -988,12 +992,18 @@ export class Game {
       geo.rotateX(-Math.PI / 2);
       geo.scale(1, 1, 1.6);
       this.tracks = [];
+      const glow = glowTexture();
       for (let i = 0; i < 240; i++) {
         const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0, depthWrite: false, fog: false }));
         mesh.visible = false;
         mesh.renderOrder = 5;
         this.scene.add(mesh);
-        this.tracks.push({ mesh, t: -1e9 });
+        // cheiro: fumacinha que sobe da pegada
+        const puff = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xff5a2a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+        puff.visible = false;
+        puff.renderOrder = 6;
+        this.scene.add(puff);
+        this.tracks.push({ mesh, puff, t: -1e9 });
       }
       this.trackI = 0;
     }
@@ -1002,6 +1012,9 @@ export class Game {
     const rx = -fwdZ(a.yaw), rz = fwdX(a.yaw);
     tr.mesh.position.set(a.x + rx * 0.1 * a.stepSide, a.y + 0.04, a.z + rz * 0.1 * a.stepSide);
     tr.mesh.rotation.y = a.yaw;
+    tr.puff.position.copy(tr.mesh.position);
+    tr.y0 = tr.mesh.position.y;
+    tr.wob = Math.random() * 6;
     tr.t = this.now;
     tr.run = a.running;
   }
@@ -1866,9 +1879,35 @@ export class Game {
     if (D.t <= 0) D.pts.visible = false;
   }
 
+  // luz que falha: fungos e lanterna piscam com o monstro perto; às vezes a lanterna apaga
+  flicker(dt, v) {
+    const m = this.monster, now = this.now;
+    const fl = (o, k) => {
+      o.userData.ft = (o.userData.ft || 0) - dt;
+      if (o.userData.ft <= 0) {
+        o.userData.ft = 0.04 + Math.random() * 0.12;
+        o.userData.fv = Math.random() < k * 0.55 ? 0.08 + Math.random() * 0.3 : 1 - Math.random() * k * 0.35;
+      }
+      return o.userData.fv ?? 1;
+    };
+    for (const l of this.mapLights) {
+      const p = l.userData.pos, k = m.camo ? 0 : clamp(1 - Math.hypot(p.x - m.x, p.y - m.y, p.z - m.z) / 14, 0, 1);
+      l.intensity = l.userData.base * (k > 0 ? fl(l, k) : 1);
+    }
+    const lamp = this.lamp;
+    if (this.role === 'monster') { lamp.intensity = lamp.userData.base; return; }
+    const k = m.camo || !v.inGame ? 0 : clamp(1 - hyp(v, m) / 12, 0, 1);
+    if (k > 0.45 && now > this.blackNext) {
+      this.blackUntil = now + 0.7 + Math.random() * 1.3;
+      this.blackNext = now + 9 + Math.random() * 10;
+    }
+    lamp.intensity = lamp.userData.base * (now < this.blackUntil ? 0.03 : k > 0 ? fl(lamp, k) : 1);
+  }
+
   render(dt) {
     const v = this.viewer();
     this.stepDirt(dt);
+    this.flicker(dt, v);
     const monsterLocal = this.role === 'monster';
     for (const e of this.entities) {
       const mdl = e.model;
@@ -1906,8 +1945,15 @@ export class Game {
     if (this.tracks)
       for (const tr of this.tracks) {
         const k = 1 - (this.now - tr.t) / TRACK_TIME;
-        tr.mesh.visible = k > 0;
-        if (k > 0) tr.mesh.material.opacity = k * (tr.run ? 0.95 : 0.6);
+        tr.mesh.visible = tr.puff.visible = k > 0;
+        if (k > 0) {
+          tr.mesh.material.opacity = k * (tr.run ? 0.7 : 0.45);
+          const u = 1 - k;
+          tr.puff.position.y = tr.y0 + 0.15 + u * 1.1;
+          tr.puff.position.x += Math.sin(this.now * 2 + tr.wob) * dt * 0.15;
+          tr.puff.scale.setScalar(0.35 + u * 0.9);
+          tr.puff.material.opacity = Math.min(1, u * 8) * k * (tr.run ? 0.55 : 0.35);
+        }
       }
     // rainha respira
     if (this.map.queenModel) this.map.queenModel.root.scale.y = 5 * (1 + Math.sin(this.now * 0.9) * 0.025);
