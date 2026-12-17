@@ -3,24 +3,30 @@
 export const ANT = {
   walk: 3.4,
   sprint: 4.6,
-  stamina: 4,          // segundos de corrida
-  staminaRegen: 0.6,   // por segundo
+  stamina: 5,          // segundos de corrida
+  staminaRegen: 0.75,  // por segundo
   eye: 0.42,
   radius: 0.28,
   hurtBoost: 1.4,      // velocidade extra logo após levar dano
-  hurtBoostTime: 3.5,
+  hurtBoostTime: 4.5,
   crawl: 0.7,          // rastejando depois de cair
 };
 
 // Enterro e resgate
 export const BURY_TIME = 30;      // segundos enterrada até ser eliminada
 export const MAX_BURIALS = 3;     // na 3ª vez que é enterrada, a formiga é eliminada na hora
-export const WIGGLE_TIME = 14;    // segundos se debatendo até escapar do monstro
-export const LIFT_TIME = 4;       // segurar para levantar uma formiga caída
-export const DIG_TIME = 3.5;      // segurar para desenterrar
+export const WIGGLE_PRESS = 1 / 34; // quanto cada aperto de E solta a formiga carregada
+export const WIGGLE_DECAY = 0.03;   // por segundo, se parar de se debater
+export const LIFT_TIME = 3.5;      // segurar para levantar uma formiga caída
+export const DIG_TIME = 3;        // segurar para desenterrar
 export const RESCUE_REACH = 1.8;
 export const CARRY_SPEED = 0.9;   // monstro carregando anda um pouco mais devagar
-export const BURIAL_SPOTS = 8;
+export const BURIAL_SPOTS = 10;     // lugares nas paredes onde o monstro pode enterrar
+export const BITES_TO_DROP = 5;     // mordidas no monstro (carregando) para ele soltar a formiga
+export const BITE_CD = 0.55;        // intervalo mínimo entre mordidas de uma formiga
+export const HEAL_TIME = 8;         // colega curando uma formiga ferida
+export const SELF_HEAL_TIME = 25;   // se curando sozinha perto de fungos brilhantes
+export const SHIELD_TIME = 15;      // formiga desenterrada aguenta 1 golpe nesse tempo
 
 // Visão: neblina e luz de cada lado (formiga enxerga 3x, monstro 2x a versão inicial)
 export const VIEW = {
@@ -29,11 +35,12 @@ export const VIEW = {
 };
 
 export const EGGS = 7;
-export const EGG_TIME = 16;         // segundos segurando para coletar um ovo (sozinha)
+export const EGG_TIME = 13;         // segundos segurando para coletar um ovo (sozinha)
 export const EGG_REACH = 2.3;       // distância máxima para mirar num ovo
 export const TERROR_RADIUS = 15;    // coração acelera quando o monstro está perto
 export const ESCAPE_RADIUS = 1.8;
-export const BOT_MONSTER_SPEED = 0.9;  // monstro controlado pelo computador é um pouco mais lento
+export const HIT_CD = 3.2;           // tempo do monstro se recuperar depois de acertar
+export const BOT_MONSTER_SPEED = 0.85;  // monstro controlado pelo computador é um pouco mais lento
 
 export const ANT_NAMES = ['Saúva', 'Tanajura', 'Lava-pés', 'Quenquém', 'Cortadeira'];
 export const ANT_COLORS = [0xe8b04a, 0x6fc3df, 0xd46a8c, 0x9bd46a, 0xb48cff];
@@ -42,28 +49,28 @@ export const MONSTERS = {
   aranha: {
     name: 'Aranha',
     tagline: 'Arma armadilhas de teia nos túneis.',
-    speed: 4.0, eye: 1.05, radius: 0.5, range: 1.9,
+    speed: 3.9, eye: 1.05, radius: 0.5, range: 1.9,
     ability: { name: 'Teia', cd: 7, desc: 'Solta uma teia no chão. A formiga que pisar fica presa e é revelada.' },
     color: '#d0392b',
   },
   louva: {
     name: 'Louva-a-deus',
     tagline: 'Some na escuridão e dá o bote.',
-    speed: 3.9, eye: 1.5, radius: 0.45, range: 1.9,
+    speed: 3.8, eye: 1.5, radius: 0.45, range: 1.9,
     ability: { name: 'Camuflagem', cd: 11, desc: 'Fica quase invisível e silencioso. O bote saindo da camuflagem alcança mais longe.' },
     color: '#8bc34a',
   },
   sapo: {
     name: 'Sapo',
     tagline: 'Lento, mas puxa de longe com a língua.',
-    speed: 3.7, eye: 1.15, radius: 0.5, range: 2.0,
+    speed: 3.6, eye: 1.15, radius: 0.5, range: 2.0,
     ability: { name: 'Língua', cd: 8, desc: 'Lança a língua até 9 m à frente e puxa a formiga atingida.' },
     color: '#e0b030',
   },
   grilo: {
     name: 'Grilo',
     tagline: 'Rápido e barulhento, pula em cima das presas.',
-    speed: 4.2, eye: 0.95, radius: 0.45, range: 1.8,
+    speed: 4.1, eye: 0.95, radius: 0.45, range: 1.8,
     ability: { name: 'Salto', cd: 7, desc: 'Um pulo enorme para frente. Cair perto de uma formiga já é um ataque.' },
     color: '#c58b4f',
   },

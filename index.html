@@ -44,6 +44,9 @@ h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);tex
 #marks .down{color:#ff9b7a;border:1px solid #ff9b7a}
 #marks .buried{color:#ffd34d;border:1px solid #ffd34d}
 #marks .spot{color:#ff5a3a;border:1px solid #ff5a3a}
+#place{position:absolute;left:50%;top:calc(64px + var(--st));transform:translateX(-50%);font-family:Eater,serif;font-size:clamp(22px,3vw,34px);color:#ffd34d;text-shadow:0 2px 12px #000;opacity:0;pointer-events:none;white-space:nowrap}
+#place.on{animation:place 3.2s ease forwards}
+@keyframes place{0%{opacity:0;transform:translate(-50%,8px)}15%{opacity:1;transform:translate(-50%,0)}75%{opacity:1}100%{opacity:0}}
 
 #reveal,#end,#pause,#rotate{background:radial-gradient(circle at 50% 40%,#2b160c,#050302 75%)}
 .card{max-width:560px;text-align:center}
@@ -154,8 +157,8 @@ h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);tex
       <h2 style="margin-top:16px">Como funciona</h2>
       <ul class="how">
         <li>Ao começar, o jogo sorteia se você é <b>formiga</b> ou o <b>monstro</b>, e qual monstro: aranha, louva-a-deus, sapo ou grilo.</li>
-        <li><b>Formigas:</b> peguem os 7 ovos para abrir a saída. Quem cai é carregada e enterrada; as outras têm 30 s para desenterrar.</li>
-        <li><b>Monstro:</b> derrube, carregue até um buraco marcado e enterre.</li>
+        <li><b>Formigas:</b> peguem os 7 ovos para abrir a saída. Quem cai é carregada e enterrada na parede; as outras têm 30 s para desenterrar. Mordam o monstro para ele soltar quem está carregando.</li>
+        <li><b>Monstro:</b> derrube, carregue até uma parede marcada e enterre.</li>
       </ul>
       <p class="help">PC: WASD, mouse, Shift, E, clique, Q · Celular: joystick à esquerda, olhar à direita</p>
     </div>
@@ -210,6 +213,7 @@ h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);tex
   <div id="vig"></div>
   <div id="flash"></div>
   <div id="marks"></div>
+  <div id="place"></div>
   <div id="team"></div>
   <div id="eggs"></div>
   <div id="compass" hidden><svg viewBox="0 0 24 24" id="compassArrow"><path d="M12 2 L19 20 L12 16 L5 20Z" fill="currentColor"/></svg><span id="compassD"></span></div>

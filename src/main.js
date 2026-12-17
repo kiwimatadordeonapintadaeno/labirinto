@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Game } from './game.js';
 import { Controls } from './controls.js';
 import { Sfx } from './audio.js';
-import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME } from './config.js';
+import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT } from './config.js';
 import { angDiff, yawTo } from './util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -61,7 +61,7 @@ const ui = {
     }
     // vigor / habilidade
     if (g.role === 'ant') {
-      $('meter').firstChild.style.width = (L.stamina / 4) * 100 + '%';
+      $('meter').firstChild.style.width = (L.stamina / ANT.stamina) * 100 + '%';
       $('meter').classList.toggle('low', L.exhausted);
       $('meter').hidden = !L.alive;
     } else {
@@ -78,22 +78,31 @@ const ui = {
     // avisos no centro + anel de progresso + botão de ação (celular)
     let prompt = '', ring = 0, btn = '';
     const key = (txt, b) => { btn = b; return coarse ? `Segure ${b.toUpperCase()}` : `Segure E para ${txt}`; };
+    const mash = (txt, b) => { btn = b; return coarse ? `Toque ${b.toUpperCase()} várias vezes!` : `Aperte E várias vezes para ${txt}!`; };
     if (g.role === 'ant') {
       if (L.state === 'down') {
         prompt = 'Você caiu! Rasteje até as outras para te levantarem';
         ring = L.rescue;
       } else if (L.state === 'carried') {
-        prompt = `Se debatendo... ${Math.round(L.wiggle * 100)}%` + (coarse ? '' : ' · segure E para se debater mais');
+        prompt = mash('se soltar', 'Debater') + ` ${Math.round(L.wiggle * 100)}%`;
         ring = L.wiggle;
-        btn = 'Se debater';
       } else if (L.state === 'buried') {
-        prompt = `Enterrada! ${Math.ceil(L.buryT)} s até alguém te desenterrar`;
+        prompt = `Enterrada na parede! ${Math.ceil(L.buryT)} s até alguém te desenterrar`;
         ring = L.rescue;
       } else if (L.alive) {
         if (help) {
-          const verb = help.state === 'buried' ? 'desenterrar' : 'levantar';
-          prompt = L.action ? `${verb === 'desenterrar' ? 'Desenterrando' : 'Levantando'} ${help.name}...` : key(`${verb} ${help.name}`, 'Ajudar');
-          ring = help.rescue;
+          const t = help.target;
+          if (help.kind === 'bite') {
+            prompt = mash(`morder (${t.bites}/${BITES_TO_DROP})`, 'Morder');
+            ring = t.bites / BITES_TO_DROP;
+          } else if (help.kind === 'heal' || help.kind === 'selfheal') {
+            prompt = L.action ? (help.kind === 'heal' ? `Curando ${t.name}...` : 'Se curando nos fungos...') : key(help.kind === 'heal' ? `curar ${t.name}` : 'se curar nos fungos', 'Curar');
+            ring = t.heal;
+          } else {
+            const verb = help.kind === 'dig' ? 'desenterrar' : 'levantar';
+            prompt = L.action ? `${verb === 'desenterrar' ? 'Desenterrando' : 'Levantando'} ${t.name}...` : key(`${verb} ${t.name}`, 'Ajudar');
+            ring = t.rescue;
+          }
         } else if (aim) {
           prompt = L.collecting ? 'Coletando...' : key('coletar', 'Coletar');
           ring = aim.progress;
@@ -103,15 +112,17 @@ const ui = {
     } else {
       const m = L;
       if (m.carrying) {
-        const s = g.nearestFreeSpot(m, 2.2);
-        prompt = s ? (coarse ? 'Toque ENTERRAR' : `E para enterrar ${m.carrying.name}`) : `Carregando ${m.carrying.name} · leve até um buraco vermelho`;
+        const s = g.nearestFreeSpot(m, 2.4);
+        prompt = s ? (coarse ? 'Toque ENTERRAR' : `E para enterrar ${m.carrying.name} na parede`) : `Carregando ${m.carrying.name} · leve até uma parede marcada`;
+        if (m.bites) prompt += ` · mordidas ${m.bites}/${BITES_TO_DROP} (${coarse ? 'ATACAR' : 'clique'} larga)`;
         if (s) btn = 'Enterrar';
         ring = m.carrying.wiggle;
       } else {
-        const d = g.ants.find((a) => a.state === 'down' && Math.hypot(a.x - m.x, a.z - m.z) < 1.8);
+        const d = g.ants.find((a) => a.state === 'down' && Math.hypot(a.x - m.x, a.y - m.y, a.z - m.z) < 1.8);
         if (d) { prompt = coarse ? 'Toque CARREGAR' : `E para carregar ${d.name}`; btn = 'Carregar'; }
       }
     }
+    if (g.role === 'ant' && L.alive && L.shieldUntil > g.now && !prompt) prompt = `Escudo ativo · ${Math.ceil(L.shieldUntil - g.now)} s`;
     $('ring').style.strokeDashoffset = 113.1 * (1 - Math.min(ring, 1));
     $('bCollect').hidden = !coarse || !btn;
     if (btn && $('bCollect').textContent !== btn) $('bCollect').textContent = btn;
@@ -127,7 +138,8 @@ const ui = {
       const dx = g.map.exit.x - viewer.x, dz = g.map.exit.z - viewer.z;
       const a = angDiff(viewer.yaw, yawTo(dx, dz));
       $('compassArrow').style.transform = `rotate(${-a}rad)`;
-      $('compassD').textContent = `saída · ${Math.round(Math.hypot(dx, dz))} m`;
+      const dy = g.map.exit.y - viewer.y;
+      $('compassD').textContent = `saída · ${Math.round(Math.hypot(dx, dz))} m${dy > 2.5 ? ' · suba' : dy < -2.5 ? ' · desça' : ''}`;
     }
   },
   drawMarks(list, cam) {
@@ -162,6 +174,14 @@ const ui = {
     $('toasts').prepend(d);
     while ($('toasts').children.length > 3) $('toasts').lastChild.remove();
     setTimeout(() => d.remove(), dur * 1000);
+  },
+  // nome do lugar (câmara marcante ou andar) no alto da tela
+  place(text) {
+    const el = $('place');
+    el.textContent = text;
+    el.classList.remove('on');
+    void el.offsetWidth;
+    el.classList.add('on');
   },
   flash() {
     const f = $('flash');
@@ -239,13 +259,13 @@ function card(role, type) {
     $('rvK').textContent = 'Você é o monstro';
     $('rvWho').textContent = d.name;
     $('rvWho').style.color = d.color;
-    $('rvText').textContent = `${d.tagline} Derrube as formigas (2 golpes), carregue até um buraco vermelho e enterre. Em ${BURY_TIME} s enterrada, ela é eliminada. Formigas correndo aparecem em vermelho para você.`;
+    $('rvText').textContent = `${d.tagline} Derrube as formigas (2 golpes), carregue até uma parede marcada em vermelho e enterre. Em ${BURY_TIME} s enterrada, ela é eliminada. Formigas correndo aparecem em vermelho para você.`;
     $('rvAbil').innerHTML = `<b>${esc(d.ability.name)}</b> · ${esc(d.ability.desc)}`;
   } else {
     $('rvK').textContent = 'Você é uma formiga';
     $('rvWho').textContent = 'Sobreviva';
     $('rvWho').style.color = '#ffd34d';
-    $('rvText').textContent = `O monstro desta partida é: ${d.name}. Pegue os 7 ovos para abrir a saída. Dois golpes e você cai; o monstro te enterra e as outras têm ${BURY_TIME} s para te desenterrar.`;
+    $('rvText').textContent = `O monstro desta partida é: ${d.name}. Pegue os 7 ovos para abrir a saída. Dois golpes e você cai; o monstro te enterra na parede e as outras têm ${BURY_TIME} s para te desenterrar.`;
     $('rvAbil').innerHTML = `Cuidado com a <b>${esc(d.ability.name)}</b>: ${esc(d.ability.desc)}`;
   }
   $('rvGo').onclick = () => start(role, type);

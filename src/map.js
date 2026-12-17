@@ -1,572 +1,1126 @@
-// Geração do formigueiro: câmaras ligadas por túneis, campo de distância (SDF),
-// malhas de chão/teto, decoração, colisão, linha de visão e caminhos (A*).
+// Formigueiro em 3D: três andares de câmaras e túneis, rampas entre os andares,
+// um salão alto com sacadas, atalhos estreitos (só formiga cabe) e uma chaminé de saída.
+//
+// O mundo é um campo de distância 3D (positivo = espaço aberto) numa grade de 0,5 m.
+// Dele saem: a malha (surface nets), o chão para andar, a linha de visão e os caminhos (A*).
 import * as THREE from 'three';
-import { rng, noise2, fbm, clamp, canvas } from './util.js';
+import { rng, noise3, fbm, clamp, canvas } from './util.js';
+import { makeAnt } from './models.js';
 
-export const N = 64;      // tamanho da grade (1 célula = 1 unidade)
-export const HC = 3.2;    // altura máxima dos túneis
-const R0 = 1.4;           // quão rápido o túnel "abre" a partir da parede
-const PASS = 1.2;         // distância da parede para a célula entrar no A*
+export const SIZE = 64;              // largura do mapa (m)
+export const TOP = 20;               // altura do mapa (m)
+const H = 0.5;                       // tamanho da célula da grade
+const NX = SIZE / H + 1, NY = TOP / H + 1, NZ = NX;
+const SY = NX, SZ = NX * NY, CELLS = NX * NY * NZ;
+export const LEVELS = [1.5, 7, 12.5]; // altura do chão de cada andar
+export const LEVEL_NAMES = ['andar de baixo', 'andar do meio', 'andar de cima'];
+const TR = 1.55;                     // raio dos túneis
+const NARROW_R = 0.74;               // raio das passagens estreitas
+export const STEP_UP = 0.45, STEP_DOWN = 0.6;
+const ANT_R = 0.28, MON_R = 0.5;
+
+export const LANDMARKS = {
+  rainha: { name: 'Câmara da Rainha', tint: [1.3, 0.82, 0.66] },
+  fungo: { name: 'Jardim de Fungos', tint: [0.72, 1.12, 1.02] },
+  agua: { name: 'Poça Subterrânea', tint: [0.68, 0.85, 1.2] },
+  raizes: { name: 'Salão das Raízes', tint: [1.15, 0.95, 0.72] },
+  bercario: { name: 'Berçário', tint: [1.25, 1.12, 0.78] },
+  folhas: { name: 'Depósito de Folhas', tint: [0.86, 1.15, 0.7] },
+  carcaca: { name: 'Carcaça do Besouro', tint: [0.82, 0.82, 0.95] },
+};
+
+const smooth = (t) => t * t * (3 - 2 * t);
+const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class AntMap {
   constructor(seed) {
+    for (let k = 0; ; k++) {
+      try {
+        this.generate(seed + k * 7919);
+        return;
+      } catch (err) {
+        if (k >= 9) throw err;
+      }
+    }
+  }
+
+  // ================= geração =================
+  generate(seed) {
     this.seed = seed;
     const R = (this.R = rng(seed));
-    const open = (this.open = new Uint8Array(N * N));
-    const antOnly = (this.antOnly = new Uint8Array(N * N)); // passagens estreitas: só formiga passa
-    const set = (x, z, narrow) => {
-      if (x < 3 || z < 3 || x >= N - 3 || z >= N - 3) return;
-      const i = z * N + x;
-      if (narrow) { if (!open[i]) antOnly[i] = 1; }
-      else antOnly[i] = 0;
-      open[i] = 1;
-    };
-    const disc = (cx, cz, r, narrow = false) => {
-      const r2 = r * r;
-      for (let z = Math.floor(cz - r); z <= Math.ceil(cz + r); z++)
-        for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
-          const dx = x + 0.5 - cx, dz = z + 0.5 - cz;
-          if (dx * dx + dz * dz <= r2) set(x, z, narrow);
-        }
-    };
+    this.base = new Float32Array(CELLS).fill(-4);   // túneis e câmaras
+    this.narrowBase = new Float32Array(CELLS).fill(-4); // passagens estreitas (sem ruído)
+    this.solids = [];
+    this.makeNoise();
 
-    // câmaras
-    const ch = [];
-    for (let t = 0; ch.length < 11 && t < 3000; t++) {
-      const r = 3.6 + R() * 2.4;
-      const x = 8 + R() * (N - 16), z = 8 + R() * (N - 16);
-      if (ch.every((c) => Math.hypot(c.x - x, c.z - z) > c.r + r + 5)) ch.push({ x, z, r });
-    }
-    this.chambers = ch;
-    for (const c of ch) {
-      disc(c.x, c.z, c.r * 0.8);
-      for (let a = 0; a < 5; a++) {
-        const ang = R() * Math.PI * 2, d = R() * c.r * 0.45;
-        disc(c.x + Math.cos(ang) * d, c.z + Math.sin(ang) * d, c.r * (0.55 + R() * 0.3));
+    const rooms = (this.rooms = []);
+    const inBounds = (x, z, r) => x > r + 2.5 && z > r + 2.5 && x < SIZE - r - 2.5 && z < SIZE - r - 2.5;
+
+    // salão alto (andar de baixo até o meio)
+    const hall = { kind: 'hall', level: 0, f: LEVELS[0], r: 6.3, h: 8.4, x: 0, z: 0 };
+    hall.x = 16 + R() * 32;
+    hall.z = 16 + R() * 32;
+    rooms.push(hall);
+    this.hall = hall;
+    const awayHall = (x, z, r, L) => L !== 1 || Math.hypot(x - hall.x, z - hall.z) > hall.r + r + 2.5;
+
+    // câmaras e entroncamentos de cada andar
+    const roomCount = [4, 5, 4], juncCount = [6, 6, 5];
+    for (let L = 0; L < 3; L++) {
+      for (let t = 0, n = 0; n < roomCount[L] && t < 3000; t++) {
+        const r = 3.1 + R() * 1.7, h = 3.3 + R() * 1.0;
+        const x = R() * SIZE, z = R() * SIZE;
+        if (!inBounds(x, z, r) || !awayHall(x, z, r, L)) continue;
+        if (rooms.some((o) => o.level === L && Math.hypot(o.x - x, o.z - z) < o.r + r + 4.5)) continue;
+        rooms.push({ kind: 'room', level: L, f: LEVELS[L], x, z, r, h });
+        n++;
+      }
+      for (let t = 0, n = 0; n < juncCount[L] && t < 3000; t++) {
+        const r = 1.9, h = 3;
+        const x = R() * SIZE, z = R() * SIZE;
+        if (!inBounds(x, z, r) || !awayHall(x, z, r, L)) continue;
+        if (rooms.some((o) => o.level === L && Math.hypot(o.x - x, o.z - z) < o.r + r + 4)) continue;
+        rooms.push({ kind: 'junc', level: L, f: LEVELS[L], x, z, r, h });
+        n++;
       }
     }
+    // sacada: um túnel do andar do meio que se abre no alto do salão
+    const balconies = [];
+    for (let k = 0; k < 2; k++) {
+      const a = R() * Math.PI * 2;
+      const x = hall.x + Math.cos(a) * (hall.r + 0.6), z = hall.z + Math.sin(a) * (hall.r + 0.6);
+      if (!inBounds(x, z, 1.5) || balconies.some((b) => Math.hypot(b.x - x, b.z - z) < 6)) continue;
+      const b = { kind: 'balcony', level: 1, f: LEVELS[1], x, z, r: 1.6, h: 2.8 };
+      rooms.push(b);
+      balconies.push(b);
+    }
 
-    // túneis: árvore mínima + alguns laços extras (bom para perseguição)
-    const dist = (i, j) => Math.hypot(ch[i].x - ch[j].x, ch[i].z - ch[j].z);
+    // túneis dentro de cada andar: árvore mínima + alguns laços
+    const crossesHall = (a, b) => a.level === 1 && segDist2D(hall, a, b) < hall.r + 1.8;
     const edges = [];
-    const inT = [0];
-    while (inT.length < ch.length) {
-      let best = null;
-      for (const i of inT)
-        for (let j = 0; j < ch.length; j++) {
-          if (inT.includes(j)) continue;
-          const d = dist(i, j);
-          if (!best || d < best.d) best = { i, j, d };
-        }
-      inT.push(best.j);
-      edges.push([best.i, best.j]);
+    const has = (a, b) => edges.some((e) => (e[0] === a && e[1] === b) || (e[0] === b && e[1] === a));
+    for (let L = 0; L < 3; L++) {
+      const list = rooms.filter((o) => o.level === L);
+      const inT = [list.find((o) => o.kind !== 'balcony') || list[0]];
+      for (;;) {
+        let best = null;
+        for (const a of inT)
+          for (const b of list) {
+            if (inT.includes(b) || crossesHall(a, b)) continue;
+            const d = d2(a, b);
+            if (d < 30 && (!best || d < best.d)) best = { a, b, d };
+          }
+        if (!best) break;
+        inT.push(best.b);
+        edges.push([best.a, best.b]);
+      }
+      for (let k = 0, t = 0; k < 3 && t < 300; t++) {
+        const a = list[(R() * list.length) | 0], b = list[(R() * list.length) | 0];
+        if (a === b || has(a, b) || crossesHall(a, b) || d2(a, b) > 24) continue;
+        edges.push([a, b]);
+        k++;
+      }
     }
-    for (let extra = 0, t = 0; extra < 5 && t < 200; t++) {
-      const i = (R() * ch.length) | 0, j = (R() * ch.length) | 0;
-      if (i === j || dist(i, j) > 32) continue;
-      if (edges.some((e) => (e[0] === i && e[1] === j) || (e[0] === j && e[1] === i))) continue;
-      edges.push([i, j]);
-      extra++;
-    }
+
+    // escavar câmaras e túneis
+    for (const o of rooms) this.carveRoom(o, R);
     this.tunnelMids = [];
-    for (const [i, j] of edges) {
-      const a = ch[i], b = ch[j];
-      const len = dist(i, j);
-      const px = -(b.z - a.z) / len, pz = (b.x - a.x) / len;
-      const off = (R() - 0.5) * len * 0.6;
-      const mx = clamp((a.x + b.x) / 2 + px * off, 7, N - 7), mz = clamp((a.z + b.z) / 2 + pz * off, 7, N - 7);
-      const steps = Math.ceil(len * 2.5);
-      for (let s = 0; s <= steps; s++) {
-        const t = s / steps, u = 1 - t;
-        const x = u * u * a.x + 2 * u * t * mx + t * t * b.x;
-        const z = u * u * a.z + 2 * u * t * mz + t * t * b.z;
-        disc(x, z, 2.15 + Math.sin(t * 9 + i) * 0.2);
+    for (const [a, b] of edges) this.carveTunnel(a, b, R);
+
+    // rampas entre andares
+    this.ramps = [];
+    for (let L = 0; L < 2; L++) {
+      const want = L === 0 ? 3 : 3;
+      for (let t = 0, n = 0; n < want && t < 400; t++) {
+        const A = rooms.filter((o) => o.level === L && o.kind !== 'balcony');
+        const B = rooms.filter((o) => o.level === L + 1 && o.kind !== 'balcony');
+        const a = L === 0 && n === 0 && t < 80 ? hall : A[(R() * A.length) | 0];
+        const b = B[(R() * B.length) | 0];
+        if (this.tryRamp(a, b, R)) n++;
       }
-      this.tunnelMids.push({ x: 0.25 * a.x + 0.5 * mx + 0.25 * b.x, z: 0.25 * a.z + 0.5 * mz + 0.25 * b.z });
     }
 
-    // garantir que tudo se conecta: câmara sem caminho ganha um túnel reto até a mais próxima alcançada
-    for (let round = 0; round < 12; round++) {
-      this.computeSdf();
-      this.makePass();
-      const reach = this.flood(this.nearestPass(ch[0].x, ch[0].z));
-      const cell = (c) => this.nearestPass(c.x, c.z);
-      const lost = ch.filter((c) => { const k = cell(c); return k < 0 || !reach[k]; });
+    // papéis das câmaras
+    const big = rooms.filter((o) => o.kind === 'room');
+    const L0 = big.filter((o) => o.level === 0), L2 = big.filter((o) => o.level === 2);
+    this.spawnRoom = L0[(R() * L0.length) | 0];
+    const score = (o, p) => Math.hypot(o.x - p.x, o.z - p.z) + Math.abs(o.level - p.level) * 12;
+    this.monsterRoom = big.filter((o) => o.level > 0).sort((a, b) => score(b, this.spawnRoom) - score(a, this.spawnRoom))[0];
+    this.exitRoom = L2.filter((o) => o !== this.monsterRoom).sort((a, b) => Math.min(score(b, this.spawnRoom), score(b, this.monsterRoom)) - Math.min(score(a, this.spawnRoom), score(a, this.monsterRoom)))[0];
+    this.spawnRoom.role = 'spawn';
+    this.monsterRoom.role = 'monster';
+    this.exitRoom.role = 'exit';
+    const ex = this.exitRoom;
+    this.exit = { x: ex.x, y: ex.f, z: ex.z };
+    // chaminé até a superfície
+    this.carveCaps(this.base, ex.x, ex.f + 1, ex.z, ex.x, TOP + 3, ex.z, 1.5, null, null);
+
+    // câmaras marcantes
+    hall.landmark = 'rainha';
+    const free = big.filter((o) => !o.role && o !== hall);
+    shuffle(free, R);
+    ['fungo', 'agua', 'raizes', 'bercario', 'folhas', 'carcaca'].forEach((k, i) => free[i] && (free[i].landmark = k));
+    this.landmarks = rooms.filter((o) => o.landmark);
+    this.addSolids(R);
+
+    // garantir que tudo se liga (para o monstro, que é o maior)
+    let lost = [];
+    for (let round = 0; round < 10; round++) {
+      this.finalize();
+      this.buildNav();
+      const start = this.nearestNode(this.spawnRoom.x, this.spawnRoom.f, this.spawnRoom.z, 'mon');
+      if (!start) throw new Error('sem início');
+      const reach = this.flood(start, true);
+      const ok = (o) => this.roomNodes(o).some((n) => reach[n.i]);
+      lost = rooms.filter((o) => !ok(o));
       if (!lost.length) break;
-      const c = lost[0];
+      const o = lost[0];
+      const done = rooms.filter(ok);
+      let best = done.filter((p) => p.level === o.level).sort((a, b) => d2(a, o) - d2(b, o))[0];
+      if (best) this.carveTunnel(o, best, R, true);
+      else {
+        const adj = done.filter((p) => Math.abs(p.level - o.level) === 1).sort((a, b) => d2(a, o) - d2(b, o));
+        if (!adj.some((p) => this.tryRamp(o, p, R, true))) throw new Error('sem rampa');
+      }
+    }
+    if (lost.length) throw new Error('desconectado');
+
+    // atalhos estreitos onde só formiga cabe
+    this.makeShortcuts(R);
+    // ninguém pode nascer longe de tudo
+    this.reach = this.flood(this.nearestNode(this.spawnRoom.x, this.spawnRoom.f, this.spawnRoom.z, 'mon'), true);
+  }
+
+  makeNoise() {
+    const n = (this.noise = new Float32Array(CELLS)), s = this.seed;
+    for (let iz = 0; iz < NZ; iz++)
+      for (let iy = 0; iy < NY; iy++)
+        for (let ix = 0; ix < NX; ix++) {
+          const x = ix * H, y = iy * H, z = iz * H;
+          n[iz * SZ + iy * SY + ix] = (noise3(x * 0.42, y * 0.42, z * 0.42, s) - 0.5) * 0.62 + (noise3(x * 1.1, y * 1.1, z * 1.1, s + 7) - 0.5) * 0.24;
+        }
+  }
+
+  // cápsula de a até b (centros) com raio r; corta abaixo do chão (fa..fb) se dado
+  carveCaps(arr, ax, ay, az, bx, by, bz, r, fa, fb) {
+    const m = r + 1;
+    const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - m) / H)), x1 = Math.min(NX - 1, Math.ceil((Math.max(ax, bx) + m) / H));
+    const y0 = Math.max(0, Math.floor((Math.min(ay, by) - m) / H)), y1 = Math.min(NY - 1, Math.ceil((Math.max(ay, by) + m) / H));
+    const z0 = Math.max(0, Math.floor((Math.min(az, bz) - m) / H)), z1 = Math.min(NZ - 1, Math.ceil((Math.max(az, bz) + m) / H));
+    const vx = bx - ax, vy = by - ay, vz = bz - az, vv = vx * vx + vy * vy + vz * vz || 1e-9;
+    for (let iz = z0; iz <= z1; iz++)
+      for (let iy = y0; iy <= y1; iy++)
+        for (let ix = x0; ix <= x1; ix++) {
+          const px = ix * H - ax, py = iy * H - ay, pz = iz * H - az;
+          let t = (px * vx + py * vy + pz * vz) / vv;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const dx = px - vx * t, dy = py - vy * t, dz = pz - vz * t;
+          let d = r - Math.sqrt(dx * dx + dy * dy + dz * dz);
+          if (fa !== null) d = Math.min(d, iy * H - (fa + (fb - fa) * t));
+          const i = iz * SZ + iy * SY + ix;
+          if (d > arr[i]) arr[i] = d;
+        }
+  }
+
+  carveEllipsoid(cx, cy, cz, rx, ry, f) {
+    const x0 = Math.max(0, Math.floor((cx - rx - 1) / H)), x1 = Math.min(NX - 1, Math.ceil((cx + rx + 1) / H));
+    const y0 = Math.max(0, Math.floor((cy - ry - 1) / H)), y1 = Math.min(NY - 1, Math.ceil((cy + ry + 1) / H));
+    const z0 = Math.max(0, Math.floor((cz - rx - 1) / H)), z1 = Math.min(NZ - 1, Math.ceil((cz + rx + 1) / H));
+    const mr = Math.min(rx, ry), arr = this.base;
+    for (let iz = z0; iz <= z1; iz++)
+      for (let iy = y0; iy <= y1; iy++)
+        for (let ix = x0; ix <= x1; ix++) {
+          const dx = (ix * H - cx) / rx, dy = (iy * H - cy) / ry, dz = (iz * H - cz) / rx;
+          const d = Math.min((1 - Math.sqrt(dx * dx + dy * dy + dz * dz)) * mr, iy * H - f);
+          const i = iz * SZ + iy * SY + ix;
+          if (d > arr[i]) arr[i] = d;
+        }
+  }
+
+  carveRoom(o, R) {
+    const { x, z, r, h, f } = o;
+    this.carveEllipsoid(x, f + h * 0.35, z, r, h * 0.65, f);
+    const lobes = o.kind === 'junc' || o.kind === 'balcony' ? 1 : 3;
+    for (let k = 0; k < lobes; k++) {
+      const a = R() * Math.PI * 2, d = R() * r * 0.45;
+      const rr = r * (0.55 + R() * 0.3), hh = h * (0.75 + R() * 0.25);
+      this.carveEllipsoid(x + Math.cos(a) * d, f + hh * 0.35, z + Math.sin(a) * d, rr, hh * 0.65, f);
+    }
+  }
+
+  // túnel curvo no mesmo andar (chão quase plano, com pequenas ondulações)
+  carveTunnel(a, b, R, straight = false) {
+    const len = d2(a, b);
+    const px = -(b.z - a.z) / len, pz = (b.x - a.x) / len;
+    const off = straight ? 0 : (R() - 0.5) * len * 0.5;
+    const mx = clamp((a.x + b.x) / 2 + px * off, 5, SIZE - 5), mz = clamp((a.z + b.z) / 2 + pz * off, 5, SIZE - 5);
+    const bump = straight ? 0 : (R() - 0.5) * 0.9;
+    const pts = [];
+    const steps = Math.ceil(len / 0.9);
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps, u = 1 - t;
+      pts.push({
+        x: u * u * a.x + 2 * u * t * mx + t * t * b.x,
+        z: u * u * a.z + 2 * u * t * mz + t * t * b.z,
+        f: a.f + (b.f - a.f) * t + Math.sin(t * Math.PI) * bump,
+        r: TR + Math.sin(t * 9 + len) * 0.15,
+      });
+    }
+    this.carvePath(this.base, pts);
+    const m = pts[pts.length >> 1];
+    this.tunnelMids.push({ x: m.x, y: m.f, z: m.z, level: a.level });
+  }
+
+  carvePath(arr, pts, rad) {
+    for (let k = 0; k < pts.length - 1; k++) {
+      const p = pts[k], q = pts[k + 1], r = rad || (p.r + q.r) / 2;
+      this.carveCaps(arr, p.x, p.f + r * 0.65, p.z, q.x, q.f + r * 0.65, q.z, r, p.f, q.f);
+    }
+  }
+
+  // rampa entre andares: só aceita se passar por terra firme (sem furar outros túneis)
+  tryRamp(a, b, R, force = false) {
+    if (!a || !b || a === b) return false;
+    const dxz = d2(a, b);
+    if (dxz < 9 || dxz > 26) return false;
+    const len = dxz;
+    const px = -(b.z - a.z) / len, pz = (b.x - a.x) / len;
+    let off = (R() - 0.5) * len * 0.8;
+    if (Math.abs(off) < len * 0.2) off = Math.sign(off || 1) * len * 0.25;
+    const mx = clamp((a.x + b.x) / 2 + px * off, 5, SIZE - 5), mz = clamp((a.z + b.z) / 2 + pz * off, 5, SIZE - 5);
+    const pts = [];
+    const steps = Math.ceil(len * 1.5 / 0.8);
+    let plen = 0;
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps, u = 1 - t;
+      const p = { x: u * u * a.x + 2 * u * t * mx + t * t * b.x, z: u * u * a.z + 2 * u * t * mz + t * t * b.z, r: TR - 0.1 };
+      if (pts.length) plen += d2(p, pts[pts.length - 1]);
+      pts.push(p);
+    }
+    // altura: plana até sair das câmaras, subida constante no meio
+    const s0 = a.r * 0.95 + 0.8, s1 = plen - (b.r * 0.95 + 0.8), run = s1 - s0;
+    if (run < 4 || Math.abs(b.f - a.f) / run > 0.45) return false;
+    let acc = 0;
+    for (let s = 0; s < pts.length; s++) {
+      if (s) acc += d2(pts[s], pts[s - 1]);
+      const t = clamp((acc - s0) / run, 0, 1);
+      pts[s].f = a.f + (b.f - a.f) * t;
+    }
+    if (!force) {
+      for (let s = Math.floor(pts.length * 0.22); s < pts.length * 0.78; s++) {
+        const p = pts[s];
+        if (this.baseAt(p.x, p.f + 1, p.z) > -1.6) return false;
+      }
+      if (this.ramps.some((r) => d2(r.mid, pts[pts.length >> 1]) < 7)) return false;
+    }
+    this.carvePath(this.base, pts);
+    const m = pts[pts.length >> 1];
+    this.ramps.push({ mid: { x: m.x, y: m.f, z: m.z }, a, b, pts });
+    return true;
+  }
+
+  addSolids(R) {
+    const add = (ax, ay, az, bx, by, bz, r, kind) => this.solids.push({ ax, ay, az, bx, by, bz, r, kind });
+    const hall = this.hall;
+    // pilares no salão (bons para despistar)
+    const pil = [];
+    for (let t = 0; t < 60 && pil.length < 3; t++) {
+      const a = R() * Math.PI * 2, d = hall.r * (0.25 + R() * 0.35);
+      const x = hall.x + Math.cos(a) * d, z = hall.z + Math.sin(a) * d;
+      if (pil.some((p) => Math.hypot(p.x - x, p.z - z) < 4)) continue;
+      pil.push({ x, z });
+      add(x, hall.f - 1, z, x + (R() - 0.5) * 1.5, hall.f + hall.h + 2, z + (R() - 0.5) * 1.5, 0.65 + R() * 0.3, 'pillar');
+    }
+    // rainha deitada no canto do salão
+    {
       let best = null;
-      for (const o of ch) {
-        const k = cell(o);
-        if (k < 0 || !reach[k]) continue;
-        if (!best || Math.hypot(o.x - c.x, o.z - c.z) < Math.hypot(best.x - c.x, best.z - c.z)) best = o;
+      for (let t = 0; t < 24; t++) {
+        const a = (t / 24) * Math.PI * 2;
+        const x = hall.x + Math.cos(a) * hall.r * 0.55, z = hall.z + Math.sin(a) * hall.r * 0.55;
+        const s = Math.min(...pil.map((p) => Math.hypot(p.x - x, p.z - z)), 99);
+        if (!best || s > best.s) best = { s, x, z, a };
       }
-      const len = Math.hypot(best.x - c.x, best.z - c.z), steps = Math.ceil(len * 2.5);
-      for (let s = 0; s <= steps; s++) disc(c.x + ((best.x - c.x) * s) / steps, c.z + ((best.z - c.z) * s) / steps, 2.2);
-      disc(c.x, c.z, 2.6);
+      const yaw = best.a + Math.PI / 2;
+      hall.queen = { x: best.x, z: best.z, yaw };
+      const dx = -Math.sin(yaw) * 1.8, dz = -Math.cos(yaw) * 1.8;
+      add(best.x - dx, hall.f + 0.9, best.z - dz, best.x + dx, hall.f + 0.9, best.z + dz, 1.05, 'queen');
     }
+    for (const o of this.landmarks) {
+      if (o.landmark === 'raizes') {
+        // raízes grossas atravessando a câmara
+        for (let k = 0; k < 3; k++) {
+          const a = R() * Math.PI * 2, d = o.r * (0.2 + R() * 0.4);
+          const x = o.x + Math.cos(a) * d, z = o.z + Math.sin(a) * d;
+          const b = a + Math.PI * (0.6 + R() * 0.8);
+          add(x, o.f + o.h + 1.5, z, x + Math.cos(b) * 2.5, o.f - 0.6, z + Math.sin(b) * 2.5, 0.38 + R() * 0.2, 'root');
+        }
+      }
+      if (o.landmark === 'carcaca') {
+        o.shell = { x: o.x, z: o.z, r: Math.min(1.5, o.r * 0.38) };
+        add(o.x, o.f - 0.1, o.z, o.x, o.f - 0.1, o.z, o.shell.r, 'shell');
+      }
+    }
+  }
 
-    // atalhos estreitos onde só formiga cabe (para despistar o monstro)
+  // campo final = túneis + ruído, menos sólidos; bordas fechadas
+  finalize() {
+    const F = (this.F = this.F || new Float32Array(CELLS));
+    const b = this.base, nb = this.narrowBase, n = this.noise;
+    for (let i = 0; i < CELLS; i++) {
+      const v = b[i] + n[i];
+      F[i] = v > nb[i] ? v : nb[i];
+    }
+    for (const s of this.solids) {
+      const m = s.r + 1;
+      const x0 = Math.max(0, Math.floor((Math.min(s.ax, s.bx) - m) / H)), x1 = Math.min(NX - 1, Math.ceil((Math.max(s.ax, s.bx) + m) / H));
+      const y0 = Math.max(0, Math.floor((Math.min(s.ay, s.by) - m) / H)), y1 = Math.min(NY - 1, Math.ceil((Math.max(s.ay, s.by) + m) / H));
+      const z0 = Math.max(0, Math.floor((Math.min(s.az, s.bz) - m) / H)), z1 = Math.min(NZ - 1, Math.ceil((Math.max(s.az, s.bz) + m) / H));
+      const vx = s.bx - s.ax, vy = s.by - s.ay, vz = s.bz - s.az, vv = vx * vx + vy * vy + vz * vz || 1e-9;
+      for (let iz = z0; iz <= z1; iz++)
+        for (let iy = y0; iy <= y1; iy++)
+          for (let ix = x0; ix <= x1; ix++) {
+            const px = ix * H - s.ax, py = iy * H - s.ay, pz = iz * H - s.az;
+            let t = (px * vx + py * vy + pz * vz) / vv;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            const dx = px - vx * t, dy = py - vy * t, dz = pz - vz * t;
+            const d = Math.sqrt(dx * dx + dy * dy + dz * dz) - s.r;
+            const i = iz * SZ + iy * SY + ix;
+            if (d < F[i]) F[i] = d;
+          }
+    }
+    for (let iz = 0; iz < NZ; iz++)
+      for (let iy = 0; iy < NY; iy++)
+        for (let ix = 0; ix < NX; ix++)
+          if (ix === 0 || iz === 0 || iy === 0 || ix === NX - 1 || iz === NZ - 1) F[iz * SZ + iy * SY + ix] = -1;
+  }
+
+  makeShortcuts(R) {
     this.shortcuts = [];
-    for (let t = 0; t < 400 && this.shortcuts.length < 7; t++) {
-      const a = this.randomPoint(R), b = this.randomPoint(R);
-      const d = Math.hypot(a.x - b.x, a.z - b.z);
-      if (d < 5 || d > 14) continue;
-      let wall = 0; // parede grossa o bastante entre os dois pontos?
-      for (let k = 1; k < 30; k++) {
-        const x = (a.x + (b.x - a.x) * (k / 30)) | 0, z = (a.z + (b.z - a.z) * (k / 30)) | 0;
-        if (!open[z * N + x]) wall++;
+    const mons = this.nodes.filter((n) => n.mon);
+    for (let t = 0, paths = 0; t < 700 && this.shortcuts.length < 6 && paths < 90; t++) {
+      const a = mons[(R() * mons.length) | 0], b = mons[(R() * mons.length) | 0];
+      const dxz = d2(a, b), dy = Math.abs(a.y - b.y), d = Math.hypot(dxz, dy);
+      if (d < 5 || d > 14 || dy > dxz * 0.7) continue;
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
+      if (this.shortcuts.some((s) => Math.hypot(s.x - mid.x, s.y - mid.y, s.z - mid.z) < 8)) continue;
+      let solid = 0;
+      for (let k = 1; k < 20; k++) {
+        const u = k / 20;
+        if (this.field(a.x + (b.x - a.x) * u, a.y + 0.5 + (b.y - a.y) * u, a.z + (b.z - a.z) * u) < -0.4) solid++;
       }
-      if (wall < 8) continue;
-      if (this.shortcuts.some((s) => Math.hypot(s.x - (a.x + b.x) / 2, s.z - (a.z + b.z) / 2) < 8)) continue;
-      const p = this.findPath(a.x, a.z, b.x, b.z);
-      let pl = 0;
-      if (p) for (let k = 0, q = a; k < p.length; q = p[k++]) pl += Math.hypot(p[k].x - q.x, p[k].z - q.z);
-      if (p && pl < d * 1.6) continue;
-      const steps = Math.ceil(d * 3), w = (R() - 0.5) * 3;
+      if (solid < 9) continue;
+      paths++;
+      const p = this.findPath(a, b, false);
+      if (p) {
+        let pl = 0;
+        for (let k = 0, q = a; k < p.length; q = p[k++]) pl += Math.hypot(p[k].x - q.x, p[k].z - q.z, p[k].y - q.y);
+        if (pl < d * 1.7) continue;
+      }
+      const pts = [], steps = Math.ceil(d / 0.4), w = (R() - 0.5) * 2.5;
       for (let s = 0; s <= steps; s++) {
-        const k = s / steps, off = Math.sin(k * Math.PI) * w;
-        disc(a.x + (b.x - a.x) * k + ((b.z - a.z) / d) * off, a.z + (b.z - a.z) * k - ((b.x - a.x) / d) * off, 0.9, true);
+        const k = s / steps, o = Math.sin(k * Math.PI) * w;
+        pts.push({ x: a.x + (b.x - a.x) * k + ((b.z - a.z) / dxz) * o, z: a.z + (b.z - a.z) * k - ((b.x - a.x) / dxz) * o, f: a.y + (b.y - a.y) * k - 0.05 });
       }
-      this.shortcuts.push({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
-      this.computeSdf();
-      this.makePass();
+      this.carvePath(this.narrowBase, pts, NARROW_R);
+      this.shortcuts.push({ ...mid, pts });
     }
-    this.computeSdf();
-    this.makePass();
-
-    // papéis das câmaras: nascimento das formigas, do monstro e a saída
-    this.antSpawn = 0;
-    let far = 0;
-    for (let i = 1; i < ch.length; i++) if (dist(0, i) > dist(0, far)) far = i;
-    this.monsterSpawn = far;
-    let ex = -1, exScore = -1;
-    for (let i = 1; i < ch.length; i++) {
-      if (i === far) continue;
-      const sc = Math.min(dist(0, i), dist(far, i));
-      if (sc > exScore) { exScore = sc; ex = i; }
+    this.finalize();
+    this.buildNav();
+    // nós próprios ao longo de cada passagem estreita (a grade de 1 m é grossa demais para elas),
+    // só no trecho dentro da rocha; as pontas se ligam aos nós normais
+    const regular = (x, y, z) => {
+      const ix = clamp(Math.round(x / H), 0, NX - 1), iy = clamp(Math.round(y / H), 0, NY - 1), iz = clamp(Math.round(z / H), 0, NZ - 1);
+      const i = iz * SZ + iy * SY + ix;
+      return this.base[i] + this.noise[i] > 0.1;
+    };
+    const link = (p, q) => {
+      if (this.stepOk(p, q)) p.nb.push(q.i);
+      if (this.stepOk(q, p)) q.nb.push(p.i);
+    };
+    for (const sc of this.shortcuts) {
+      let chain = [];
+      const close = () => {
+        if (chain.length >= 2)
+          for (const end of [chain[0], chain[chain.length - 1]]) {
+            let best = null, bd = 1.8;
+            for (const m of this.nodes) {
+              if (m.chain || Math.abs(m.y - end.y) > 0.9) continue;
+              const d = Math.hypot(m.x - end.x, m.z - end.z);
+              if (d < bd && this.stepOk(m, end) && this.stepOk(end, m)) { bd = d; best = m; }
+            }
+            if (best) link(best, end);
+          }
+        chain = [];
+      };
+      for (const p of sc.pts) {
+        if (regular(p.x, p.f + NARROW_R * 0.65, p.z)) { close(); continue; }
+        const last = chain[chain.length - 1];
+        if (last && Math.hypot(p.x - last.x, p.z - last.z) < 0.45) continue;
+        const y = this.floorNear(p.x, p.z, p.f + 0.3, 0.6, 0.8);
+        if (y === null) { close(); continue; }
+        const n = { i: this.nodes.length, x: p.x, y, z: p.z, cx: clamp(Math.floor(p.x), 0, SIZE - 1), cz: clamp(Math.floor(p.z), 0, SIZE - 1), ant: true, mon: false, narrow: true, nb: [], chain: true };
+        this.nodes.push(n);
+        this.cols[n.cz * SIZE + n.cx].push(n);
+        if (last) link(last, n);
+        chain.push(n);
+      }
+      close();
     }
-    this.exitChamber = ex;
-    this.exit = { x: ch[ex].x, z: ch[ex].z };
+    // marcar nós das passagens estreitas
+    for (const n of this.nodes) if (n.chain && this.walkable(n.x, n.y, n.z, MON_R, true)) n.narrow = false;
+    for (const n of this.nodes)
+      if (!n.mon && n.ant && !n.chain)
+        n.narrow = this.shortcuts.some((s) => s.pts.some((p) => Math.hypot(p.x - n.x, p.z - n.z) < 1 && Math.abs(p.f - n.y) < 1));
   }
 
-  makePass() {
-    this.pass = new Uint8Array(N * N);
-    this.passAnt = new Uint8Array(N * N);
-    for (let i = 0; i < N * N; i++) {
-      this.pass[i] = this.sdf[i] >= PASS && !this.antOnly[i] ? 1 : 0;
-      this.passAnt[i] = this.sdf[i] >= 0.85 ? 1 : 0;
+  // ================= consultas =================
+  baseAt(x, y, z) {
+    const ix = clamp(Math.round(x / H), 0, NX - 1), iy = clamp(Math.round(y / H), 0, NY - 1), iz = clamp(Math.round(z / H), 0, NZ - 1);
+    return this.base[iz * SZ + iy * SY + ix];
+  }
+
+  // distância até a parede (positivo = aberto)
+  field(x, y, z) {
+    let fx = x / H, fy = y / H, fz = z / H;
+    if (fx < 0) fx = 0; else if (fx > NX - 1.001) fx = NX - 1.001;
+    if (fy < 0) fy = 0; else if (fy > NY - 1.001) return 1; // acima do mapa: céu
+    if (fz < 0) fz = 0; else if (fz > NZ - 1.001) fz = NZ - 1.001;
+    const ix = fx | 0, iy = fy | 0, iz = fz | 0, tx = fx - ix, ty = fy - iy, tz = fz - iz;
+    const F = this.F, i = iz * SZ + iy * SY + ix;
+    const a = F[i] + (F[i + 1] - F[i]) * tx, b = F[i + SY] + (F[i + SY + 1] - F[i + SY]) * tx;
+    const c = F[i + SZ] + (F[i + SZ + 1] - F[i + SZ]) * tx, d = F[i + SZ + SY] + (F[i + SZ + SY + 1] - F[i + SZ + SY]) * tx;
+    const ab = a + (b - a) * ty, cd = c + (d - c) * ty;
+    return ab + (cd - ab) * tz;
+  }
+
+  grad(x, y, z, e = 0.2) {
+    const gx = this.field(x + e, y, z) - this.field(x - e, y, z);
+    const gy = this.field(x, y + e, z) - this.field(x, y - e, z);
+    const gz = this.field(x, y, z + e) - this.field(x, y, z - e);
+    const l = Math.hypot(gx, gy, gz) || 1;
+    return { x: gx / l, y: gy / l, z: gz / l };
+  }
+
+  // chão mais próximo perto da altura y (subindo até "up", descendo até "down")
+  floorNear(x, z, y, up = STEP_UP, down = STEP_DOWN) {
+    let s = y + up, prev = this.field(x, s, z) >= 0;
+    const end = y - down;
+    while (s > end) {
+      const n = s - 0.1, cur = this.field(x, n, z) >= 0;
+      if (prev && !cur) {
+        let lo = n, hi = s;
+        for (let k = 0; k < 5; k++) {
+          const m = (lo + hi) / 2;
+          if (this.field(x, m, z) >= 0) hi = m; else lo = m;
+        }
+        return hi;
+      }
+      prev = cur;
+      s = n;
     }
+    return null;
   }
 
-  antOnlyAt(x, z) {
-    const xi = Math.floor(x), zi = Math.floor(z);
-    return xi >= 0 && zi >= 0 && xi < N && zi < N && this.antOnly[zi * N + xi] === 1;
+  ceilAbove(x, y, z, max = 14) {
+    for (let s = y + 0.3; s < y + max; s += 0.2) if (this.field(x, s, z) < 0) return s;
+    return y + max;
   }
 
-  // 0..1 suave, para baixar o teto das passagens estreitas
-  narrowAt(x, z) {
-    const fx = clamp(x - 0.5, 0, N - 1.001), fz = clamp(z - 0.5, 0, N - 1.001);
-    const xi = fx | 0, zi = fz | 0, tx = fx - xi, tz = fz - zi, o = this.antOnly, i = zi * N + xi;
-    const a = o[i], b = o[i + 1], c = o[i + N], d = o[i + N + 1];
-    return a + (b - a) * tx + (c - a) * tz + (a - b - c + d) * tx * tz;
+  // slack < 1 deixa o movimento um pouco mais folgado que o planejamento de rotas
+  walkable(x, y, z, r, monster = false, slack = 1) {
+    if (monster) return this.field(x, y + 0.7, z) >= 0.42 * slack && this.field(x, y + 1.2, z) >= 0.38;
+    return this.field(x, y + 0.42, z) >= r * 0.8 * slack && this.field(x, y + 0.62, z) >= 0.1;
   }
 
-  flood(start) {
-    const seen = new Uint8Array(N * N);
-    if (start < 0) return seen;
-    const st = [start];
-    seen[start] = 1;
+  los(ax, ay, az, bx, by, bz, min = 0.02) {
+    const d = Math.hypot(bx - ax, by - ay, bz - az), n = Math.ceil(d / 0.35);
+    for (let k = 1; k < n; k++) {
+      const t = k / n;
+      if (this.field(ax + (bx - ax) * t, ay + (by - ay) * t, az + (bz - az) * t) < min) return false;
+    }
+    return true;
+  }
+
+  // a (olhos) vê b (corpo)?
+  sees(a, b) {
+    return this.los(a.x, a.y + (a.eye || 0.4) * 0.9, a.z, b.x, b.y + 0.25, b.z);
+  }
+
+  levelOf(y) { return y < 4.6 ? 0 : y < 10 ? 1 : 2; }
+
+  landmarkAt(x, y, z) {
+    for (const o of this.landmarks) if (Math.hypot(o.x - x, o.z - z) < o.r + 0.8 && y > o.f - 1 && y < o.f + o.h) return o;
+    return null;
+  }
+
+  // nós de chão (para o monstro) dentro de uma câmara
+  roomNodes(o) {
+    const out = [];
+    for (let cz = Math.floor(o.z - o.r); cz <= o.z + o.r; cz++)
+      for (let cx = Math.floor(o.x - o.r); cx <= o.x + o.r; cx++) {
+        if (cx < 0 || cz < 0 || cx >= SIZE || cz >= SIZE) continue;
+        for (const n of this.cols[cz * SIZE + cx]) if (n.mon && !n.narrow && Math.abs(n.y - o.f) < 1.5 && Math.hypot(n.x - o.x, n.z - o.z) < o.r) out.push(n);
+      }
+    return out;
+  }
+
+  antOnlyAt(x, y, z) {
+    const n = this.nearestNode(x, y, z, 'any', 1);
+    return !!(n && n.narrow);
+  }
+
+  // ================= navegação =================
+  buildNav() {
+    const nodes = (this.nodes = []);
+    const cols = (this.cols = new Array(SIZE * SIZE));
+    for (let cz = 0; cz < SIZE; cz++)
+      for (let cx = 0; cx < SIZE; cx++) {
+        const x = cx + 0.5, z = cz + 0.5, list = [];
+        let s = TOP - 0.3, prev = this.field(x, s, z) >= 0;
+        for (; s > 0.4; s -= 0.25) {
+          const n = s - 0.25, cur = this.field(x, n, z) >= 0;
+          if (prev && !cur) {
+            let lo = n, hi = s;
+            for (let k = 0; k < 5; k++) {
+              const m = (lo + hi) / 2;
+              if (this.field(x, m, z) >= 0) hi = m; else lo = m;
+            }
+            if (this.walkable(x, hi, z, ANT_R)) {
+              const node = { i: nodes.length, x, y: hi, z, cx, cz, ant: true, mon: this.walkable(x, hi, z, MON_R, true), narrow: false, nb: [] };
+              nodes.push(node);
+              list.push(node);
+            }
+          }
+          prev = cur;
+        }
+        cols[cz * SIZE + cx] = list;
+      }
+    for (const n of nodes)
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dz) continue;
+          const X = n.cx + dx, Z = n.cz + dz;
+          if (X < 0 || Z < 0 || X >= SIZE || Z >= SIZE) continue;
+          let best = null;
+          for (const m of cols[Z * SIZE + X]) if (Math.abs(m.y - n.y) <= 0.95 && (!best || Math.abs(m.y - n.y) < Math.abs(best.y - n.y))) best = m;
+          if (!best) continue;
+          if (this.field((n.x + best.x) / 2, Math.max(n.y, best.y) + 0.35, (n.z + best.z) / 2) < 0.15) continue;
+          // só liga se der para andar de verdade de um ao outro (sem degrau alto)
+          if (!this.stepOk(n, best)) continue;
+          n.nb.push(best.i);
+        }
+  }
+
+  stepOk(a, b) {
+    let y = a.y;
+    for (let k = 1; k <= 5; k++) {
+      const t = k / 5, f = this.floorNear(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, y);
+      if (f === null) return false;
+      // a formiga (a menor) tem que caber em todo o trecho
+      if (!this.walkable(a.x + (b.x - a.x) * t, f, a.z + (b.z - a.z) * t, ANT_R, false, 0.9)) return false;
+      y = f;
+    }
+    return Math.abs(y - b.y) < 0.3;
+  }
+
+  nearestNode(x, y, z, cls = 'mon', rad = 3) {
+    const cx = clamp(Math.floor(x), 0, SIZE - 1), cz = clamp(Math.floor(z), 0, SIZE - 1);
+    let best = null, bs = 1e9;
+    for (let dz = -rad; dz <= rad; dz++)
+      for (let dx = -rad; dx <= rad; dx++) {
+        const X = cx + dx, Z = cz + dz;
+        if (X < 0 || Z < 0 || X >= SIZE || Z >= SIZE) continue;
+        for (const n of this.cols[Z * SIZE + X]) {
+          if (cls === 'mon' && (!n.mon || n.narrow)) continue;
+          const dy = n.y - y;
+          if (dy > 1.2 || dy < -2.5) continue;
+          const s = (n.x - x) ** 2 + (n.z - z) ** 2 + dy * dy * 2;
+          if (s < bs) { bs = s; best = n; }
+        }
+      }
+    return best;
+  }
+
+  flood(start, mon) {
+    const seen = new Uint8Array(this.nodes.length);
+    if (!start) return seen;
+    const st = [start.i];
+    seen[start.i] = 1;
     while (st.length) {
-      const k = st.pop(), x = k % N, z = (k / N) | 0;
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const X = x + dx, Z = z + dz, n = Z * N + X;
-        if (X < 0 || Z < 0 || X >= N || Z >= N || seen[n] || !this.pass[n]) continue;
-        seen[n] = 1;
-        st.push(n);
+      const n = this.nodes[st.pop()];
+      for (const j of n.nb) {
+        const m = this.nodes[j];
+        if (seen[j] || (mon && (!m.mon || m.narrow))) continue;
+        seen[j] = 1;
+        st.push(j);
       }
     }
     return seen;
   }
 
-  chamfer(mask) {
-    const d = new Float32Array(N * N), D = Math.SQRT2;
-    for (let i = 0; i < N * N; i++) d[i] = mask(i) ? 0 : 1e6;
-    for (let z = 0; z < N; z++)
-      for (let x = 0; x < N; x++) {
-        const i = z * N + x;
-        let v = d[i];
-        if (x > 0) v = Math.min(v, d[i - 1] + 1);
-        if (z > 0) {
-          v = Math.min(v, d[i - N] + 1);
-          if (x > 0) v = Math.min(v, d[i - N - 1] + D);
-          if (x < N - 1) v = Math.min(v, d[i - N + 1] + D);
-        }
-        d[i] = v;
-      }
-    for (let z = N - 1; z >= 0; z--)
-      for (let x = N - 1; x >= 0; x--) {
-        const i = z * N + x;
-        let v = d[i];
-        if (x < N - 1) v = Math.min(v, d[i + 1] + 1);
-        if (z < N - 1) {
-          v = Math.min(v, d[i + N] + 1);
-          if (x < N - 1) v = Math.min(v, d[i + N + 1] + D);
-          if (x > 0) v = Math.min(v, d[i + N - 1] + D);
-        }
-        d[i] = v;
-      }
-    return d;
-  }
-
-  computeSdf() {
-    const o = this.open;
-    const dW = this.chamfer((i) => !o[i]);
-    const dO = this.chamfer((i) => o[i]);
-    this.sdf = new Float32Array(N * N);
-    for (let i = 0; i < N * N; i++) this.sdf[i] = o[i] ? dW[i] - 0.5 : -(dO[i] - 0.5);
-    // passagem estreita: sempre dá pra formiga passar (o monstro é barrado pela marcação)
-    if (this.antOnly) for (let i = 0; i < N * N; i++) if (this.antOnly[i]) this.sdf[i] = Math.max(this.sdf[i], 0.95);
-  }
-
-  // distância até a parede (positivo = espaço aberto)
-  sdfAt(x, z) {
-    const fx = clamp(x - 0.5, 0, N - 1.001), fz = clamp(z - 0.5, 0, N - 1.001);
-    const xi = fx | 0, zi = fz | 0, tx = fx - xi, tz = fz - zi;
-    const s = this.sdf, i = zi * N + xi;
-    const a = s[i], b = s[i + 1], c = s[i + N], d = s[i + N + 1];
-    const v = a + (b - a) * tx + (c - a) * tz + (a - b - c + d) * tx * tz;
-    return v + (noise2(x * 0.45, z * 0.45, this.seed) - 0.5) * 0.4;
-  }
-
-  prof(s) {
-    if (s <= 0) return 0;
-    const t = Math.min(s / R0, 1);
-    return (HC / 2) * Math.sqrt(1 - (1 - t) * (1 - t));
-  }
-
-  floorAt(x, z, s = this.sdfAt(x, z)) {
-    const h = this.prof(s);
-    return HC / 2 - h + (noise2(x * 1.7, z * 1.7, this.seed + 5) - 0.5) * 0.2 * (h / (HC / 2));
-  }
-
-  ceilAt(x, z, s = this.sdfAt(x, z)) {
-    const h = this.prof(s);
-    let y = HC / 2 + h * (0.8 + 0.55 * noise2(x * 0.15, z * 0.15, this.seed + 9));
-    y -= this.narrowAt(x, z) * (y - HC / 2) * 0.75;
-    const d = Math.hypot(x - this.exit.x, z - this.exit.z);
-    if (d < 1.7) y += 8 * Math.pow(1 - d / 1.7, 1.2);
-    return y;
-  }
-
-  walkable(x, z, r, monster = false) {
-    if (monster && (this.antOnlyAt(x, z) || this.antOnlyAt(x + r, z) || this.antOnlyAt(x - r, z) || this.antOnlyAt(x, z + r) || this.antOnlyAt(x, z - r))) return false;
-    return this.sdfAt(x, z) >= r + 0.3;
-  }
-
-  los(ax, az, bx, bz, min = 0.1) {
-    const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 0.4);
-    for (let k = 1; k < n; k++) {
-      const t = k / n;
-      if (this.sdfAt(ax + (bx - ax) * t, az + (bz - az) * t) < min) return false;
-    }
-    return true;
-  }
-
-  nearestPass(x, z, grid = this.pass) {
-    const cx = clamp(Math.floor(x), 0, N - 1), cz = clamp(Math.floor(z), 0, N - 1);
-    for (let r = 0; r < 8; r++)
-      for (let dz = -r; dz <= r; dz++)
-        for (let dx = -r; dx <= r; dx++) {
-          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-          const X = cx + dx, Z = cz + dz;
-          if (X < 0 || Z < 0 || X >= N || Z >= N) continue;
-          if (grid[Z * N + X]) return Z * N + X;
-        }
-    return -1;
-  }
-
   randomPoint(R = Math.random) {
-    for (let t = 0; t < 500; t++) {
-      const i = (R() * N * N) | 0;
-      if (this.pass[i]) return { x: (i % N) + 0.5, z: ((i / N) | 0) + 0.5 };
+    for (let t = 0; t < 400; t++) {
+      const n = this.nodes[(R() * this.nodes.length) | 0];
+      if (n.mon && !n.narrow && (!this.reach || this.reach[n.i])) return { x: n.x, y: n.y, z: n.z };
     }
-    return { x: this.chambers[0].x, z: this.chambers[0].z };
+    return { x: this.spawnRoom.x, y: this.spawnRoom.f, z: this.spawnRoom.z };
   }
 
-  // A* na grade + "puxar o barbante" para suavizar
-  findPath(ax, az, bx, bz, ant = false) {
-    const P = ant ? this.passAnt : this.pass;
-    const s = this.nearestPass(ax, az, P), g = this.nearestPass(bx, bz, P);
-    if (s < 0 || g < 0) return null;
-    const cost = new Float32Array(N * N).fill(Infinity);
-    const came = new Int32Array(N * N).fill(-1);
-    const closed = new Uint8Array(N * N);
-    const gx = g % N, gz = (g / N) | 0;
-    const h = (i) => Math.hypot((i % N) - gx, ((i / N) | 0) - gz);
-    const heap = [[h(s), s]];
-    cost[s] = 0;
-    const push = (item) => {
-      heap.push(item);
-      let k = heap.length - 1;
-      while (k > 0) {
-        const p = (k - 1) >> 1;
-        if (heap[p][0] <= heap[k][0]) break;
-        [heap[p], heap[k]] = [heap[k], heap[p]];
-        k = p;
-      }
-    };
-    const pop = () => {
-      const top = heap[0], last = heap.pop();
-      if (heap.length) {
-        heap[0] = last;
-        let k = 0;
-        for (;;) {
-          const l = 2 * k + 1, r = l + 1;
-          let m = k;
-          if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
-          if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
-          if (m === k) break;
-          [heap[m], heap[k]] = [heap[k], heap[m]];
-          k = m;
-        }
-      }
-      return top;
-    };
-    let found = false;
-    while (heap.length) {
-      const [, cur] = pop();
+  // A* nos nós + "puxar o barbante" para suavizar
+  findPath(a, b, ant = false, raw = false) {
+    const cls = ant ? 'any' : 'mon';
+    const s = this.nearestNode(a.x, a.y, a.z, cls), g = this.nearestNode(b.x, b.y, b.z, cls);
+    if (!s || !g) return null;
+    const nodes = this.nodes, N = nodes.length;
+    const cost = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+    const h = (n) => Math.hypot(n.x - g.x, n.z - g.z, (n.y - g.y) * 1.3);
+    const heap = new Heap();
+    cost[s.i] = 0;
+    heap.push(h(s), s.i);
+    let found = false, iter = 0;
+    while (heap.size && iter++ < 20000) {
+      const cur = heap.pop();
       if (closed[cur]) continue;
-      if (cur === g) { found = true; break; }
+      if (cur === g.i) { found = true; break; }
       closed[cur] = 1;
-      const cx = cur % N, cz = (cur / N) | 0;
-      for (let dz = -1; dz <= 1; dz++)
-        for (let dx = -1; dx <= 1; dx++) {
-          if (!dx && !dz) continue;
-          const X = cx + dx, Z = cz + dz;
-          if (X < 0 || Z < 0 || X >= N || Z >= N) continue;
-          const n = Z * N + X;
-          if (!P[n] || closed[n]) continue;
-          if (dx && dz && (!P[cz * N + X] || !P[Z * N + cx])) continue;
-          const c = cost[cur] + (dx && dz ? Math.SQRT2 : 1);
-          if (c < cost[n]) {
-            cost[n] = c;
-            came[n] = cur;
-            push([c + h(n), n]);
-          }
+      const n = nodes[cur];
+      for (const j of n.nb) {
+        const m = nodes[j];
+        if (closed[j] || (!ant && (!m.mon || m.narrow))) continue;
+        const c = cost[cur] + Math.hypot(m.x - n.x, m.z - n.z, m.y - n.y) + (ant && !m.mon && !m.narrow ? 0.4 : 0);
+        if (c < cost[j]) {
+          cost[j] = c;
+          came[j] = cur;
+          heap.push(c + h(m), j);
         }
+      }
     }
     if (!found) return null;
-    const cells = [];
-    for (let c = g; c !== -1; c = came[c]) cells.push(c);
-    cells.reverse();
-    const pts = cells.map((c) => ({ x: (c % N) + 0.5, z: ((c / N) | 0) + 0.5 }));
-    pts[0] = { x: ax, z: az };
-    pts.push({ x: bx, z: bz });
-    const out = [pts[0]];
+    const pts = [];
+    for (let c = g.i; c !== -1; c = came[c]) pts.push({ x: nodes[c].x, y: nodes[c].y, z: nodes[c].z });
+    pts.reverse();
+    pts[0] = { x: a.x, y: a.y, z: a.z };
+    pts.push({ x: b.x, y: g.y, z: b.z });
+    if (raw) return pts.slice(1);
+    const out = [];
     let i = 0;
     while (i < pts.length - 1) {
-      let j = pts.length - 1;
-      while (j > i + 1 && !this.clear(pts[i], pts[j], ant)) j--;
+      let j = i + 1;
+      while (j + 1 < pts.length && j - i < 14 && this.clear(pts[i], pts[j + 1], ant)) j++;
       out.push(pts[j]);
       i = j;
     }
-    out.shift();
     return out;
   }
 
-  clear(a, b, ant = false) {
-    const d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(d / 0.3);
-    for (let k = 1; k < n; k++) {
+  // dá para andar em linha reta de a até b?
+  clear(a, b, ant = false, slack = 1) {
+    const d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(d / 0.2);
+    const r = ant ? ANT_R : MON_R;
+    let y = a.y;
+    for (let k = 1; k <= n; k++) {
       const t = k / n, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
-      if (this.sdfAt(x, z) < (ant ? 0.7 : 0.95)) return false;
-      if (!ant && this.antOnlyAt(x, z)) return false;
+      const f = this.floorNear(x, z, y);
+      if (f === null || !this.walkable(x, f, z, r, !ant, slack)) return false;
+      if (!ant && this.antOnlyAt(x, f, z)) return false;
+      y = f;
     }
-    return true;
+    return Math.abs(y - b.y) < 0.9;
   }
 
-  // ---------- visual ----------
+  // ================= visual =================
   build(scene) {
-    const tex = dirtTexture();
-    const S = 2, M = N * S + 1;
-    const sv = new Float32Array(M * M);
-    const fp = new Float32Array(M * M * 3), cp = new Float32Array(M * M * 3);
-    const fc = new Float32Array(M * M * 3), cc = new Float32Array(M * M * 3);
-    const uv = new Float32Array(M * M * 2);
-    for (let j = 0; j < M; j++)
-      for (let i = 0; i < M; i++) {
-        const k = j * M + i, x = i / S, z = j / S;
-        const s = this.sdfAt(x, z);
-        sv[k] = s;
-        const fy = this.floorAt(x, z, s), cy = this.ceilAt(x, z, s);
-        fp.set([x, fy, z], k * 3);
-        cp.set([x, cy, z], k * 3);
-        uv.set([x / 3, z / 3], k * 2);
-        const n = fbm(x * 0.25, z * 0.25, this.seed + 3);
-        const strata = 0.85 + 0.15 * Math.sin(fy * 7 + n * 5);
-        const b = (0.55 + 0.75 * n) * strata;
-        fc.set([0.42 * b, 0.27 * b, 0.16 * b], k * 3);
-        const b2 = (0.4 + 0.6 * n) * (0.85 + 0.15 * Math.sin(cy * 6 + n * 4));
-        cc.set([0.33 * b2, 0.21 * b2, 0.13 * b2], k * 3);
-      }
-    const fi = [], ci = [];
-    for (let j = 0; j < M - 1; j++)
-      for (let i = 0; i < M - 1; i++) {
-        const a = j * M + i, b = a + 1, c = a + M, d = c + 1;
-        if (Math.max(sv[a], sv[b], sv[c], sv[d]) < -1) continue;
-        fi.push(a, c, b, b, c, d);
-        ci.push(a, b, c, b, d, c);
-      }
-    const mat = new THREE.MeshStandardMaterial({
-      map: tex, bumpMap: tex, bumpScale: 2.5, vertexColors: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide,
-    });
-    for (const [pos, col, idx] of [[fp, fc, fi], [cp, cc, ci]]) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      g.setIndex(idx);
-      g.computeVertexNormals();
-      scene.add(new THREE.Mesh(g, mat));
-    }
+    const mesh = this.buildMesh();
+    scene.add(mesh);
     this.decorate(scene);
+  }
+
+  buildMesh() {
+    const F = this.F;
+    const vidx = new Int32Array(CELLS).fill(-1);
+    const pos = [];
+    const cOff = [], cPos = [];
+    for (let c = 0; c < 8; c++) {
+      const dx = c & 1, dy = (c >> 1) & 1, dz = (c >> 2) & 1;
+      cOff.push(dz * SZ + dy * SY + dx);
+      cPos.push([dx, dy, dz]);
+    }
+    const E = [];
+    for (let a = 0; a < 8; a++) for (const bit of [1, 2, 4]) if (!(a & bit)) E.push([a, a | bit]);
+    const v = new Float32Array(8);
+    for (let iz = 0; iz < NZ - 1; iz++)
+      for (let iy = 0; iy < NY - 1; iy++)
+        for (let ix = 0; ix < NX - 1; ix++) {
+          const i = iz * SZ + iy * SY + ix;
+          let mask = 0;
+          for (let c = 0; c < 8; c++) {
+            v[c] = F[i + cOff[c]];
+            if (v[c] >= 0) mask |= 1 << c;
+          }
+          if (mask === 0 || mask === 255) continue;
+          let sx = 0, sy = 0, sz = 0, cnt = 0;
+          for (const [a, b] of E) {
+            if ((v[a] >= 0) === (v[b] >= 0)) continue;
+            const t = v[a] / (v[a] - v[b]);
+            sx += cPos[a][0] + (cPos[b][0] - cPos[a][0]) * t;
+            sy += cPos[a][1] + (cPos[b][1] - cPos[a][1]) * t;
+            sz += cPos[a][2] + (cPos[b][2] - cPos[a][2]) * t;
+            cnt++;
+          }
+          vidx[i] = pos.length / 3;
+          pos.push((ix + sx / cnt) * H, (iy + sy / cnt) * H, (iz + sz / cnt) * H);
+        }
+    const idx = [];
+    const strides = [1, SY, SZ];
+    const P = (k) => [pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]];
+    for (let iz = 1; iz < NZ - 1; iz++)
+      for (let iy = 1; iy < NY - 1; iy++)
+        for (let ix = 1; ix < NX - 1; ix++) {
+          const i = iz * SZ + iy * SY + ix;
+          for (let ax = 0; ax < 3; ax++) {
+            const v0 = F[i], v1 = F[i + strides[ax]];
+            if ((v0 >= 0) === (v1 >= 0)) continue;
+            const su = strides[(ax + 1) % 3], sv = strides[(ax + 2) % 3];
+            const a = vidx[i - su - sv], b = vidx[i - sv], c = vidx[i], d = vidx[i - su];
+            if (a < 0 || b < 0 || c < 0 || d < 0) continue;
+            // a normal aponta para o lado aberto
+            const want = v0 >= 0 ? -1 : 1;
+            const pa = P(a), pb = P(b), pc = P(c);
+            const ux = pb[0] - pa[0], uy = pb[1] - pa[1], uz = pb[2] - pa[2];
+            const wx = pc[0] - pa[0], wy = pc[1] - pa[1], wz = pc[2] - pa[2];
+            const n = [uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx][ax];
+            if (n * want > 0) idx.push(a, b, c, a, c, d);
+            else idx.push(a, c, b, a, d, c);
+          }
+        }
+    const nv = pos.length / 3;
+    const position = new Float32Array(pos), normal = new Float32Array(nv * 3), color = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
+    const roots = this.solids.filter((s) => s.kind === 'root' || s.kind === 'pillar');
+    for (let k = 0; k < nv; k++) {
+      const x = position[k * 3], y = position[k * 3 + 1], z = position[k * 3 + 2];
+      const g = this.grad(x, y, z, 0.25);
+      normal.set([g.x, g.y, g.z], k * 3);
+      const ax = Math.abs(g.x), ay = Math.abs(g.y), az = Math.abs(g.z);
+      if (ay >= ax && ay >= az) uv.set([x / 3, z / 3], k * 2);
+      else if (ax >= az) uv.set([z / 3, y / 3], k * 2);
+      else uv.set([x / 3, y / 3], k * 2);
+      const n = fbm(x * 0.25 + y * 0.3, z * 0.25, this.seed + 3);
+      let b = (0.5 + 0.75 * n) * (0.85 + 0.15 * Math.sin(y * 6 + n * 5));
+      if (g.y < -0.4) b *= 0.72; // teto mais escuro
+      let r = 0.42 * b, gg = 0.27 * b, bl = 0.16 * b;
+      // um pouco mais claro em cima, mais escuro embaixo: ajuda a saber o andar
+      const lv = this.levelOf(y);
+      const lt = [[0.92, 0.9, 0.95], [1, 1, 1], [1.1, 1.05, 0.95]][lv];
+      r *= lt[0]; gg *= lt[1]; bl *= lt[2];
+      for (const o of this.landmarks) {
+        const dd = Math.hypot(o.x - x, o.z - z);
+        if (dd > o.r + 2.5 || y < o.f - 1 || y > o.f + o.h + 1.5) continue;
+        const w = clamp((o.r + 2.5 - dd) / 2.5, 0, 1), t = LANDMARKS[o.landmark].tint;
+        r *= 1 + (t[0] - 1) * w; gg *= 1 + (t[1] - 1) * w; bl *= 1 + (t[2] - 1) * w;
+      }
+      for (const s of roots) {
+        if (segDist3(x, y, z, s) < s.r + 0.35) {
+          const k2 = s.kind === 'root' ? [0.33, 0.2, 0.11] : [0.3, 0.2, 0.14];
+          r = k2[0] * (0.8 + n * 0.5); gg = k2[1] * (0.8 + n * 0.5); bl = k2[2] * (0.8 + n * 0.5);
+        }
+      }
+      color.set([r, gg, bl], k * 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    const tex = dirtTexture();
+    const mat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 2.5, vertexColors: true, roughness: 0.95, metalness: 0 });
+    this.triangles = idx.length / 3;
+    return new THREE.Mesh(geo, mat);
+  }
+
+  // pontos de chão aleatórios dentro de uma câmara
+  floorPoints(o, n, R, nearWall = false) {
+    const out = [];
+    for (let t = 0; t < n * 30 && out.length < n; t++) {
+      const a = R() * Math.PI * 2, d = Math.sqrt(R()) * (o.r + 0.5);
+      const x = o.x + Math.cos(a) * d, z = o.z + Math.sin(a) * d;
+      const y = this.floorNear(x, z, o.f + 0.3, 0.8, 1.2);
+      if (y === null) continue;
+      const room = this.field(x, y + 1.1, z); // ~ distância até a parede
+      if (room < 0.35 || (nearWall && room > 0.85)) continue;
+      out.push({ x, y, z });
+    }
+    return out;
   }
 
   decorate(scene) {
     const R = rng(this.seed + 77);
     const dummy = new THREE.Object3D();
+    const nodes = this.nodes;
+    const glowTex = glowTexture();
+    const glow = (x, y, z, color, s, op = 0.35) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending }));
+      sp.position.set(x, y, z);
+      sp.scale.set(s, s, s);
+      scene.add(sp);
+      return sp;
+    };
+    const inst = (geo, mat, max, fill) => {
+      const im = new THREE.InstancedMesh(geo, mat, max);
+      let n = 0;
+      fill((m) => { if (n < max) im.setMatrixAt(n++, m); });
+      im.count = n;
+      scene.add(im);
+      return im;
+    };
 
-    // raízes penduradas no teto
+    // raízes finas penduradas no teto
     const rootGeo = new THREE.CylinderGeometry(0.012, 0.05, 1, 5);
     rootGeo.translate(0, -0.5, 0);
-    const roots = new THREE.InstancedMesh(rootGeo, new THREE.MeshStandardMaterial({ color: 0x5a3d27, roughness: 1 }), 220);
-    let n = 0;
-    for (let t = 0; t < 4000 && n < 220; t++) {
-      const x = 3 + R() * (N - 6), z = 3 + R() * (N - 6);
-      const s = this.sdfAt(x, z);
-      if (s < 0.6) continue;
-      const len = 0.3 + R() * 1.2;
-      dummy.position.set(x, this.ceilAt(x, z, s) + 0.05, z);
-      dummy.rotation.set((R() - 0.5) * 0.5, R() * 6, (R() - 0.5) * 0.5);
-      dummy.scale.set(0.6 + R(), len, 0.6 + R());
-      dummy.updateMatrix();
-      roots.setMatrixAt(n++, dummy.matrix);
-    }
-    roots.count = n;
-    scene.add(roots);
+    inst(rootGeo, new THREE.MeshStandardMaterial({ color: 0x5a3d27, roughness: 1 }), 320, (put) => {
+      for (let t = 0; t < 3000; t++) {
+        const n = nodes[(R() * nodes.length) | 0];
+        const x = n.x + (R() - 0.5), z = n.z + (R() - 0.5);
+        const c = this.ceilAbove(x, n.y, z);
+        if (c - n.y < 1.4) continue;
+        dummy.position.set(x, c + 0.05, z);
+        dummy.rotation.set((R() - 0.5) * 0.5, R() * 6, (R() - 0.5) * 0.5);
+        dummy.scale.set(0.6 + R(), Math.min(0.3 + R() * 1.2, (c - n.y) * 0.4), 0.6 + R());
+        dummy.updateMatrix();
+        put(dummy.matrix);
+      }
+    });
 
-    // pedrinhas
-    const peb = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.09, 0), new THREE.MeshStandardMaterial({ color: 0x6b5a48, roughness: 0.9, flatShading: true }), 400);
-    n = 0;
-    for (let t = 0; t < 6000 && n < 400; t++) {
-      const x = 3 + R() * (N - 6), z = 3 + R() * (N - 6);
-      const s = this.sdfAt(x, z);
-      if (s < 0.3 || s > 1.4) continue;
-      dummy.position.set(x, this.floorAt(x, z, s) + 0.02, z);
-      dummy.rotation.set(R() * 3, R() * 3, R() * 3);
-      const k = 0.5 + R() * 1.6;
-      dummy.scale.set(k, k * 0.7, k);
-      dummy.updateMatrix();
-      peb.setMatrixAt(n++, dummy.matrix);
-    }
-    peb.count = n;
-    scene.add(peb);
+    // pedrinhas perto das paredes
+    inst(new THREE.IcosahedronGeometry(0.09, 0), new THREE.MeshStandardMaterial({ color: 0x6b5a48, roughness: 0.9, flatShading: true }), 500, (put) => {
+      for (let t = 0; t < 6000; t++) {
+        const n = nodes[(R() * nodes.length) | 0];
+        const x = n.x + (R() - 0.5), z = n.z + (R() - 0.5);
+        const y = this.floorNear(x, z, n.y);
+        if (y === null || this.field(x, y + 0.9, z) > 0.7) continue;
+        dummy.position.set(x, y + 0.02, z);
+        dummy.rotation.set(R() * 3, R() * 3, R() * 3);
+        const k = 0.5 + R() * 1.6;
+        dummy.scale.set(k, k * 0.7, k);
+        dummy.updateMatrix();
+        put(dummy.matrix);
+      }
+    });
 
-    // jardim de fungos que brilham (algumas câmaras)
+    // fungos que brilham: muitos no jardim, alguns espalhados (curam quem fica perto)
+    this.fungusSpots = [];
     const capGeo = new THREE.SphereGeometry(0.12, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
-    const capMat = new THREE.MeshStandardMaterial({ color: 0x7affd8, emissive: 0x2fd6a8, emissiveIntensity: 1.6, roughness: 0.5 });
-    const caps = new THREE.InstancedMesh(capGeo, capMat, 260);
     const stemGeo = new THREE.CylinderGeometry(0.025, 0.035, 1, 5);
     stemGeo.translate(0, 0.5, 0);
-    const stems = new THREE.InstancedMesh(stemGeo, new THREE.MeshStandardMaterial({ color: 0xcfe8d8, emissive: 0x1a5a48, roughness: 0.8 }), 260);
-    n = 0;
-    const glowTex = glowTexture();
-    const lit = this.chambers.map((c, i) => i).filter((i) => i !== this.exitChamber);
-    for (let k = lit.length - 1; k > 0; k--) {
-      const j = (R() * (k + 1)) | 0;
-      [lit[k], lit[j]] = [lit[j], lit[k]];
-    }
-    this.fungusSpots = [];
-    for (const ci of lit.slice(0, 5)) {
-      const c = this.chambers[ci];
-      // achar um ponto perto da parede da câmara
-      let spot = null;
-      for (let t = 0; t < 60 && !spot; t++) {
-        const a = R() * Math.PI * 2, d = c.r * (0.5 + R() * 0.5);
-        const x = c.x + Math.cos(a) * d, z = c.z + Math.sin(a) * d;
-        const s = this.sdfAt(x, z);
-        if (s > 0.4 && s < 1.3) spot = { x, z };
-      }
-      if (!spot) continue;
-      this.fungusSpots.push(spot);
-      for (let m = 0; m < 45 && n < 260; m++) {
-        const x = spot.x + (R() - 0.5) * 2.2, z = spot.z + (R() - 0.5) * 2.2;
-        const s = this.sdfAt(x, z);
-        if (s < 0.1) continue;
-        const y = this.floorAt(x, z, s);
-        const hgt = 0.08 + R() * 0.3, k = 0.5 + R() * 1.2;
+    const garden = this.landmarks.find((o) => o.landmark === 'fungo');
+    const clusters = [];
+    if (garden) for (const p of this.floorPoints(garden, 4, R, true)) clusters.push({ ...p, n: 50, big: true });
+    const others = this.rooms.filter((o) => o.kind === 'room' && !o.landmark && o.role !== 'exit');
+    shuffle(others, R);
+    for (const o of others.slice(0, 3)) for (const p of this.floorPoints(o, 1, R, true)) clusters.push({ ...p, n: 30 });
+    const caps = [], stems = [];
+    for (const c of clusters) {
+      this.fungusSpots.push({ x: c.x, y: c.y, z: c.z });
+      for (let m = 0; m < c.n; m++) {
+        const x = c.x + (R() - 0.5) * 2.2, z = c.z + (R() - 0.5) * 2.2;
+        const y = this.floorNear(x, z, c.y);
+        if (y === null) continue;
+        const hgt = 0.08 + R() * (c.big ? 0.45 : 0.3), k = 0.5 + R() * (c.big ? 1.8 : 1.2);
         dummy.position.set(x, y, z);
         dummy.rotation.set((R() - 0.5) * 0.4, 0, (R() - 0.5) * 0.4);
         dummy.scale.set(1, hgt, 1);
         dummy.updateMatrix();
-        stems.setMatrixAt(n, dummy.matrix);
+        stems.push(dummy.matrix.clone());
         dummy.position.set(x, y + hgt, z);
         dummy.scale.set(k, k * 0.8, k);
         dummy.updateMatrix();
-        caps.setMatrixAt(n, dummy.matrix);
-        n++;
+        caps.push(dummy.matrix.clone());
       }
-      const light = new THREE.PointLight(0x58ffc8, 6, 9, 1.6);
-      light.position.set(spot.x, this.floorAt(spot.x, spot.z) + 0.6, spot.z);
-      scene.add(light);
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x4fffc0, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
-      sp.position.copy(light.position);
-      sp.scale.set(3, 3, 3);
-      scene.add(sp);
+      glow(c.x, c.y + 0.6, c.z, 0x4fffc0, c.big ? 4 : 3);
     }
-    caps.count = stems.count = n;
-    scene.add(caps, stems);
+    inst(capGeo, new THREE.MeshStandardMaterial({ color: 0x7affd8, emissive: 0x2fd6a8, emissiveIntensity: 1.6, roughness: 0.5 }), caps.length || 1, (put) => caps.forEach(put));
+    inst(stemGeo, new THREE.MeshStandardMaterial({ color: 0xcfe8d8, emissive: 0x1a5a48, roughness: 0.8 }), stems.length || 1, (put) => stems.forEach(put));
+    if (garden) this.light(scene, 0x58ffc8, 9, 14, garden.x, garden.f + 2.2, garden.z);
+    // fungos espalhados também iluminam um pouco
+    for (const c of clusters.filter((c) => !c.big).slice(0, 1)) this.light(scene, 0x58ffc8, 4, 8, c.x, c.y + 0.6, c.z);
 
-    // trilha de feromônio nas passagens estreitas (só formiga passa)
+    // trilha de feromônio nas passagens estreitas
     const dotGeo = new THREE.CircleGeometry(0.07, 8);
     dotGeo.rotateX(-Math.PI / 2);
-    const dots = new THREE.InstancedMesh(dotGeo, new THREE.MeshBasicMaterial({ color: 0xc9a2ff, transparent: true, opacity: 0.8 }), 600);
-    n = 0;
-    for (let i = 0; i < N * N && n < 600; i++) {
-      if (!this.antOnly[i]) continue;
-      for (let k = 0; k < 3 && n < 600; k++) {
-        const x = (i % N) + R(), z = ((i / N) | 0) + R();
-        if (this.sdfAt(x, z) < 0.5) continue;
-        dummy.position.set(x, this.floorAt(x, z) + 0.02, z);
-        dummy.rotation.set(0, R() * 6, 0);
-        const k2 = 0.6 + R() * 0.8;
-        dummy.scale.set(k2, 1, k2);
-        dummy.updateMatrix();
-        dots.setMatrixAt(n++, dummy.matrix);
+    inst(dotGeo, new THREE.MeshBasicMaterial({ color: 0xc9a2ff, transparent: true, opacity: 0.85 }), 700, (put) => {
+      for (const n of nodes) {
+        if (!n.narrow) continue;
+        for (let k = 0; k < 4; k++) {
+          const x = n.x + (R() - 0.5), z = n.z + (R() - 0.5);
+          const y = this.floorNear(x, z, n.y);
+          if (y === null) continue;
+          dummy.position.set(x, y + 0.02, z);
+          dummy.rotation.set(0, R() * 6, 0);
+          const k2 = 0.6 + R() * 0.8;
+          dummy.scale.set(k2, 1, k2);
+          dummy.updateMatrix();
+          put(dummy.matrix);
+        }
       }
-    }
-    dots.count = n;
-    scene.add(dots);
+    });
 
-    // pedaços de folha (formigas cortadeiras)
+    // pedaços de folha: montes no depósito, alguns espalhados
     const leafGeo = new THREE.CircleGeometry(0.16, 3);
     leafGeo.rotateX(-Math.PI / 2);
-    const leaves = new THREE.InstancedMesh(leafGeo, new THREE.MeshStandardMaterial({ color: 0x3f6b2a, roughness: 0.8, side: THREE.DoubleSide }), 120);
-    n = 0;
-    for (let t = 0; t < 3000 && n < 120; t++) {
-      const c = this.chambers[(R() * this.chambers.length) | 0];
-      const x = c.x + (R() - 0.5) * c.r * 1.6, z = c.z + (R() - 0.5) * c.r * 1.6;
-      const s = this.sdfAt(x, z);
-      if (s < 0.8) continue;
-      dummy.position.set(x, this.floorAt(x, z, s) + 0.015, z);
-      dummy.rotation.set((R() - 0.5) * 0.3, R() * 6, 0);
-      const k = 0.6 + R() * 1.2;
-      dummy.scale.set(k, 1, k * 1.6);
-      dummy.updateMatrix();
-      leaves.setMatrixAt(n++, dummy.matrix);
+    const store = this.landmarks.find((o) => o.landmark === 'folhas');
+    inst(leafGeo, new THREE.MeshStandardMaterial({ color: 0x3f6b2a, roughness: 0.8, side: THREE.DoubleSide }), 700, (put) => {
+      if (store) {
+        for (const p of this.floorPoints(store, 6, R)) {
+          for (let k = 0; k < 80; k++) {
+            const a = R() * 6.28, d = Math.sqrt(R()) * 1.1, hh = (1 - d / 1.1) * 0.7 * R();
+            dummy.position.set(p.x + Math.cos(a) * d, p.y + 0.02 + hh, p.z + Math.sin(a) * d);
+            dummy.rotation.set((R() - 0.5) * 1.2, R() * 6, (R() - 0.5) * 1.2);
+            const k2 = 0.8 + R() * 1.6;
+            dummy.scale.set(k2, 1, k2 * 1.6);
+            dummy.updateMatrix();
+            put(dummy.matrix);
+          }
+        }
+      }
+      for (let t = 0; t < 2000; t++) {
+        const n = nodes[(R() * nodes.length) | 0];
+        if (R() > 0.1) continue;
+        dummy.position.set(n.x + (R() - 0.5), n.y + 0.015, n.z + (R() - 0.5));
+        dummy.rotation.set((R() - 0.5) * 0.3, R() * 6, 0);
+        const k = 0.6 + R() * 1.2;
+        dummy.scale.set(k, 1, k * 1.6);
+        dummy.updateMatrix();
+        put(dummy.matrix);
+      }
+    });
+
+    // rainha gigante dormindo no salão
+    const hall = this.hall;
+    if (hall.queen) {
+      const q = makeAnt(0xb0402a);
+      q.root.scale.setScalar(5);
+      q.root.position.set(hall.queen.x, this.floorNear(hall.queen.x, hall.queen.z, hall.f + 0.5, 1, 1.5) ?? hall.f, hall.queen.z);
+      q.root.rotation.y = hall.queen.yaw;
+      q.root.rotation.z = 0.12;
+      scene.add(q.root);
+      this.queenModel = q;
+      this.light(scene, 0xff7a3a, 10, 16, hall.queen.x, hall.f + 4, hall.queen.z);
     }
-    leaves.count = n;
-    scene.add(leaves);
+
+    for (const o of this.landmarks) {
+      if (o.landmark === 'agua') {
+        const w = new THREE.Mesh(
+          new THREE.CircleGeometry(o.r * 0.7, 32),
+          new THREE.MeshStandardMaterial({ color: 0x0b2236, roughness: 0.06, metalness: 0.5, transparent: true, opacity: 0.88 }),
+        );
+        w.rotation.x = -Math.PI / 2;
+        w.position.set(o.x, o.f + 0.12, o.z);
+        scene.add(w);
+        this.water = { x: o.x, z: o.z, r: o.r * 0.7, y: o.f + 0.12 };
+        this.light(scene, 0x4a8cff, 7, 13, o.x, o.f + 2.5, o.z);
+        for (let k = 0; k < 6; k++) glow(o.x + (R() - 0.5) * o.r, o.f + 0.2, o.z + (R() - 0.5) * o.r, 0x6aa8ff, 1.2, 0.2);
+      }
+      if (o.landmark === 'bercario') {
+        const grub = new THREE.SphereGeometry(1, 12, 8);
+        const gm = new THREE.MeshStandardMaterial({ color: 0xf2e6c8, roughness: 0.6, emissive: 0x3a2a10, emissiveIntensity: 0.4 });
+        inst(grub, gm, 40, (put) => {
+          for (const p of this.floorPoints(o, 40, R)) {
+            dummy.position.set(p.x, p.y + 0.08, p.z);
+            dummy.rotation.set(0, R() * 6, (R() - 0.5) * 0.4);
+            dummy.scale.set(0.09, 0.08, 0.2);
+            dummy.updateMatrix();
+            put(dummy.matrix);
+          }
+        });
+        this.light(scene, 0xffd27a, 7, 12, o.x, o.f + 2.2, o.z);
+      }
+      if (o.landmark === 'carcaca' && o.shell) {
+        const sh = o.shell;
+        const shell = new THREE.Mesh(
+          new THREE.SphereGeometry(sh.r + 0.1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+          new THREE.MeshStandardMaterial({ color: 0x1a2a22, roughness: 0.25, metalness: 0.6 }),
+        );
+        shell.scale.set(1, 0.8, 1.35);
+        shell.position.set(sh.x, o.f - 0.15, sh.z);
+        shell.rotation.y = R() * 6;
+        scene.add(shell);
+        const legM = new THREE.MeshStandardMaterial({ color: 0x111814, roughness: 0.4, metalness: 0.4 });
+        for (let k = 0; k < 6; k++) {
+          const a = shell.rotation.y + (k < 3 ? 0 : Math.PI) + (k % 3 - 1) * 0.6;
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.03, 1.6, 6), legM);
+          leg.position.set(sh.x + Math.cos(a) * (sh.r + 0.4), o.f + 0.5, sh.z + Math.sin(a) * (sh.r + 0.4));
+          leg.rotation.set(Math.cos(a) * 0.9, 0, -Math.sin(a) * 0.9);
+          scene.add(leg);
+        }
+      }
+    }
   }
+
+  light(scene, color, intensity, range, x, y, z) {
+    const l = new THREE.PointLight(color, intensity, range, 1.4);
+    l.position.set(x, y, z);
+    scene.add(l);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending }));
+    sp.position.set(x, y, z);
+    sp.scale.set(3, 3, 3);
+    scene.add(sp);
+    return l;
+  }
+}
+
+class Heap {
+  constructor() { this.k = []; this.v = []; }
+  get size() { return this.k.length; }
+  push(key, val) {
+    const K = this.k, V = this.v;
+    let i = K.length;
+    K.push(key); V.push(val);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (K[p] <= key) break;
+      K[i] = K[p]; V[i] = V[p];
+      i = p;
+    }
+    K[i] = key; V[i] = val;
+  }
+  pop() {
+    const K = this.k, V = this.v, top = V[0];
+    const lk = K.pop(), lv = V.pop();
+    if (K.length) {
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = -1, mk = lk;
+        if (l < K.length && K[l] < mk) { m = l; mk = K[l]; }
+        if (r < K.length && K[r] < mk) { m = r; mk = K[r]; }
+        if (m < 0) break;
+        K[i] = K[m]; V[i] = V[m];
+        i = m;
+      }
+      K[i] = lk; V[i] = lv;
+    }
+    return top;
+  }
+}
+
+function segDist2D(p, a, b) {
+  const vx = b.x - a.x, vz = b.z - a.z, vv = vx * vx + vz * vz || 1e-9;
+  const t = clamp(((p.x - a.x) * vx + (p.z - a.z) * vz) / vv, 0, 1);
+  return Math.hypot(p.x - a.x - vx * t, p.z - a.z - vz * t);
+}
+
+function segDist3(x, y, z, s) {
+  const vx = s.bx - s.ax, vy = s.by - s.ay, vz = s.bz - s.az, vv = vx * vx + vy * vy + vz * vz || 1e-9;
+  const t = clamp(((x - s.ax) * vx + (y - s.ay) * vy + (z - s.az) * vz) / vv, 0, 1);
+  return Math.hypot(x - s.ax - vx * t, y - s.ay - vy * t, z - s.az - vz * t);
+}
+
+function shuffle(a, R) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = (R() * (i + 1)) | 0;
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
 }
 
 export function dirtTexture() {

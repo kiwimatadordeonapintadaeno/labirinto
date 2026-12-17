@@ -2,7 +2,7 @@
 // Produz o mesmo objeto de "input" que os bots produzem (e que a rede vai mandar depois).
 
 export function emptyInput() {
-  return { mx: 0, mz: 0, dyaw: 0, dpitch: 0, sprint: false, interact: false, attack: false, ability: false };
+  return { mx: 0, mz: 0, dyaw: 0, dpitch: 0, sprint: false, interact: false, attack: false, ability: false, presses: 0 };
 }
 
 export class Controls {
@@ -18,6 +18,7 @@ export class Controls {
     this.hold = { interact: false };
     this.sprintToggle = false;
     this.edges = { attack: false, ability: false, next: false };
+    this.presses = 0; // apertos de E / do botão de ação (para se debater, morder...)
     this.touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     this.enabled = false;
     this.sensMouse = 0.0022;
@@ -27,6 +28,7 @@ export class Controls {
       if (!this.enabled) return;
       if (!this.keys.has(e.code)) {
         if (e.code === 'KeyQ') this.edges.ability = true;
+        if (e.code === 'KeyE') this.presses++;
         if (e.code === 'Space') this.edges.attack = this.edges.next = true;
       }
       this.keys.add(e.code);
@@ -96,7 +98,7 @@ export class Controls {
 
   // botões da tela (celular)
   bindHold(el, name) {
-    const on = (e) => { e.preventDefault(); e.stopPropagation(); this.hold[name] = true; el.classList.add('on'); };
+    const on = (e) => { e.preventDefault(); e.stopPropagation(); this.hold[name] = true; if (name === 'interact') this.presses++; el.classList.add('on'); };
     const off = (e) => { this.hold[name] = false; el.classList.remove('on'); };
     el.addEventListener('pointerdown', on);
     el.addEventListener('pointerup', off);
@@ -129,7 +131,9 @@ export class Controls {
       attack: this.edges.attack,
       ability: this.edges.ability,
       next: this.edges.next,
+      presses: this.presses,
     };
+    this.presses = 0;
     this.lookX = this.lookY = 0;
     this.edges.attack = this.edges.ability = this.edges.next = false;
     return inp;
@@ -143,6 +147,7 @@ export class Controls {
   reset() {
     this.keys.clear();
     this.hold.interact = false;
+    this.presses = 0;
     this.sprintToggle = false;
     this.joy = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
     this.lookId = null;
