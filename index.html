@@ -87,6 +87,10 @@ h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);tex
 #btns #bUse{border-color:#7affd8;color:#7affd8;width:72px;height:72px;font-size:14px}
 #flash{position:absolute;inset:0;background:#b00000;opacity:0}
 #flash.on{animation:fl .6s ease-out}
+#hitDir{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;opacity:0}
+#hitDir i{position:absolute;left:-46px;top:calc(-1 * min(34vh, 34vw));width:92px;height:26px;background:linear-gradient(#ff2a1a,rgba(255,42,26,0));clip-path:polygon(50% 0,100% 100%,0 100%)}
+#hitDir.on{animation:hd 1.3s ease-out}
+@keyframes hd{0%{opacity:1}70%{opacity:.8}100%{opacity:0}}
 body.shake canvas#c{animation:shake .5s linear}
 @keyframes shake{0%,100%{transform:none}20%{transform:translate(-8px,5px) scale(1.04)}40%{transform:translate(7px,-6px) scale(1.06)}60%{transform:translate(-5px,-4px) scale(1.04)}80%{transform:translate(4px,6px) scale(1.02)}}
 @keyframes fl{from{opacity:.65}to{opacity:0}}
@@ -253,6 +257,7 @@ body.shake canvas#c{animation:shake .5s linear}
   <div id="vig"></div>
   <div id="hidev" hidden></div>
   <div id="flash"></div>
+  <div id="hitDir"><i></i></div>
   <div id="flashW"></div>
   <div id="marks"></div>
   <div id="place"></div>
@@ -273,6 +278,7 @@ body.shake canvas#c{animation:shake .5s linear}
     <button id="bCollect" hidden>Segure p/ coletar</button>
     <button id="bUse" hidden>Usar</button>
     <button id="bSprint" hidden>Correr</button>
+    <button id="bSlide" hidden>Deslizar</button>
     <button id="bAbility2" hidden>Hab. 2</button>
     <button id="bAbility" hidden>Habilidade</button>
     <button id="bAttack" hidden>Atacar</button>

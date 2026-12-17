@@ -17,6 +17,12 @@ import {
 } from './config.js';
 import { AntBot, MonsterBot } from './ai.js';
 import { Look } from './look.js';
+import { MatchEvents } from './events.js';
+
+// deslizar, ovo pesado e fúria do monstro
+const SLIDE = { time: 0.6, cd: 2.2, mult: 1.75, cost: 0.8 };
+const EGG_SLOW = 0.78;
+const FURY = { wait: 25, full: 60, max: 0.25 };
 import { clamp, fwdX, fwdZ, yawTo, angDiff, rng, canvas } from './util.js';
 import { emptyInput } from './controls.js';
 
@@ -120,6 +126,9 @@ export class Game {
     this.spectate = null;
 
     this.makeEggs();
+    this.events = new MatchEvents(this);
+    this.monster.calmSince = 0;
+    this.furyStep = 0;
     this.makeExits();
     this.makeHatch();
     this.makeSpots();
@@ -222,6 +231,7 @@ export class Game {
   }
 
   pickEggFor(e) {
+    if (e.egg) return null;
     let best = null, bs = 1e9;
     for (const egg of this.eggs) {
       if (egg.taken) continue;
@@ -258,6 +268,7 @@ export class Game {
   }
 
   aimEgg(e) {
+    if (e.egg) return null;
     const cp = Math.cos(e.pitch);
     const dx = fwdX(e.yaw) * cp, dy = Math.sin(e.pitch), dz = fwdZ(e.yaw) * cp;
     const ey = e.y + e.eye;
@@ -306,17 +317,57 @@ export class Game {
     return (this.map.fungusSpots || []).some((s) => hyp(s, e) < 2.2);
   }
 
+  // pegar o ovo: a formiga carrega (mais lenta) até a Câmara da Rainha
   takeEgg(egg, e) {
     egg.taken = true;
+    egg.progress = 0;
     egg.group.visible = false;
-    this.eggsTaken++;
+    egg.claim = null;
+    e.egg = egg;
     this.eggEvent = { t: this.now, x: egg.x, y: egg.floor, z: egg.z };
     e.revealUntil = this.now + 3;
     if (e === this.local) this.sfx.collect();
     else this.sfx.collectTick();
+    if (!e.model.eggMesh) {
+      const em = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshStandardMaterial({ color: 0xf4ecd6, emissive: 0x6a5c3a, emissiveIntensity: 0.6, roughness: 0.35 }));
+      em.scale.set(0.14, 0.19, 0.14);
+      em.position.set(0, 0.42, -0.5);
+      e.model.root.add(em);
+      e.model.eggMesh = em;
+    }
+    e.model.eggMesh.visible = true;
     if (this.role === 'monster') this.ui.toast('Um ovo foi roubado! A formiga está revelada.', 'bad');
-    else this.ui.toast(e === this.local ? 'Você pegou um ovo!' : `${e.name} pegou um ovo`);
+    else this.ui.toast(e === this.local ? 'Você pegou um ovo! Leve até a Câmara da Rainha' : `${e.name} pegou um ovo`);
+  }
+
+  // entregou na Câmara da Rainha
+  deliverEgg(e) {
+    const egg = e.egg;
+    e.egg = null;
+    egg.delivered = true;
+    e.model.eggMesh && (e.model.eggMesh.visible = false);
+    this.eggsTaken++;
+    if (e === this.local) this.sfx.collect();
+    if (this.role === 'monster') this.ui.toast(`Um ovo chegou na rainha (${this.eggsTaken}/${this.eggs.length})`, 'bad');
+    else this.ui.toast(e === this.local ? `Ovo entregue à rainha! (${this.eggsTaken}/${this.eggs.length})` : `${e.name} entregou um ovo (${this.eggsTaken}/${this.eggs.length})`, 'good');
     if (this.eggsTaken >= this.eggs.length) this.powerExits();
+  }
+
+  // derrubada com ovo: ele cai no chão e pode ser pego de novo
+  dropEgg(a) {
+    const egg = a.egg;
+    if (!egg) return;
+    a.egg = null;
+    a.model.eggMesh && (a.model.eggMesh.visible = false);
+    const f = this.map.floorNear(a.x, a.z, a.y + 0.3, 1, 2) ?? a.y;
+    Object.assign(egg, { x: a.x, z: a.z, floor: f, y: f + 0.27, taken: false, progress: 0, claim: null });
+    egg.group.position.set(a.x, f, a.z);
+    egg.group.visible = true;
+  }
+
+  atQueen(e) {
+    const h = this.map.hall;
+    return Math.hypot(e.x - h.x, e.z - h.z) < h.r + 0.5 && Math.abs(e.y - h.f) < 2.5;
   }
 
   // ---------- lugares de enterro nas paredes ----------
@@ -694,9 +745,10 @@ export class Game {
   // barreira de pé (porta de folha inteira ou graveto derrubado)
   blocking(b) { return !b.broken && (b.kind === 'leaf' || !b.up); }
 
-  blockedAt(x, y, z, r) {
+  // antOnly: para formiga, só pedras de desabamento bloqueiam
+  blockedAt(x, y, z, r, antOnly = false) {
     for (const b of this.blockers) {
-      if (!this.blocking(b) || Math.abs(b.y - y) > 2) continue;
+      if (!this.blocking(b) || Math.abs(b.y - y) > 2 || (antOnly && !b.all)) continue;
       const vx = x - b.x, vz = z - b.z;
       if (Math.abs(vx * b.dx + vz * b.dz) < 0.25 + r && Math.abs(vx * b.dz - vz * b.dx) < b.half) return b;
     }
@@ -1021,6 +1073,13 @@ export class Game {
 
   damage(a, m) {
     if (this.now < a.safeUntil || !a.alive) return;
+    if (a.slideT > 0) {
+      // deslizando por baixo do golpe
+      a.safeUntil = this.now + 0.5;
+      this.ui.toast(a === this.local ? 'Desviou deslizando!' : `${a.name} desviou`, a === this.local ? 'good' : '', 1.5);
+      return;
+    }
+    if (a === this.local) this.ui.hitFrom(Math.atan2(m.x - a.x, m.z - a.z) - a.yaw);
     a.safeUntil = this.now + 2;
     m.atkReady = Math.max(m.atkReady, this.now + 1.3);
     if (this.now < a.shieldUntil) {
@@ -1050,6 +1109,10 @@ export class Game {
 
   knockDown(a) {
     a.state = 'down';
+    this.dropEgg(a);
+    this.monster.calmSince = this.now;
+    if (this.furyStep > 0 && this.role === 'monster') this.ui.toast('A fúria passou', '', 1.5);
+    this.furyStep = 0;
     a.rescue = 0;
     a.heal = 0;
     for (const egg of this.eggs) if (egg.claim === a) egg.claim = null;
@@ -1161,6 +1224,7 @@ export class Game {
   }
 
   eliminate(a, msg) {
+    this.dropEgg(a);
     a.state = 'caught';
     a.model.root.visible = false;
     const s = a.spot;
@@ -1190,6 +1254,12 @@ export class Game {
       return;
     }
     m.bites++;
+    // combo: duas formigas mordendo juntas valem mais
+    if (m.lastBiter && m.lastBiter !== a && this.now - m.lastBite < 0.9) {
+      m.bites++;
+      if (a === this.local || m.lastBiter === this.local) this.ui.toast('Combo! Mordida dupla', 'good', 1.2);
+    }
+    m.lastBiter = a;
     m.lastBite = this.now;
     if (this.near(a)) this.sfx.hit();
     if (m === this.local) this.ui.flash();
@@ -1394,7 +1464,7 @@ export class Game {
     const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / 0.15));
     const sx = e.x, sz = e.z;
     const tryAt = (x, z) => {
-      if (mon && this.blockedAt(x, e.y, z, r)) return null;
+      if (this.blockedAt(x, e.y, z, r, !mon)) return null;
       if (e.air) return map.field(x, e.y + 0.45, z) >= r * 0.8 ? e.y : null;
       // formiga escala degraus maiores que o monstro (sai de buracos do terreno)
       const f = map.floorNear(x, z, e.y, mon ? 0.85 : 0.9);
@@ -1428,7 +1498,7 @@ export class Game {
     for (const reach of [0.45, 0.75]) {
       const px = e.x + ux * reach, pz = e.z + uz * reach;
       const f = map.floorNear(px, pz, e.y, mon ? 2.4 : 2.2, -0.75);
-      if (f === null || !map.walkable(px, f, pz, r, mon, 0.9) || (mon && this.blockedAt(px, f, pz, r))) continue;
+      if (f === null || !map.walkable(px, f, pz, r, mon, 0.9) || this.blockedAt(px, f, pz, r, !mon)) continue;
       // precisa de espaço para subir onde está
       let ok = true;
       for (let y = e.y + 0.6; y < f + 0.5 && ok; y += 0.25) if (map.field(e.x, y, e.z) < (mon ? 0.3 : 0.18)) ok = false;
@@ -1525,9 +1595,20 @@ export class Game {
         }
         e.running = running;
         sp = running ? ANT.sprint : ANT.walk;
+        // deslizar: correndo, aperta C (ou o botão)
+        if (inp.slide && running && e.slideT <= 0 && this.now > (e.slideReady || 0) && e.stamina > SLIDE.cost) {
+          e.slideT = SLIDE.time;
+          e.slideReady = this.now + SLIDE.cd;
+          e.slideYaw = e.yaw;
+          e.stamina -= SLIDE.cost;
+          this.near(e) && this.sfx.noise(0.5, 700, 0.18, 0.8);
+        }
+        if (e.egg) sp *= EGG_SLOW;
+        if (e.egg && this.atQueen(e)) this.deliverEgg(e);
         if (this.now < e.boostUntil) sp *= ANT.hurtBoost;
         if (this.now < e.stuckUntil) sp *= 0.15;
         if (this.now < e.slowUntil) sp *= 0.5;
+        sp *= this.events.slow(e);
         if (e.collecting) {
           const eg = e.collecting;
           eg.progress += dt / EGG_TIME;
@@ -1559,6 +1640,7 @@ export class Game {
     } else {
       sp = e.def.speed * (e.ctrl ? BOT_MONSTER_SPEED : PLAYER_MONSTER_SPEED);
       if (e.carrying) sp *= CARRY_SPEED * (e.type === 'escorpiao' ? 1 : 1 - 0.025 * Math.min(e.bites, 12));
+      sp *= (1 + this.fury() * FURY.max) * this.events.slow(e);
       // correr (Shift): gasta fôlego, não dá carregando
       const run = inp.sprint && (mx || mz) && !e.carrying && !e.exhausted && e.stamina > 0;
       if (run) {
@@ -1597,6 +1679,14 @@ export class Game {
     }
     const fx = fwdX(e.yaw), fz = fwdZ(e.yaw), rx = -fz, rz = fx;
     let vx = (fx * mz + rx * mx) * sp, vz = (fz * mz + rz * mx) * sp;
+    if (e.slideT > 0) {
+      e.slideT -= dt;
+      const k = Math.max(0, e.slideT) / SLIDE.time;
+      const ssp = ANT.sprint * (1 + (SLIDE.mult - 1) * k) * (e.egg ? EGG_SLOW : 1);
+      vx = fwdX(e.slideYaw) * ssp;
+      vz = fwdZ(e.slideYaw) * ssp;
+      if (!e.alive) e.slideT = 0;
+    }
     e.lift = 0;
     if (e.dashT > 0) {
       e.dashT -= dt;
@@ -1704,9 +1794,21 @@ export class Game {
     return this.spectate;
   }
 
+  // fúria: muito tempo sem derrubar ninguém deixa o monstro mais rápido (0..1)
+  fury() {
+    return clamp((this.now - this.monster.calmSince - FURY.wait) / FURY.full, 0, 1);
+  }
+
   update(dt) {
     dt = Math.min(dt, 0.05);
     this.now += dt;
+    this.events.update(dt);
+    const fu = this.fury(), step = fu >= 1 ? 2 : fu >= 0.5 ? 1 : 0;
+    if (step > this.furyStep) {
+      this.furyStep = step;
+      if (this.role === 'monster') this.ui.toast(step === 2 ? 'Fúria total: você está bem mais rápido' : 'Fúria: você está ficando mais rápido', 'good', 2.5);
+      else this.ui.toast(step === 2 ? 'O monstro está furioso e muito rápido!' : 'O monstro está ficando furioso...', 'bad', 2.5);
+    }
     const inpL = this.controls.read();
     if (!this.local.inGame && this.local.kind === 'ant' && inpL.next) {
       const list = this.ants.filter((a) => a.inGame);
@@ -1811,6 +1913,12 @@ export class Game {
         if (a.state === 'buried') out.push({ x: a.spot.x, y: a.spot.y + 1.4, z: a.spot.z, text: `${a.name} · ${Math.ceil(a.buryT)} s${arrow(a.spot.y - v.y)}`, cls: 'buried' });
       }
     }
+    // ovo na mão: mostra a Câmara da Rainha
+    if (this.role === 'ant' && v.egg) {
+      const h = this.map.hall;
+      out.push({ x: h.x, y: h.f + 2.2, z: h.z, text: `rainha · ${Math.round(hyp(h, v))} m${arrow(h.f - v.y)}`, cls: 'exit' });
+    }
+    if (this.role === 'ant') out.push(...this.events.markers(v));
     // saídas e escotilha (os dois lados veem)
     const me = this.role === 'monster' ? this.local : v;
     if (this.exitsPowered)
@@ -1971,7 +2079,9 @@ export class Game {
       if (v.hidden) eye = 0.3;
       if (v.state === 'down') eye = 0.18;
       if (v.state === 'carried') eye = 0.15;
+      if (v.slideT > 0) eye -= 0.17 * Math.min(1, v.slideT / 0.15);
       cam.position.set(v.x, v.y + (v.lift || 0) + eye + bob, v.z);
+      if (this.now < (this.shakeUntil || 0)) { cam.position.x += (Math.random() - 0.5) * 0.08; cam.position.y += (Math.random() - 0.5) * 0.08; }
       if (v.hidden) { cam.position.x += v.hidden.nx * 0.35; cam.position.z += v.hidden.nz * 0.35; }
     }
     // desabamento: a terra treme cada vez mais
@@ -1995,6 +2105,14 @@ export class Game {
     }
     const showVm = v === this.local && (v.kind === 'monster' || (v.alive && !v.hidden));
     this.viewmodel.visible = showVm;
+    if (!this.vmEgg) {
+      this.vmEgg = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshLambertMaterial({ color: 0xf4ecd6, emissive: 0x5a4c2a, flatShading: true }));
+      this.vmEgg.scale.set(0.075, 0.1, 0.075);
+      this.vmEgg.position.set(0, -0.2, -0.42);
+      this.vmEgg.userData.looked = true;
+      this.camera.add(this.vmEgg);
+    }
+    this.vmEgg.visible = showVm && v.kind === 'ant' && !!v.egg;
     if (showVm) {
       if (v.kind === 'ant') animateViewmodel(this.viewmodel, v.collecting || v.action ? (this.now * 3) % 1 : v.biteReady > this.now ? (v.biteReady - this.now) / BITE_CD : 0, bob * 0.5);
       else {
@@ -2026,6 +2144,12 @@ export class Game {
     }
     if (v.state === 'buried') fear = Math.max(fear, 1 - v.buryT / BURY_TIME);
     this.sfx.heart(dt, fear);
+    // formiga: tela avermelhando e pulsando no ritmo do coração com o monstro chegando
+    if (!monsterLocal) {
+      this.dangerPh = (this.dangerPh || 0) + dt * (70 + fear * 90) / 60;
+      const pulse = Math.pow(0.5 + 0.5 * Math.cos(this.dangerPh * Math.PI * 2), 3);
+      this.look.danger(fear > 0.05 ? fear : 0, pulse);
+    }
     // música de perseguição: formiga perto do monstro que a vê / monstro perseguindo alguém
     let chase = 0;
     if (!monsterLocal && v.alive && !v.hidden) chase = hyp(v, this.monster) < this.terrorRadius() && this.map.sees(this.monster, v) ? fear * 1.4 : fear * 0.4;

@@ -102,6 +102,15 @@ export class Look {
     return out;
   }
 
+  // perigo (formiga): vermelho que pulsa, mais forte quanto mais perto
+  danger(k, pulse) {
+    const u = this.post.uniforms;
+    const r = Math.min(1, k * (0.55 + 0.45 * pulse));
+    u.tint.value.setRGB(1, 1 - r * 0.6, 1 - r * 0.65);
+    if (this.baseVig === undefined) this.baseVig = u.vignette.value;
+    u.vignette.value = this.baseVig + r * 0.5;
+  }
+
   resize() {
     const sz = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.post.resize(sz.x, sz.y);

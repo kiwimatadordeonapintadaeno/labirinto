@@ -203,6 +203,8 @@ export class AntBot {
       }
       if (!this.pf.follow(e, inp, dt, 9)) this.repath = 0;
       inp.sprint = dm < 9 || e.state === 'hurt';
+      // monstro colado e armando o golpe: desliza
+      if (dm < 2.6 && Math.abs(m.y - e.y) < 1.2 && (m.atkT >= 0 || m.lungeT > 0) && Math.random() < 0.5) inp.slide = true;
       return inp;
     }
 
@@ -255,6 +257,12 @@ export class AntBot {
       }
     }
 
+    // com ovo na mão: leva para a Câmara da Rainha
+    if (e.egg) {
+      const h = g.map.hall;
+      this.go(e, g, { x: h.x, y: h.f, z: h.z }, 'queen', 1.5, inp, dt);
+      return inp;
+    }
     if (!this.egg || this.egg.taken) {
       this.egg = g.pickEggFor(e);
       this.repath = 0;

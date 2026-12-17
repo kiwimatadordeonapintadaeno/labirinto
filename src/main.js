@@ -31,6 +31,7 @@ const ui = {
     $('meter').hidden = false;
     $('abil').hidden = ant;
     $('bSprint').hidden = !coarse;
+    $('bSlide').hidden = !ant || !coarse;
     $('bAttack').hidden = ant || !coarse;
     $('bAbility').hidden = ant || !coarse;
     $('bAbility').textContent = g.monster.def.ability.name;
@@ -39,7 +40,7 @@ const ui = {
     $('bSprint').classList.remove('on');
     $('hint').hidden = coarse;
     $('hint').innerHTML = ant
-      ? 'WASD mover · mouse olhar · Shift correr · segure E coletar / ajudar · F usar item · M mapa · Esc pausa'
+      ? 'WASD mover · mouse olhar · Shift correr · C deslizar · segure E coletar / ajudar · F usar item · M mapa · Esc pausa'
       : 'WASD mover · mouse olhar · clique atacar · Q ou botão direito: ' + esc(g.monster.def.ability.name) + ' · R ou botão do meio: ' + esc(g.monster.def.ability2.name) + ' · Shift correr · E carregar / enterrar · M mapa · Esc pausa';
     clearTimeout(this.hintT);
     this.hintT = setTimeout(() => ($('hint').hidden = true), 12000);
@@ -255,6 +256,14 @@ const ui = {
     void f.offsetWidth;
     f.classList.add('on');
   },
+  // seta vermelha na borda da tela apontando de onde veio o golpe (ang relativo à visão)
+  hitFrom(ang) {
+    const h = $('hitDir');
+    h.style.transform = `rotate(${-ang + Math.PI}rad)`;
+    h.classList.remove('on');
+    void h.offsetWidth;
+    h.classList.add('on');
+  },
   flash() {
     const f = $('flash');
     f.classList.remove('on');
@@ -279,6 +288,7 @@ controls.bindHold($('bCollect'), 'interact');
 controls.bindTap($('bSprint'), 'sprint');
 controls.bindTap($('bAttack'), 'attack');
 controls.bindTap($('bUse'), 'use');
+controls.bindTap($('bSlide'), 'slide');
 controls.bindTap($('bAbility'), 'ability');
 controls.bindTap($('bAbility2'), 'ability2');
 
