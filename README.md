@@ -2,7 +2,7 @@
 
 **Jogar agora:** https://kiwimatadordeonapintadaeno.github.io/labirinto/
 
-Terror assimétrico em primeira pessoa dentro de um formigueiro. Nove formigas tentam salvar 7 ovos e fugir para a superfície; um monstro, sorteado entre os jogadores, caça todas elas.
+Caçada assimétrica e frenética em primeira pessoa dentro de um formigueiro. Nove formigas tentam salvar 7 ovos e fugir para a superfície; um monstro, sorteado entre os jogadores, caça todas elas.
 
 O formigueiro tem **3 andares** ligados por rampas e túneis que se dividem, com câmaras marcantes: a Câmara da Rainha (salão de dois andares com sacadas), o jardim de fungos que brilham, a poça d'água, o emaranhado de raízes, o berçário, o depósito de folhas e a carcaça de besouro. Ao entrar em cada uma o nome aparece na tela. O mapa muda a cada partida.
 

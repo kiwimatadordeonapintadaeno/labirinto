@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0b0604">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Eater&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#0b0604;--earth:#2a170d;--earth2:#3d2414;--ink:#f1e6d4;--dim:#b9a58c;--egg:#ffd34d;--red:#e0392b;--teal:#58ffc8;
   --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
@@ -24,7 +24,7 @@ button:focus-visible{outline:3px solid var(--egg);outline-offset:3px}
 #menu{background:var(--earth);place-items:stretch}
 #menu .art{position:absolute;inset:0;width:100%;height:100%}
 #menu .wrap{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:center;max-width:1100px;margin:auto;width:100%}
-h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);text-shadow:0 0 24px rgba(255,180,40,.35),0 4px 0 #000}
+h1{font:400 clamp(36px,5.4vw,78px)/1 "Bungee",sans-serif;margin:0;color:var(--egg);text-shadow:0 0 24px rgba(255,180,40,.35),0 4px 0 #000}
 .lede{font-size:19px;color:var(--dim);margin:10px 0 0;max-width:34ch;font-weight:500}
 .panel{background:rgba(11,6,4,.82);border:1px solid #5a3a22;border-radius:14px;padding:18px;backdrop-filter:blur(4px)}
 .panel h2{margin:0 0 8px;font-size:15px;color:var(--dim);font-weight:600}
@@ -47,13 +47,13 @@ h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);tex
 #collapse{position:absolute;top:calc(50px + var(--st));left:50%;transform:translateX(-50%);color:#ff6a50;font-size:20px;background:rgba(0,0,0,.55);padding:3px 14px;border-radius:999px;animation:pulse 1s ease-in-out infinite alternate}
 @keyframes pulse{to{color:#ffb0a0}}
 #marks .spot{color:#ff5a3a;border:1px solid #ff5a3a}
-#place{position:absolute;left:50%;top:calc(64px + var(--st));transform:translateX(-50%);font-family:Eater,serif;font-size:clamp(22px,3vw,34px);color:#ffd34d;text-shadow:0 2px 12px #000;opacity:0;pointer-events:none;white-space:nowrap}
+#place{position:absolute;left:50%;top:calc(64px + var(--st));transform:translateX(-50%);font-family:Bungee,sans-serif;font-size:clamp(22px,3vw,34px);color:#ffd34d;text-shadow:0 2px 12px #000;opacity:0;pointer-events:none;white-space:nowrap}
 #place.on{animation:place 3.2s ease forwards}
 @keyframes place{0%{opacity:0;transform:translate(-50%,8px)}15%{opacity:1;transform:translate(-50%,0)}75%{opacity:1}100%{opacity:0}}
 
 #pick{background:radial-gradient(circle at 50% 40%,#2b160c,#050302 75%)}
 .pickw{max-width:1000px;width:100%;text-align:center}
-.pickw .k{font-family:Eater,serif;font-size:30px;color:#ffd34d;margin:0 0 14px}
+.pickw .k{font-family:Bungee,sans-serif;font-size:30px;color:#ffd34d;margin:0 0 14px}
 #pickList{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
 .mon{display:block;text-align:left;padding:12px 14px;border-radius:12px;background:rgba(11,6,4,.85);border:2px solid #5a3a22}
 .mon:hover,.mon:focus{border-color:var(--egg);outline:none}
@@ -66,7 +66,7 @@ h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);tex
 #reveal,#end,#pause,#rotate{background:radial-gradient(circle at 50% 40%,#2b160c,#050302 75%)}
 .card{max-width:560px;text-align:center}
 .card .k{font-size:22px;color:var(--ink);margin:0}
-.card .who{font:400 clamp(40px,9vw,76px)/1.05 "Eater",serif;margin:8px 0 6px}
+.card .who{font:400 clamp(40px,9vw,76px)/1.05 "Bungee",sans-serif;margin:8px 0 6px}
 .card p{font-size:19px;margin:6px auto 0;max-width:40ch;font-weight:500}
 .card .abil{margin-top:14px;padding:12px 14px;border-radius:10px;background:rgba(255,255,255,.06);font-size:17px}
 .card .go{margin-top:22px;min-width:220px;justify-content:center}
@@ -126,11 +126,12 @@ body.shake canvas#c{animation:shake .5s linear}
 @keyframes pop{from{transform:translateX(40px) scale(.6);opacity:0}}
 @keyframes pout{0%,75%{opacity:1}100%{opacity:0;transform:translateY(-14px)}}
 #banner{position:absolute;left:0;right:0;top:24%;text-align:center;pointer-events:none;opacity:0}
-#banner span{display:block;font-family:var(--title, inherit);font-size:clamp(34px,7vw,72px);font-weight:900;letter-spacing:2px;-webkit-text-stroke:2px #000;text-shadow:0 5px 0 #000,0 0 30px currentColor}
+#banner span{display:block;font-family:Bungee,sans-serif;font-size:clamp(34px,7vw,72px);font-weight:900;letter-spacing:2px;-webkit-text-stroke:2px #000;text-shadow:0 5px 0 #000,0 0 30px currentColor}
 #banner small{display:block;font-size:20px;color:#fff;text-shadow:0 2px 0 #000;margin-top:4px}
 #banner.on{animation:ban 2.2s ease-out forwards}
 @keyframes ban{0%{opacity:0;transform:scale(2.4)}10%{opacity:1;transform:scale(.92)}16%{transform:scale(1.05)}22%{transform:scale(1)}80%{opacity:1}100%{opacity:0;transform:translateY(-20px)}}
 #enPts{display:grid;gap:4px;margin:12px 0;font-size:18px}
+#enPts .rec{font-family:Bungee,sans-serif;font-size:26px;color:#58ffc8;animation:pop .5s cubic-bezier(.2,1.6,.4,1)}#enPts .best{opacity:.7}
 #enPts .tot{font-size:30px;font-weight:900;color:var(--egg)}
 #enPts .row{display:flex;justify-content:space-between;gap:20px}
 @media (prefers-reduced-motion:reduce){#pops div,#banner.on{animation:none;opacity:1}}
@@ -209,7 +210,7 @@ body.shake canvas#c{animation:shake .5s linear}
   <div class="wrap">
     <div>
       <h1>Formigueiro</h1>
-      <p class="lede">Terror assimétrico debaixo da terra. Nove formigas, sete ovos, um predador sorteado entre os jogadores.</p>
+      <p class="lede">Caçada frenética debaixo da terra. Nove formigas, sete ovos, um predador sorteado entre os jogadores.</p>
     </div>
     <div class="panel">
       <button class="big main play" id="playAnt">Jogar como formiga <small>monstro sorteado</small></button>
@@ -219,8 +220,8 @@ body.shake canvas#c{animation:shake .5s linear}
       <h2 style="margin-top:16px">Como funciona</h2>
       <ul class="how">
         <li>Escolha ser <b>formiga</b> ou <b>monstro</b> (aranha, louva-a-deus, sapo, grilo, lacraia, vespa ou escorpião), ou sorteie tudo.</li>
-        <li><b>Formigas:</b> peguem os 7 ovos para abrir a saída. Quem cai é carregada e enterrada na parede; as outras têm 30 s para desenterrar. Mordam o monstro para ele soltar quem está carregando.</li>
-        <li><b>Monstro:</b> derrube, carregue até uma parede marcada e enterre.</li>
+        <li><b>Formigas:</b> aperte E sem parar para pegar os 7 ovos e leve cada um até a rainha. Depois cavem a saída: todas as que estiverem vivas precisam fugir. Caída? Uma colega te levanta, ou você levanta sozinha em 40 s.</li>
+        <li><b>Monstro:</b> derrube, carregue seguindo a linha vermelha até uma parede e enterre. Cada golpe, queda e enterro vale pontos.</li>
       </ul>
       <p class="help">PC: WASD, mouse, Shift, E, clique, Q · Celular: joystick à esquerda, olhar à direita</p>
     </div>
