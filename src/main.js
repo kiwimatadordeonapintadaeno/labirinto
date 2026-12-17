@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Game } from './game.js';
 import { Controls } from './controls.js';
 import { Sfx } from './audio.js';
-import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT, LEAF_HP, TWIG_HP, ITEMS } from './config.js';
+import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT, LEAF_HP, TWIG_HP, ITEMS, MON_SPRINT } from './config.js';
 import { angDiff, yawTo } from './util.js';
 import { Minimap } from './minimap.js';
 
@@ -28,9 +28,9 @@ const ui = {
     $('toasts').innerHTML = '';
     $('marks').innerHTML = '';
     this.marks = [];
-    $('meter').hidden = !ant;
+    $('meter').hidden = false;
     $('abil').hidden = ant;
-    $('bSprint').hidden = !ant || !coarse;
+    $('bSprint').hidden = !coarse;
     $('bAttack').hidden = ant || !coarse;
     $('bAbility').hidden = ant || !coarse;
     $('bAbility').textContent = g.monster.def.ability.name;
@@ -40,7 +40,7 @@ const ui = {
     $('hint').hidden = coarse;
     $('hint').innerHTML = ant
       ? 'WASD mover · mouse olhar · Shift correr · segure E coletar / ajudar · F usar item · M mapa · Esc pausa'
-      : 'WASD mover · mouse olhar · clique atacar · Q ou botão direito: ' + esc(g.monster.def.ability.name) + ' · R ou botão do meio: ' + esc(g.monster.def.ability2.name) + ' · E carregar / enterrar · M mapa · Esc pausa';
+      : 'WASD mover · mouse olhar · clique atacar · Q ou botão direito: ' + esc(g.monster.def.ability.name) + ' · R ou botão do meio: ' + esc(g.monster.def.ability2.name) + ' · Shift correr · E carregar / enterrar · M mapa · Esc pausa';
     clearTimeout(this.hintT);
     this.hintT = setTimeout(() => ($('hint').hidden = true), 12000);
   },
@@ -63,10 +63,10 @@ const ui = {
         .join('');
     }
     // vigor / habilidade
+    $('meter').firstChild.style.width = (L.stamina / (L.kind === 'ant' ? ANT.stamina : MON_SPRINT.stamina)) * 100 + '%';
+    $('meter').classList.toggle('low', L.exhausted);
+    $('meter').hidden = !L.alive;
     if (g.role === 'ant') {
-      $('meter').firstChild.style.width = (L.stamina / ANT.stamina) * 100 + '%';
-      $('meter').classList.toggle('low', L.exhausted);
-      $('meter').hidden = !L.alive;
     } else {
       const m = L, left = m.abilityReady - g.now;
       let t;
@@ -91,8 +91,9 @@ const ui = {
         prompt = 'Você caiu! Rasteje até as outras para te levantarem';
         ring = L.rescue;
       } else if (L.state === 'carried') {
-        prompt = mash('se soltar', 'Debater') + ` ${Math.round(L.wiggle * 100)}%`;
-        ring = L.wiggle;
+        const m = g.monster;
+        prompt = `Você está sendo carregada! Só uma colega mordendo o monstro te solta (${m.bites}/${g.bitesToDrop()})`;
+        ring = m.bites / g.bitesToDrop();
       } else if (L.state === 'buried') {
         prompt = `Enterrada na parede! ${Math.ceil(L.buryT)} s até alguém te desenterrar`;
         ring = L.rescue;
@@ -139,7 +140,7 @@ const ui = {
         prompt = s ? (coarse ? 'Toque ENTERRAR' : `E para enterrar ${m.carrying.name} na parede`) : `Carregando ${m.carrying.name} · leve até uma parede marcada`;
         if (m.bites) prompt += ` · mordidas ${m.bites}/${g.bitesToDrop()} (${coarse ? 'ATACAR' : 'clique'} larga)`;
         if (s) btn = 'Enterrar';
-        ring = m.carrying.wiggle;
+        ring = m.bites / g.bitesToDrop();
       } else {
         const d = g.ants.find((a) => a.state === 'down' && Math.hypot(a.x - m.x, a.y - m.y, a.z - m.z) < 1.8);
         if (d) { prompt = coarse ? 'Toque CARREGAR' : `E para carregar ${d.name}`; btn = 'Carregar'; }

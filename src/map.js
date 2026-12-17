@@ -539,7 +539,7 @@ export class AntMap {
 
   // slack < 1 deixa o movimento um pouco mais folgado que o planejamento de rotas
   walkable(x, y, z, r, monster = false, slack = 1) {
-    if (monster) return this.field(x, y + 0.7, z) >= 0.42 * slack && this.field(x, y + 1.2, z) >= 0.38;
+    if (monster) return this.field(x, y + 0.7, z) >= 0.32 * slack && this.field(x, y + 1.2, z) >= 0.24;
     return this.field(x, y + 0.42, z) >= r * 0.8 * slack && this.field(x, y + 0.62, z) >= 0.1;
   }
 

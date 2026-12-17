@@ -96,7 +96,7 @@ export class AntBot {
     const m = g.monster;
     this.repath -= dt;
     // carregada: se debate apertando sem parar; enterrada: espera
-    if (e.state === 'carried') { inp.presses = Math.random() < dt * 5 ? 1 : 0; return inp; }
+    if (e.state === 'carried') return inp;
     if (e.state === 'buried') return inp;
     // escondida: espera o monstro se afastar
     if (e.hidden) {
@@ -367,7 +367,7 @@ export class MonsterBot {
     if (m.carrying) {
       // muitas mordidas: larga e bate em quem está mordendo
       if (m.type === 'escorpiao' && m.bites > 0 && g.now >= m.ability2Ready) inp.ability2 = true;
-      if (m.bites >= 3 && g.ants.some((a) => a.alive && hyp(a, m) < 2.2)) { inp.attack = true; return inp; }
+      if (m.bites >= 11 && g.ants.some((a) => a.alive && hyp(a, m) < 2.2)) { inp.attack = true; return inp; }
       const s = g.nearestFreeSpot(m);
       if (!s) return inp;
       if (hyp(s, m) < 2) { face(m, inp, s, dt); inp.interact = true; return inp; }
@@ -396,7 +396,7 @@ export class MonsterBot {
       if (!a.alive || a.hidden) continue;
       const d = hyp(a, m);
       // no escuro só enxerga perto; formiga correndo/presa/roubando ovo é sentida de longe
-      const vis = (d < 10 && g.map.sees(m, a)) || (g.now < a.revealUntil && d < 18) || d < 2.5 || g.senses(m, a);
+      const vis = (d < 10 && g.map.sees(m, a)) || (g.now < a.revealUntil && d < 18) || (g.now < a.pingUntil && d < 20) || d < 2.5 || g.senses(m, a);
       if (g.now < a.safeUntil - 1) continue; // depois de acertar, dá um respiro para a presa
       if (g.map.antOnlyAt(a.x, a.y, a.z) && d > 2.5) continue; // entrou numa passagem estreita: perde de vista
       if ((this.ignore.get(a) || 0) > g.now) continue;

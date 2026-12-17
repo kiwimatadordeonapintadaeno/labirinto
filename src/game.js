@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { AntMap, TOP, LANDMARKS, LEVEL_NAMES, glowTexture } from './map.js';
 import { makeAnt, makeCocoon, makeWallMound, builders, makeViewmodel, animateViewmodel, setXray, setAlpha } from './models.js';
 import {
-  MISS_CD, LUNGE_RANGE, LUNGE_SPEED, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME,
+  MON_SPRINT, PING_EVERY, PING_TIME, MISS_CD, LUNGE_RANGE, LUNGE_SPEED, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME,
   ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, MONSTERS,
   BURY_TIME, MAX_BURIALS, WIGGLE_PRESS, WIGGLE_DECAY, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
@@ -16,7 +16,7 @@ import {
   EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, HATCH_REACH,
 } from './config.js';
 import { AntBot, MonsterBot } from './ai.js';
-import { clamp, fwdX, fwdZ, yawTo, rng, canvas } from './util.js';
+import { clamp, fwdX, fwdZ, yawTo, angDiff, rng, canvas } from './util.js';
 import { emptyInput } from './controls.js';
 
 const hyp = (a, b) => Math.hypot(a.x - b.x, (a.y || 0) - (b.y || 0), a.z - b.z);
@@ -78,7 +78,20 @@ export class Game {
     m.actReady = 0;
     m.bites = 0;
     m.lastBite = -99;
-    this.place(m, ms.x, ms.f, ms.z);
+    m.stamina = MON_SPRINT.stamina;
+    m.slideVX = m.slideVZ = 0;
+    // monstro nasce perto das formigas (12–22 m, fora da vista delas), num lugar onde ele cabe
+    const sp0 = { x: sp.x, y: sp.f + 0.5, z: sp.z };
+    const near = map.rooms.filter((o) => {
+      if (o === sp || o.role === 'exit' || o.kind === 'balcony') return false;
+      const d = Math.hypot(o.x - sp.x, o.f - sp.f, o.z - sp.z);
+      if (d < 12 || d > 22) return false;
+      const n = map.nearestNode(o.x, o.f, o.z, 'mon', 3);
+      return n && map.reach[n.i] && !map.los(sp0.x, sp0.y, sp0.z, o.x, o.f + 0.5, o.z);
+    });
+    const mr = near.length ? near[(this.R() * near.length) | 0] : ms;
+    this.place(m, mr.x, mr.f, mr.z);
+    this.nextPing = PING_EVERY;
     m.model = builders[monsterType]();
     scene.add(m.model.root);
     this.entities = [...this.ants, m];
@@ -910,11 +923,13 @@ export class Game {
     if (best) {
       m.yaw = yawTo(best.x - m.x, best.z - m.z);
       this.finishSwing(m, best);
+      m.slideVX = fwdX(m.yaw) * 3.5;
+      m.slideVZ = fwdZ(m.yaw) * 3.5;
     } else {
       // bote: formiga um pouco mais longe, na frente -> o monstro avança sozinho até ela
       const far = this.swingTarget(m, range + LUNGE_RANGE, 0.55, true);
       m.lungeTarget = far;
-      m.lungeT = far ? 0.4 : 0.14;
+      m.lungeT = m.lungeDur = far ? 0.5 : 0.2;
       m.atkReady = this.now + 10; // resolvido quando o bote terminar
       if (far) m.yaw = yawTo(far.x - m.x, far.z - m.z);
     }
@@ -1046,7 +1061,7 @@ export class Game {
       m.actReady = this.now + 0.6;
       if (m.camo) this.endCamo(m);
       this.ui.toast(
-        best === this.local ? 'O monstro te pegou! Aperte E várias vezes para se soltar!' : m === this.local ? `Carregando ${best.name}. Leve até uma parede marcada.` : `${best.name} está sendo carregada! Morda o monstro (E) para ela cair.`,
+        best === this.local ? 'O monstro te pegou! Só uma colega mordendo ele pode te soltar.' : m === this.local ? `Carregando ${best.name}. Leve até uma parede marcada.` : `${best.name} está sendo carregada! Morda o monstro (E) para ela cair.`,
         m === this.local ? 'good' : 'bad', 3.5,
       );
       return;
@@ -1261,7 +1276,7 @@ export class Game {
     return best;
   }
 
-  bitesToDrop() { return this.monster.type === 'sapo' ? 7 : BITES_TO_DROP; }
+  bitesToDrop() { return this.monster.type === 'sapo' ? 21 : BITES_TO_DROP; }
   terrorRadius() { return TERROR_RADIUS * (this.monster.type === 'louva' ? 0.55 : 1); }
   // grilo sente formigas perto mesmo através das paredes
   senses(m, a) { return m.type === 'grilo' && hyp(m, a) < 7; }
@@ -1355,7 +1370,7 @@ export class Game {
       if (mon && this.blockedAt(x, e.y, z, r)) return null;
       if (e.air) return map.field(x, e.y + 0.45, z) >= r * 0.8 ? e.y : null;
       // formiga escala degraus maiores que o monstro (sai de buracos do terreno)
-      const f = map.floorNear(x, z, e.y, mon ? 0.55 : 0.8);
+      const f = map.floorNear(x, z, e.y, mon ? 0.85 : 0.9);
       if (f !== null) return map.walkable(x, f, z, r, mon, 0.82) ? f : null;
       // borda: dá para cair se houver espaço à frente e chão lá embaixo
       if (map.field(x, e.y + 0.5, z) >= r && map.floorNear(x, z, e.y, 0, 25) !== null) {
@@ -1374,7 +1389,26 @@ export class Game {
       f = tryAt(e.x, nz);
       if (f !== null) { e.z = nz; e.y = f; }
     }
-    return Math.hypot(e.x - sx, e.z - sz);
+    const moved = Math.hypot(e.x - sx, e.z - sz);
+    // travou numa parede com um degrau/abertura logo acima: escala
+    const want = Math.hypot(dx, dz);
+    if (!e.air && !e.climb && want > 0.01 && moved < want * 0.3) this.tryClimb(e, dx / want, dz / want, r, mon);
+    return moved;
+  }
+
+  tryClimb(e, ux, uz, r, mon) {
+    const map = this.map;
+    for (const reach of [0.45, 0.75]) {
+      const px = e.x + ux * reach, pz = e.z + uz * reach;
+      const f = map.floorNear(px, pz, e.y, mon ? 2.4 : 2.2, -0.75);
+      if (f === null || !map.walkable(px, f, pz, r, mon, 0.9) || (mon && this.blockedAt(px, f, pz, r))) continue;
+      // precisa de espaço para subir onde está
+      let ok = true;
+      for (let y = e.y + 0.6; y < f + 0.5 && ok; y += 0.25) if (map.field(e.x, y, e.z) < (mon ? 0.3 : 0.18)) ok = false;
+      if (!ok) continue;
+      e.climb = { x: px, z: pz, y: f };
+      return;
+    }
   }
 
   gravity(e, dt) {
@@ -1392,6 +1426,19 @@ export class Game {
   }
 
   step(e, inp, dt) {
+    if (e.climb) {
+      // escalando: sobe e depois passa para cima do degrau
+      const c = e.climb;
+      e.y += dt * (e.kind === 'ant' ? 3.2 : 4);
+      e.yaw += inp.dyaw;
+      e.pitch = clamp(e.pitch + inp.dpitch, -1.25, 1.25);
+      if (e.y >= c.y || (e.kind === 'ant' && !e.alive) || e.state === 'down' || e.state === 'carried') {
+        if (e.y >= c.y) { e.x = c.x; e.z = c.z; e.y = c.y; }
+        e.climb = null;
+      }
+      e.speedNow = 2;
+      return;
+    }
     e.yaw += inp.dyaw;
     e.pitch = clamp(e.pitch + inp.dpitch, -1.25, 1.25);
     let mx = inp.mx, mz = inp.mz;
@@ -1401,11 +1448,7 @@ export class Game {
     if (e.kind === 'ant') {
       // estados em que a formiga não anda de pé
       if (e.state === 'carried') {
-        e.wiggle = Math.max(0, e.wiggle - WIGGLE_DECAY * dt) + (inp.presses || 0) * WIGGLE_PRESS * (this.monster.type === 'escorpiao' ? 0.65 : 1);
-        if (e.wiggle >= 1) {
-          this.dropFree(e);
-          this.ui.toast(`${e === this.local ? 'Você se soltou' : e.name + ' se soltou'} do monstro!`, this.role === 'monster' ? 'bad' : 'good');
-        }
+        // não dá para se soltar sozinha: só uma colega mordendo o monstro
         return;
       }
       if (e.state === 'buried') {
@@ -1488,7 +1531,18 @@ export class Game {
       }
     } else {
       sp = e.def.speed * (e.ctrl ? BOT_MONSTER_SPEED : PLAYER_MONSTER_SPEED);
-      if (e.carrying) sp *= CARRY_SPEED * (1 - 0.08 * Math.min(e.bites, 4));
+      if (e.carrying) sp *= CARRY_SPEED * (e.type === 'escorpiao' ? 1 : 1 - 0.025 * Math.min(e.bites, 12));
+      // correr (Shift): gasta fôlego, não dá carregando
+      const run = inp.sprint && (mx || mz) && !e.carrying && !e.exhausted && e.stamina > 0;
+      if (run) {
+        e.stamina -= dt;
+        if (e.stamina <= 0) { e.stamina = 0; e.exhausted = true; }
+        sp *= MON_SPRINT.mult;
+      } else {
+        e.stamina = Math.min(MON_SPRINT.stamina, e.stamina + dt * MON_SPRINT.regen);
+        if (e.stamina > 1.2) e.exhausted = false;
+      }
+      e.running = run;
       if (this.now < e.recoverUntil) sp *= 0.4;
       if (e.camo) sp *= 0.92;
       if (this.now < e.slowUntil) sp *= SAP_SLOW;
@@ -1528,21 +1582,37 @@ export class Game {
       e.lungeT -= dt;
       const t = e.lungeTarget;
       const range = this.reach(e);
-      let dx = fwdX(e.yaw), dz = fwdZ(e.yaw), sp2 = 8;
+      // arranca rápido e vai desacelerando (sem parar seco)
+      const p = 1 - Math.max(e.lungeT, 0) / e.lungeDur;
+      const ease = Math.min(1, 0.55 + p * 4) * Math.pow(1 - p, 1.4);
+      let dx = fwdX(e.yaw), dz = fwdZ(e.yaw), sp2 = 9 * ease;
       if (t) {
         const d = hyp2(t, e);
         dx = (t.x - e.x) / Math.max(d, 0.01);
         dz = (t.z - e.z) / Math.max(d, 0.01);
-        e.yaw = yawTo(dx, dz);
-        sp2 = LUNGE_SPEED;
-        if (d < range * 0.75 + t.radius) e.lungeT = 0;
+        // vira suave na direção da formiga
+        e.yaw += angDiff(e.yaw, yawTo(dx, dz)) * Math.min(1, dt * 18);
+        sp2 = Math.max(LUNGE_SPEED * ease, 3);
+        if (d < range * 0.7 + t.radius) e.lungeT = 0;
       }
       vx = dx * sp2;
       vz = dz * sp2;
       if (e.lungeT <= 0) {
+        // o embalo continua um pouquinho e some aos poucos
+        e.slideVX = vx * 0.8 + dx * 2;
+        e.slideVZ = vz * 0.8 + dz * 2;
+        vx = vz = 0; // daqui em diante só o embalo
         const hit = t && t.alive && !t.hidden && hyp(t, e) < range + t.radius + 0.3 && this.map.sees(e, t) ? t : this.swingTarget(e, range, 0.35);
         this.finishSwing(e, hit);
       }
+    }
+    if (e.slideVX || e.slideVZ) {
+      vx += e.slideVX;
+      vz += e.slideVZ;
+      const k = Math.exp(-dt * 6);
+      e.slideVX *= k;
+      e.slideVZ *= k;
+      if (Math.hypot(e.slideVX, e.slideVZ) < 0.15) e.slideVX = e.slideVZ = 0;
     }
     if (e.pullT > 0) {
       e.pullT -= dt;
@@ -1605,6 +1675,16 @@ export class Game {
     if (!this.local.inGame && this.local.kind === 'ant' && inpL.next) {
       const list = this.ants.filter((a) => a.inGame);
       if (list.length) this.spectate = list[(list.indexOf(this.spectate) + 1) % list.length];
+    }
+    // de tempos em tempos o monstro sente onde estão todas as formigas
+    if (this.now >= this.nextPing) {
+      this.nextPing += PING_EVERY;
+      let n = 0;
+      for (const a of this.ants) if (a.alive && !a.hidden && a.state !== 'carried') { a.pingUntil = this.now + PING_TIME; n++; }
+      if (n) {
+        if (this.role === 'monster') { this.ui.toast('Você sente onde estão as formigas!', 'good', 2.5); this.sfx.vibrate(); }
+        else if (this.local.alive && !this.local.hidden) { this.ui.toast('O monstro sentiu onde vocês estão!', 'bad', 2.5); this.sfx.vibrate(); }
+      }
     }
     for (const e of this.entities) {
       if (e.kind === 'ant' && !e.inGame) continue;
@@ -1683,6 +1763,7 @@ export class Game {
         out.push({ x: n.x, y: n.y + 0.8, z: n.z, text: `barulho · ${Math.round(hyp(n, m))} m${arrow(n.y - m.y)}`, cls: 'spot' });
       }
       for (const a of this.ants) {
+        if (this.now < a.pingUntil && a.state !== 'down') out.push({ x: a.x, y: a.y + 0.9, z: a.z, text: `${a.name} · ${Math.round(hyp(a, m))} m${arrow(a.y - m.y)}`, cls: 'spot' });
         if (a.state === 'down') out.push({ x: a.x, y: a.y + 0.6, z: a.z, text: `${a.name} caída`, cls: 'down' });
         if (a.state === 'buried') out.push({ x: a.spot.x, y: a.spot.y + 1.4, z: a.spot.z, text: `${a.name} · ${Math.ceil(a.buryT)} s`, cls: 'buried' });
       }
@@ -1714,7 +1795,7 @@ export class Game {
       mdl.root.rotation.y = e.yaw;
       mdl.animate(dt, e.speedNow, e.kind === 'ant' ? 9 : 3.5, e.kind === 'ant' ? 0.45 : 0.35);
       if (e.kind === 'ant') {
-        setXray(mdl, monsterLocal && ((this.now < e.revealUntil && hyp(e, v) < 30) || e.state === 'down' || (e.alive && !e.hidden && this.senses(v, e))));
+        setXray(mdl, monsterLocal && ((this.now < e.revealUntil && hyp(e, v) < 30) || this.now < e.pingUntil || e.state === 'down' || (e.alive && !e.hidden && this.senses(v, e))));
         mdl.root.rotation.z = e.state === 'down' ? 1.3 : e.state === 'carried' ? 1.6 + Math.sin(this.now * 14) * 0.25 : e.collecting || e.action ? Math.sin(this.now * 18) * 0.05 : 0;
         if (e.state === 'carried') mdl.root.rotation.y = this.monster.yaw + Math.PI / 2;
       } else {

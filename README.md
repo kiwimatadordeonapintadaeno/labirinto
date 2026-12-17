@@ -18,10 +18,11 @@ Roda no navegador, no PC ou no celular, sem instalar nada. No menu, escolha **Jo
 - Um golpe te deixa **ferida**; o segundo te **derruba**. Depois de cada golpe você ganha um pique de velocidade e alguns segundos de proteção.
 - Ferida, uma colega te **cura** (segure E perto dela, 8 s). Sozinha, dá para se curar devagar perto dos **fungos brilhantes** (25 s).
 - Caída, você rasteja. Uma colega pode te **levantar** (segure E perto de você).
-- O monstro te **carrega** até uma **parede marcada** e te **enterra** nela. Enquanto é carregada, **aperte E várias vezes, bem rápido** para se soltar (no celular, toque **Debater** sem parar).
-- As colegas podem **morder o monstro** enquanto ele carrega alguém (aperte E várias vezes / botão **Morder**). Com **5 mordidas** ele solta a formiga. Só dá para morder nessa hora.
+- O monstro te **carrega** até uma **parede marcada** e te **enterra** nela. Sozinha você **não consegue se soltar**: só uma colega pode te salvar.
+- As colegas podem **morder o monstro** enquanto ele carrega alguém (aperte E várias vezes / botão **Morder**). Com **15 mordidas** ele solta a formiga. Só dá para morder nessa hora.
 - Enterrada, as outras têm **30 segundos para te desenterrar** (segure E no monte de terra na parede). Se ninguém vier, você é eliminada. Na 3ª vez que for enterrada, é eliminada na hora.
 - Quem é desenterrada ganha um **escudo de 15 s**: aguenta um golpe sem se ferir.
+- Andando contra um degrau ou abertura de até uns 2 m de altura, você **escala** (o monstro também).
 - Correr gasta vigor e **faz o monstro te sentir** através das paredes.
 - **Portas de folha** bloqueiam só o monstro (ele precisa clicar várias vezes para rasgar). **Gravetos** ficam encostados na parede: aperte E para derrubar. Se cair no monstro, ele fica tonto e solta quem estiver carregando; derrubado, o graveto tapa o túnel até o monstro quebrar.
 - **Montes de folhas secas** são esconderijos: E para entrar e sair. O monstro não te vê lá dentro, mas pode vasculhar o monte.
@@ -30,23 +31,25 @@ Roda no navegador, no PC ou no celular, sem instalar nada. No menu, escolha **Jo
 
 **Monstro**
 - Ataque com clique / botão **Atacar**. Se tiver uma formiga até uns 4,5 m na sua frente, o monstro dá um **bote** sozinho até ela. Errar custa só meio segundo.
+- **Shift** (ou botão Correr) para correr: gasta fôlego, não dá carregando ninguém.
+- Você nasce perto das formigas, e **a cada 25 s sente onde todas estão** (aparecem em vermelho através das paredes por 3,5 s; quem está escondida no monte de folhas não aparece).
 - Você vê **todos os ovos através das paredes** e as **pegadas vermelhas** das formigas (até 28 m, somem em 7 s).
 - Habilidade com **Q** ou botão direito; segunda habilidade com **R** ou botão do meio (no celular, os dois botões de habilidade). Cada monstro também tem uma **passiva**.
 - Portas de folha e gravetos derrubados: clique várias vezes para quebrar. Montes de folhas: **E** para vasculhar.
 - Formigas correndo, presas em teia ou roubando ovo aparecem em vermelho para você.
 - Formiga derrubada: chegue perto e aperte **E** (ou **Carregar**) para pegá-la. Os lugares de enterro nas paredes aparecem marcados em vermelho, com a distância e se ficam acima ou abaixo. Lá, aperte **E** (ou **Enterrar**).
-- Cuidado com as mordidas: cada uma te deixa mais lento, e na 5ª você solta a formiga. Atacar enquanto carrega também faz soltar.
+- Cuidado com as mordidas: cada uma te deixa um pouco mais lento, e na 15ª você solta a formiga. Atacar enquanto carrega também faz soltar.
 - Vence se no máximo 1 formiga escapar.
 
 | Monstro | Habilidade (Q) | Habilidade 2 (R) | Passiva |
 |---|---|---|---|
 | Aranha | **Teia**: armadilha que prende e revela | **Vibração**: revela formigas a até 24 m | **Tecelã**: até 6 teias, prendem mais tempo |
 | Louva-a-deus | **Camuflagem**: quase invisível; bote mais longo | **Bote**: avança rápido uns 5 m | **Silencioso**: o coração das formigas só dispara bem perto |
-| Sapo | **Língua**: acerta até 9 m e puxa | **Coaxar**: formigas a até 11 m ficam lentas e reveladas | **Pele grossa**: precisa de 7 mordidas |
+| Sapo | **Língua**: acerta até 9 m e puxa | **Coaxar**: formigas a até 11 m ficam lentas e reveladas | **Pele grossa**: precisa de 21 mordidas |
 | Grilo | **Salto**: pulo longo que ataca na queda | **Disparada**: 35% mais rápido por 4 s | **Antenas**: sente formigas a até 7 m pelas paredes |
 | Lacraia | **Investida**: dispara reto, rasga barreiras, atropela | **Veneno**: feridas ficam reveladas e sem cura por 30 s | **Muitas patas**: quebra barreiras com metade dos golpes |
 | Vespa | **Ferroada**: ferrão até 7 m | **Zumbido**: formigas a até 14 m ficam tontas e reveladas | **Voo**: não gruda na seiva, graveto não atordoa |
-| Escorpião | **Ferrão**: derruba uma formiga saudável de uma vez | **Couraça**: 7 s sem ficar tonto e sem contar mordidas | **Pinças**: quem ele carrega demora mais para se soltar |
+| Escorpião | **Ferrão**: derruba uma formiga saudável de uma vez | **Couraça**: 7 s sem ficar tonto e sem contar mordidas | **Pinças**: mordidas não deixam ele lento carregando |
 
 Sustos: quando você cai ou é achada no esconderijo, a câmera vira para a cara do monstro. Perto dele toca a música de perseguição, e o subsolo tem gotas, terra caindo e arranhões ao longe.
 

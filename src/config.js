@@ -22,8 +22,8 @@ export const DIG_TIME = 3;        // segurar para desenterrar
 export const RESCUE_REACH = 1.8;
 export const CARRY_SPEED = 0.9;   // monstro carregando anda um pouco mais devagar
 export const BURIAL_SPOTS = 10;     // lugares nas paredes onde o monstro pode enterrar
-export const BITES_TO_DROP = 5;     // mordidas no monstro (carregando) para ele soltar a formiga
-export const BITE_CD = 0.55;        // intervalo mínimo entre mordidas de uma formiga
+export const BITES_TO_DROP = 15;    // mordidas no monstro (carregando) para ele soltar a formiga (só colega solta)
+export const BITE_CD = 0.3;         // intervalo mínimo entre mordidas de uma formiga
 export const HEAL_TIME = 8;         // colega curando uma formiga ferida
 export const SELF_HEAL_TIME = 25;   // se curando sozinha perto de fungos brilhantes
 export const SHIELD_TIME = 15;      // formiga desenterrada aguenta 1 golpe nesse tempo
@@ -71,8 +71,11 @@ export const ESCAPE_RADIUS = 1.8;
 export const HIT_CD = 1.4;           // tempo do monstro se recuperar depois de acertar
 export const MISS_CD = 0.5;          // golpe no vazio
 export const LUNGE_RANGE = 4.5;      // ataque com formiga até essa distância na frente: o monstro dá um bote até ela
-export const LUNGE_SPEED = 13;
+export const LUNGE_SPEED = 17;      // velocidade no começo do bote (vai desacelerando)
+export const MON_SPRINT = { mult: 1.3, stamina: 4, regen: 0.4 }; // monstro correndo (Shift)
 export const PLAYER_MONSTER_SPEED = 1.1; // monstro jogador anda um pouco mais rápido
+export const PING_EVERY = 25;        // a cada tantos segundos o monstro vê onde estão todas as formigas
+export const PING_TIME = 3.5;
 export const TRACK_RANGE = 28;       // monstro vê pegadas vermelhas das formigas até essa distância
 export const TRACK_TIME = 7;         // segundos até a pegada sumir
 export const BOT_MONSTER_SPEED = 0.85;  // monstro controlado pelo computador é um pouco mais lento
@@ -105,7 +108,7 @@ export const MONSTERS = {
     speed: 3.6, eye: 1.15, radius: 0.5, range: 2.0,
     ability: { name: 'Língua', cd: 8, desc: 'Lança a língua até 9 m à frente e puxa a formiga atingida.' },
     ability2: { name: 'Coaxar', cd: 18, desc: 'Coaxo que treme o túnel: formigas a até 11 m ficam lentas e reveladas por 3 s.' },
-    passive: { name: 'Pele grossa', desc: 'Precisa de 7 mordidas (em vez de 5) para soltar quem carrega.' },
+    passive: { name: 'Pele grossa', desc: 'Precisa de 21 mordidas (em vez de 15) para soltar quem carrega.' },
     color: '#e0b030',
   },
   grilo: {
@@ -141,7 +144,7 @@ export const MONSTERS = {
     speed: 3.6, eye: 0.8, radius: 0.55, range: 2.0,
     ability: { name: 'Ferrão', cd: 14, desc: 'Golpe de ferrão de 2,8 m: uma formiga saudável cai na hora.' },
     ability2: { name: 'Couraça', cd: 25, desc: 'Por 7 s não fica tonto e as mordidas não contam.' },
-    passive: { name: 'Pinças', desc: 'Quem ele carrega demora mais para se soltar se debatendo.' },
+    passive: { name: 'Pinças', desc: 'Mordidas não deixam ele mais lento enquanto carrega.' },
     color: '#b080c0',
   },
 };
