@@ -8,7 +8,7 @@ export const ANT = {
   eye: 0.42,
   radius: 0.28,
   hurtBoost: 1.2,      // velocidade extra logo após levar dano
-  hurtBoostTime: 3,
+  hurtBoostTime: 4,
   crawl: 0.7,          // rastejando depois de cair
 };
 

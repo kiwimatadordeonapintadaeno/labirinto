@@ -1115,7 +1115,9 @@ export class Game {
     }
     if (a === this.local) this.ui.hitFrom(Math.atan2(m.x - a.x, m.z - a.z) - a.yaw);
     a.safeUntil = this.now + 2;
-    m.atkReady = Math.max(m.atkReady, this.now + 1.3);
+    // depois de acertar, o monstro fica um instante limpando o golpe (dá tempo de fugir)
+    m.atkReady = Math.max(m.atkReady, this.now + 2.1);
+    m.recoverUntil = Math.max(m.recoverUntil || 0, this.now + 1.3);
     if (this.now < a.shieldUntil) {
       a.shieldUntil = 0;
       this.pts(a, 'sob', 150, 'Escudo segurou');
@@ -1150,11 +1152,12 @@ export class Game {
     let on = false;
     if (L === m) on = this.ants.some((a) => a.alive && !a.hidden && hyp(a, m) < 12 && this.map.sees(m, a));
     else on = L.alive && !L.hidden && hyp(L, m) < 12 && this.map.sees(m, L);
-    if (!on) { this.chaseT = Math.max(0, (this.chaseT || 0) - dt * 0.5); return; }
-    if (!this.inChase && (this.chaseT || 0) < 0.1) { this.inChase = true; if (L !== m) this.juice.banner('PERSEGUIÇÃO!', '#ff8a5a'); }
+    // a perseguição só "acaba" depois de 4 s sem ver
+    if (!on) { this.lostT = (this.lostT || 0) + dt; if (this.lostT > 4) this.inChase = false; return; }
+    this.lostT = 0;
+    if (!this.inChase) { this.inChase = true; this.chaseT = 0; if (L !== m && this.now - (this.chaseBan || -99) > 20) { this.chaseBan = this.now; this.juice.banner('PERSEGUIÇÃO!', '#ff8a5a'); } }
     this.chaseT = (this.chaseT || 0) + dt;
-    if (this.chaseT >= 6) { this.chaseT = 0.2; this.pts(L, L === m ? 'dev' : 'cor', L === m ? 80 : 120, L === m ? 'Pressão' : 'Fugindo do monstro'); }
-    if (this.chaseT < 0.15) this.inChase = false;
+    if (this.chaseT >= 6) { this.chaseT = 0; this.pts(L, L === m ? 'dev' : 'cor', L === m ? 80 : 120, L === m ? 'Pressão' : 'Fugindo do monstro'); }
   }
 
   // pontos só para quem está jogando
@@ -1185,7 +1188,8 @@ export class Game {
     this.downs = this.downs.filter((t) => this.now - t < 25);
     this.downs.push(this.now);
     if (!this.firstDown) { this.firstDown = true; this.juice.banner('PRIMEIRA QUEDA!', '#ff5a4a', a.name); }
-    else if (this.downs.length >= 2) this.juice.banner(this.downs.length >= 3 ? 'MASSACRE!' : 'QUEDA DUPLA!', '#ff5a4a');
+    else if (this.downs.length === 2) this.juice.banner('QUEDA DUPLA!', '#ff5a4a');
+    else if (this.downs.length === 3) this.juice.banner('MASSACRE!', '#ff5a4a');
     this.dropEgg(a);
     this.monster.calmSince = this.now;
     if (this.furyStep > 0 && this.role === 'monster') this.ui.toast('A fúria passou', '', 1.5);
