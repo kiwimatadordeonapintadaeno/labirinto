@@ -80,6 +80,8 @@ export const MONSTERS = {
     tagline: 'Arma armadilhas de teia nos túneis.',
     speed: 3.9, eye: 1.05, radius: 0.5, range: 1.9,
     ability: { name: 'Teia', cd: 7, desc: 'Solta uma teia no chão. A formiga que pisar fica presa e é revelada.' },
+    ability2: { name: 'Vibração', cd: 24, desc: 'Sente os fios: revela todas as formigas a até 24 m por 4 s.' },
+    passive: { name: 'Tecelã', desc: 'Até 6 teias armadas, e a formiga fica presa mais tempo.' },
     color: '#d0392b',
   },
   louva: {
@@ -87,6 +89,8 @@ export const MONSTERS = {
     tagline: 'Some na escuridão e dá o bote.',
     speed: 3.8, eye: 1.5, radius: 0.45, range: 1.9,
     ability: { name: 'Camuflagem', cd: 11, desc: 'Fica quase invisível e silencioso. O bote saindo da camuflagem alcança mais longe.' },
+    ability2: { name: 'Bote', cd: 9, desc: 'Avança rápido uns 5 m; quem estiver na frente no fim leva o golpe.' },
+    passive: { name: 'Silencioso', desc: 'As formigas só ouvem o coração quando ele já está bem perto.' },
     color: '#8bc34a',
   },
   sapo: {
@@ -94,6 +98,8 @@ export const MONSTERS = {
     tagline: 'Lento, mas puxa de longe com a língua.',
     speed: 3.6, eye: 1.15, radius: 0.5, range: 2.0,
     ability: { name: 'Língua', cd: 8, desc: 'Lança a língua até 9 m à frente e puxa a formiga atingida.' },
+    ability2: { name: 'Coaxar', cd: 18, desc: 'Coaxo que treme o túnel: formigas a até 11 m ficam lentas e reveladas por 3 s.' },
+    passive: { name: 'Pele grossa', desc: 'Precisa de 7 mordidas (em vez de 5) para soltar quem carrega.' },
     color: '#e0b030',
   },
   grilo: {
@@ -101,6 +107,8 @@ export const MONSTERS = {
     tagline: 'Rápido e barulhento, pula em cima das presas.',
     speed: 4.1, eye: 0.95, radius: 0.45, range: 1.8,
     ability: { name: 'Salto', cd: 7, desc: 'Um pulo enorme para frente. Cair perto de uma formiga já é um ataque.' },
+    ability2: { name: 'Disparada', cd: 20, desc: 'Corre 35% mais rápido por 4 s.' },
+    passive: { name: 'Antenas', desc: 'Sente formigas a até 7 m, mesmo atrás das paredes.' },
     color: '#c58b4f',
   },
 };

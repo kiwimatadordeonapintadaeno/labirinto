@@ -33,12 +33,13 @@ const ui = {
     $('bAttack').hidden = ant || !coarse;
     $('bAbility').hidden = ant || !coarse;
     $('bAbility').textContent = g.monster.def.ability.name;
+    $('bAbility2').hidden = ant || !coarse;
     $('bCollect').hidden = true;
     $('bSprint').classList.remove('on');
     $('hint').hidden = coarse;
     $('hint').innerHTML = ant
       ? 'WASD mover · mouse olhar · Shift correr · segure E coletar / ajudar · F usar item · Esc pausa'
-      : 'WASD mover · mouse olhar · clique atacar · Q ou botão direito: ' + esc(g.monster.def.ability.name) + ' · E carregar / enterrar · Esc pausa';
+      : 'WASD mover · mouse olhar · clique atacar · Q ou botão direito: ' + esc(g.monster.def.ability.name) + ' · R ou botão do meio: ' + esc(g.monster.def.ability2.name) + ' · E carregar / enterrar · Esc pausa';
     clearTimeout(this.hintT);
     this.hintT = setTimeout(() => ($('hint').hidden = true), 12000);
   },
@@ -74,6 +75,10 @@ const ui = {
       $('abil').classList.toggle('ready', left <= 0 || m.camo);
       $('bAbility').disabled = (left > 0 && !m.camo) || !!m.carrying;
       $('bAbility').textContent = left > 0 && !m.camo ? Math.ceil(left) + 's' : m.def.ability.name;
+      const l2 = m.ability2Ready - g.now, n2 = m.def.ability2.name;
+      $('abil').textContent = t + ` · ${l2 > 0 ? `${n2} ${Math.ceil(l2)}s` : `${n2} pronta`}`;
+      $('bAbility2').disabled = l2 > 0 || !!m.carrying;
+      $('bAbility2').textContent = l2 > 0 ? Math.ceil(l2) + 's' : n2;
     }
     // avisos no centro + anel de progresso + botão de ação (celular)
     let prompt = '', ring = 0, btn = '';
@@ -96,8 +101,8 @@ const ui = {
         if (help) {
           const t = help.target;
           if (help.kind === 'bite') {
-            prompt = mash(`morder (${t.bites}/${BITES_TO_DROP})`, 'Morder');
-            ring = t.bites / BITES_TO_DROP;
+            prompt = mash(`morder (${t.bites}/${g.bitesToDrop()})`, 'Morder');
+            ring = t.bites / g.bitesToDrop();
           } else if (help.kind === 'heal' || help.kind === 'selfheal') {
             prompt = L.action ? (help.kind === 'heal' ? `Curando ${t.name}...` : 'Se curando nos fungos...') : key(help.kind === 'heal' ? `curar ${t.name}` : 'se curar nos fungos', 'Curar');
             ring = t.heal;
@@ -130,7 +135,7 @@ const ui = {
       if (m.carrying) {
         const s = g.nearestFreeSpot(m, 2.4);
         prompt = s ? (coarse ? 'Toque ENTERRAR' : `E para enterrar ${m.carrying.name} na parede`) : `Carregando ${m.carrying.name} · leve até uma parede marcada`;
-        if (m.bites) prompt += ` · mordidas ${m.bites}/${BITES_TO_DROP} (${coarse ? 'ATACAR' : 'clique'} larga)`;
+        if (m.bites) prompt += ` · mordidas ${m.bites}/${g.bitesToDrop()} (${coarse ? 'ATACAR' : 'clique'} larga)`;
         if (s) btn = 'Enterrar';
         ring = m.carrying.wiggle;
       } else {
@@ -263,6 +268,7 @@ controls.bindTap($('bSprint'), 'sprint');
 controls.bindTap($('bAttack'), 'attack');
 controls.bindTap($('bUse'), 'use');
 controls.bindTap($('bAbility'), 'ability');
+controls.bindTap($('bAbility2'), 'ability2');
 
 // ---------- menu ----------
 let game = null, running = false, paused = false, last = performance.now();
@@ -316,13 +322,13 @@ function card(role, type) {
     $('rvWho').textContent = d.name;
     $('rvWho').style.color = d.color;
     $('rvText').textContent = `${d.tagline} Derrube as formigas (2 golpes), carregue até uma parede marcada em vermelho e enterre. Em ${BURY_TIME} s enterrada, ela é eliminada. Formigas correndo aparecem em vermelho para você.`;
-    $('rvAbil').innerHTML = `<b>${esc(d.ability.name)}</b> · ${esc(d.ability.desc)}`;
+    $('rvAbil').innerHTML = `<b>${esc(d.ability.name)}</b> (Q) · ${esc(d.ability.desc)}<br><b>${esc(d.ability2.name)}</b> (R) · ${esc(d.ability2.desc)}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(d.passive.desc)}`;
   } else {
     $('rvK').textContent = 'Você é uma formiga';
     $('rvWho').textContent = 'Sobreviva';
     $('rvWho').style.color = '#ffd34d';
     $('rvText').textContent = `O monstro desta partida é: ${d.name}. Pegue os 7 ovos para abrir a saída. Dois golpes e você cai; o monstro te enterra na parede e as outras têm ${BURY_TIME} s para te desenterrar.`;
-    $('rvAbil').innerHTML = `Cuidado com a <b>${esc(d.ability.name)}</b>: ${esc(d.ability.desc)}`;
+    $('rvAbil').innerHTML = `Cuidado: <b>${esc(d.ability.name)}</b> · ${esc(d.ability.desc)}<br><b>${esc(d.ability2.name)}</b> · ${esc(d.ability2.desc)}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(d.passive.desc)}`;
   }
   $('rvGo').onclick = () => start(role, type);
   $('rvGo').focus();

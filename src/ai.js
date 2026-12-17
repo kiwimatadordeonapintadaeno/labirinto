@@ -116,7 +116,7 @@ export class AntBot {
     const dm = hyp(e, m);
     const sees = dm < (m.camo ? 2.5 : 14) && g.map.sees(e, m);
     // ouvem o monstro chegando (como o coração acelerando para o jogador)
-    const hears = dm < (m.camo ? 2.5 : 6) && Math.abs(m.y - e.y) < 2;
+    const hears = dm < (m.camo ? 2.5 : m.type === 'louva' ? 3.5 : 6) && Math.abs(m.y - e.y) < 2;
     this.seenT = sees || hears ? this.seenT + dt : 0;
     // acabou de levar um golpe: corre sem pensar
     if (g.now < e.boostUntil && dm < 12) this.seenT = Math.max(this.seenT, this.react + 0.01);
@@ -395,7 +395,7 @@ export class MonsterBot {
       if (!a.alive || a.hidden) continue;
       const d = hyp(a, m);
       // no escuro só enxerga perto; formiga correndo/presa/roubando ovo é sentida de longe
-      const vis = (d < 10 && g.map.sees(m, a)) || (g.now < a.revealUntil && d < 18) || d < 2.5;
+      const vis = (d < 10 && g.map.sees(m, a)) || (g.now < a.revealUntil && d < 18) || d < 2.5 || g.senses(m, a);
       if (g.now < a.safeUntil - 1) continue; // depois de acertar, dá um respiro para a presa
       if (g.map.antOnlyAt(a.x, a.y, a.z) && d > 2.5) continue; // entrou numa passagem estreita: perde de vista
       if ((this.ignore.get(a) || 0) > g.now) continue;
@@ -430,6 +430,12 @@ export class MonsterBot {
       if (m.type === 'sapo' && los && d > 3 && d < 8.5 && fa < 0.1) inp.ability = true;
       if (m.type === 'grilo' && clear && d > 4.5 && d < 9.5 && fa < 0.15) inp.ability = true;
       if (m.type === 'louva' && m.camo && d < 2.6) inp.attack = true;
+      // segunda habilidade
+      if (g.now >= m.ability2Ready) {
+        if (m.type === 'louva' && clear && d > 2.6 && d < 5 && fa < 0.15) inp.ability2 = true;
+        if (m.type === 'sapo' && d < 8 && Math.abs(best.y - m.y) < 2) inp.ability2 = true;
+        if (m.type === 'grilo' && d > 5) inp.ability2 = true;
+      }
     } else {
       if (this.searchGoal) {
         const h = this.searchGoal;
@@ -469,6 +475,7 @@ export class MonsterBot {
         inp.mz *= 0.85;
       }
       if (m.type === 'louva' && !m.camo) inp.ability = true;
+      if (m.type === 'aranha' && g.now >= m.ability2Ready && Math.random() < dt * 0.15) inp.ability2 = true;
       if (m.type === 'aranha' && g.map.field(m.x, m.y + 1, m.z) < 1.6 && Math.random() < dt * 0.25) inp.ability = true;
     }
     return inp;

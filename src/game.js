@@ -104,7 +104,7 @@ export class Game {
       radius: ANT.radius, eye: ANT.eye, hp: 2, state: 'ok',
       stamina: ANT.stamina, exhausted: false, boostUntil: -1e9, safeUntil: -1e9, stuckUntil: -1e9, revealUntil: -1e9, shieldUntil: -1e9,
       atkReady: 0, recoverUntil: 0, atkT: -1, abilityReady: 3, camo: false, camoUntil: 0,
-      dashT: 0, pullT: 0, stunUntil: -1e9, slowUntil: -1e9, item: null, tongueT: -1, tongueLen: 0, stepT: 0, speedNow: 0,
+      dashT: 0, dashDur: 0.55, dashLift: 0.9, ability2Ready: 8, sprintUntil: -1e9, pullT: 0, stunUntil: -1e9, slowUntil: -1e9, item: null, tongueT: -1, tongueLen: 0, stepT: 0, speedNow: 0,
       rescue: 0, heal: 0, wiggle: 0, hidden: null, buryT: 0, burials: 0, spot: null, action: null, biteReady: 0,
       // de pé e jogando (pode andar, coletar, ser atacada)
       get alive() { return this.state === 'ok' || this.state === 'hurt'; },
@@ -1080,11 +1080,11 @@ export class Game {
     m.lastBite = this.now;
     if (this.near(a)) this.sfx.hit();
     if (m === this.local) this.ui.flash();
-    if (m.bites >= BITES_TO_DROP) {
+    if (m.bites >= this.bitesToDrop()) {
       const c = m.carrying;
       this.dropFree(c);
       this.ui.toast(`${a === this.local ? 'Você mordeu' : a.name + ' mordeu'} o monstro e ele soltou ${c === this.local ? 'você' : c.name}!`, this.role === 'monster' ? 'bad' : 'good', 3);
-    } else if (a === this.local) this.ui.toast(`Mordida ${m.bites}/${BITES_TO_DROP}`, 'good', 1.2);
+    } else if (a === this.local) this.ui.toast(`Mordida ${m.bites}/${this.bitesToDrop()}`, 'good', 1.2);
   }
 
   ability(m) {
@@ -1103,7 +1103,7 @@ export class Game {
       mesh.position.set(x, y + 0.04, z);
       this.scene.add(mesh);
       this.webs.push({ x, y, z, mesh });
-      if (this.webs.length > 4) this.removeWeb(this.webs[0]);
+      if (this.webs.length > 6) this.removeWeb(this.webs[0]); // passiva Tecelã
       this.near(m) && this.sfx.web();
       m.abilityReady = this.now + cd;
       if (m === this.local) this.ui.toast('Teia armada');
@@ -1135,11 +1135,53 @@ export class Game {
       }
       m.abilityReady = this.now + cd;
     } else if (m.type === 'grilo') {
-      m.dashT = 0.55;
+      m.dashT = m.dashDur = 0.55;
+      m.dashLift = 0.9;
       m.dashVX = fx * 14;
       m.dashVZ = fz * 14;
       this.near(m) && this.sfx.jump();
       m.abilityReady = this.now + cd;
+    }
+  }
+
+  // passivas
+  bitesToDrop() { return this.monster.type === 'sapo' ? 7 : BITES_TO_DROP; }
+  terrorRadius() { return TERROR_RADIUS * (this.monster.type === 'louva' ? 0.55 : 1); }
+  // grilo sente formigas perto mesmo através das paredes
+  senses(m, a) { return m.type === 'grilo' && hyp(m, a) < 7; }
+
+  // segunda habilidade (R / botão do meio / botão Hab. 2)
+  ability2(m) {
+    if (this.now < m.ability2Ready || m.carrying) return;
+    const d = m.def.ability2;
+    m.ability2Ready = this.now + d.cd;
+    const fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
+    const youAnt = this.role === 'ant' && this.local.alive;
+    if (m.type === 'aranha') {
+      let n = 0;
+      for (const a of this.ants) if (a.alive && !a.hidden && hyp(a, m) < 24) { a.revealUntil = this.now + 4; n++; }
+      this.sfx.vibrate();
+      if (m === this.local) this.ui.toast(n ? `Sentiu ${n} formiga${n > 1 ? 's' : ''} pelos fios` : 'Nada nos fios...', n ? 'good' : '', 2);
+      else if (youAnt && hyp(this.local, m) < 24) this.ui.toast('A aranha sentiu você pelos fios!', 'bad', 2);
+    } else if (m.type === 'louva') {
+      if (m.camo) this.endCamo(m);
+      m.dashT = m.dashDur = 0.32;
+      m.dashLift = 0.15;
+      m.dashVX = fx * 16;
+      m.dashVZ = fz * 16;
+      this.near(m) && this.sfx.swing();
+    } else if (m.type === 'sapo') {
+      this.sfx.croak();
+      for (const a of this.ants) {
+        if (!a.alive || hyp(a, m) > 11 || Math.abs(a.y - m.y) > 3) continue;
+        a.slowUntil = this.now + 3;
+        a.revealUntil = this.now + 3;
+        if (a === this.local) this.ui.toast('Coaxo! O chão treme e você ficou lenta', 'bad', 2);
+      }
+    } else if (m.type === 'grilo') {
+      m.sprintUntil = this.now + 4;
+      this.near(m) && this.sfx.jump();
+      if (m === this.local) this.ui.toast('Disparada!', 'good', 1.5);
     }
   }
 
@@ -1282,6 +1324,7 @@ export class Game {
         sp = running ? ANT.sprint : ANT.walk;
         if (this.now < e.boostUntil) sp *= ANT.hurtBoost;
         if (this.now < e.stuckUntil) sp *= 0.15;
+        if (this.now < e.slowUntil) sp *= 0.5;
         if (e.collecting) {
           const eg = e.collecting;
           eg.progress += dt / EGG_TIME;
@@ -1320,6 +1363,8 @@ export class Game {
       if (stunned) sp = 0;
       if (inp.attack) this.attack(e);
       if (inp.ability && !stunned) this.ability(e);
+      if (inp.ability2 && !stunned) this.ability2(e);
+      if (this.now < e.sprintUntil) sp *= 1.35;
       if ((inp.interact || inp.presses) && !stunned) this.monsterAct(e);
       if (e.camo && this.now > e.camoUntil) this.endCamo(e);
       if (e.atkT >= 0) { e.atkT += dt / 0.3; if (e.atkT >= 1) e.atkT = -1; }
@@ -1331,7 +1376,7 @@ export class Game {
     if (e.dashT > 0) {
       e.dashT -= dt;
       vx = e.dashVX; vz = e.dashVZ;
-      e.lift = Math.sin(Math.PI * (1 - Math.max(e.dashT, 0) / 0.55)) * 0.9;
+      e.lift = Math.sin(Math.PI * (1 - Math.max(e.dashT, 0) / e.dashDur)) * e.dashLift;
       if (e.dashT <= 0) this.land(e);
     }
     if (e.pullT > 0) {
@@ -1423,7 +1468,7 @@ export class Game {
     for (const w of [...this.webs])
       for (const a of this.ants) {
         if (!a.alive || a.hidden || hyp(a, w) > 0.85) continue;
-        a.stuckUntil = this.now + 2.5;
+        a.stuckUntil = this.now + 3.5;
         a.revealUntil = this.now + 4;
         this.removeWeb(w);
         this.near(a) && this.sfx.web();
@@ -1503,7 +1548,7 @@ export class Game {
       mdl.root.rotation.y = e.yaw;
       mdl.animate(dt, e.speedNow, e.kind === 'ant' ? 9 : 3.5, e.kind === 'ant' ? 0.45 : 0.35);
       if (e.kind === 'ant') {
-        setXray(mdl, monsterLocal && ((this.now < e.revealUntil && hyp(e, v) < 30) || e.state === 'down'));
+        setXray(mdl, monsterLocal && ((this.now < e.revealUntil && hyp(e, v) < 30) || e.state === 'down' || (e.alive && !e.hidden && this.senses(v, e))));
         mdl.root.rotation.z = e.state === 'down' ? 1.3 : e.state === 'carried' ? 1.6 + Math.sin(this.now * 14) * 0.25 : e.collecting || e.action ? Math.sin(this.now * 18) * 0.05 : 0;
         if (e.state === 'carried') mdl.root.rotation.y = this.monster.yaw + Math.PI / 2;
       } else {
@@ -1576,7 +1621,7 @@ export class Game {
     let fear = 0;
     if (!monsterLocal && v.inGame && v.state !== 'carried') {
       const d = hyp(v, this.monster);
-      fear = this.monster.camo ? 0 : clamp(1 - d / TERROR_RADIUS, 0, 1);
+      fear = this.monster.camo ? 0 : clamp(1 - d / this.terrorRadius(), 0, 1);
     }
     if (v.state === 'buried') fear = Math.max(fear, 1 - v.buryT / BURY_TIME);
     this.sfx.heart(dt, fear);
