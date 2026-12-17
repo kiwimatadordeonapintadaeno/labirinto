@@ -102,7 +102,7 @@ const ui = {
     }
     // avisos no centro + anel de progresso + botão de ação (celular)
     let prompt = '', ring = 0, btn = '';
-    const key = (txt, b) => { btn = b; return coarse ? `Segure ${b.toUpperCase()}` : `Segure [E] ${txt}`; };
+    const key = (txt, b) => { btn = b; return coarse ? `Toque ${b.toUpperCase()} sem parar` : `[E] [E] [E] ${txt}`; };
     const mash = (txt, b) => { btn = b; return coarse ? `Toque ${b.toUpperCase()} várias vezes!` : `[E] várias vezes: ${txt}!`; };
     if (g.role === 'ant') {
       if (L.state === 'down') {
@@ -146,7 +146,7 @@ const ui = {
             ring = t.rescue;
           }
         } else if (aim) {
-          prompt = L.collecting ? 'Coletando...' : key('coletar', 'Coletar');
+          prompt = L.collecting ? (coarse ? 'Toque mais rápido!' : '[E] [E] [E] mais rápido!') : key('coletar', 'Coletar');
           ring = aim.progress;
         }
         if (L.stuckUntil > g.now) prompt = 'Presa na teia!';
@@ -315,7 +315,7 @@ const ui = {
 
 const sfx = new Sfx();
 const controls = new Controls($('c'), ui);
-controls.bindHold($('bCollect'), 'interact');
+controls.bindHold($('bCollect'), 'interact'); // segurar funciona; tocar várias vezes é mais rápido
 controls.bindTap($('bSprint'), 'sprint');
 controls.bindTap($('bAttack'), 'attack');
 controls.bindTap($('bUse'), 'use');

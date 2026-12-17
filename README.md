@@ -11,7 +11,7 @@ Roda no navegador, no PC ou no celular, sem instalar nada. No menu, escolha **Jo
 ## Como jogar
 
 **Formigas**
-- Mire num ovo: ele ganha contorno amarelo. Segure **E** (ou o botão **Coletar** no celular) até encher o anel.
+- Mire num ovo: ele ganha contorno amarelo. **Aperte E sem parar** (ou toque **Coletar** várias vezes no celular) até encher o anel. Segurar também funciona, mas é bem mais lento. Vale também para levantar, curar, desenterrar e cavar a saída.
 - O ovo é **pesado**: você anda mais devagar até levá-lo à **Câmara da Rainha** (um marcador mostra o caminho). Se cair no meio do caminho, o ovo fica no chão para alguém pegar.
 - Correndo, aperte **C** (ou **Deslizar** no celular) para **deslizar**: um arranque rápido que **desvia do golpe** do monstro.
 - Com os 7 ovos na rainha, dá para **cavar uma das 2 saídas** do andar de cima (segure E embaixo do tampão, 12 s; mais formigas cavam mais rápido). Quando a primeira abre, o formigueiro começa a **desabar**: 90 s para fugir, e quem ficar lá dentro é eliminada.

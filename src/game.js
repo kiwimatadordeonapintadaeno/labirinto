@@ -1712,11 +1712,11 @@ export class Game {
           if (t && t.kind === 'twig') { if (inp.presses) this.dropTwig(t.target, e); }
           else if (t && t.kind === 'pick') { if (inp.presses) this.pickItem(e, t.target); }
           else if (t && t.kind === 'hide') { if (inp.presses) this.enterHide(e, t.target); }
-          else if (t && t.kind === 'egg' && !t.taken && inp.interact) { e.collecting = t; mx = mz = 0; }
+          else if (t && t.kind === 'egg' && !t.taken && (inp.interact || inp.presses)) { e.collecting = t; mx = mz = 0; }
           else if (t && t.kind === 'bite') { if (inp.presses) this.bite(e, t.target); }
           else if (t && t.kind === 'ant') e.action = this.helpFor(e, t);
-          else if (t && t.kind && inp.interact) e.action = t;
-          if (e.action && !inp.interact) e.action = null;
+          else if (t && t.kind && (inp.interact || inp.presses)) e.action = t;
+          if (e.action && !inp.interact && !inp.presses) e.action = null;
           if (e.action) mx = mz = 0;
         }
         const moving = Math.hypot(mx, mz) > 0.1;
@@ -1750,9 +1750,12 @@ export class Game {
         if (this.now < e.stuckUntil) sp *= 0.15;
         if (this.now < e.slowUntil) sp *= 0.5;
         sp *= this.events.slow(e);
+        // apertar várias vezes acelera (segurar também funciona, mais devagar)
+        const mash = Math.min(inp.presses || 0, 3) * 0.022;
         if (e.collecting) {
           const eg = e.collecting;
-          eg.progress += dt / EGG_TIME;
+          eg.progress += dt / EGG_TIME + mash;
+          if (mash && e === this.local) this.sfx.collectTick();
           if (e === this.local && Math.random() < dt * 4) this.sfx.collectTick();
           if (eg.progress >= 1) this.takeEgg(eg, e);
         }
@@ -1760,14 +1763,14 @@ export class Game {
           const { kind, target: t } = e.action;
           if (e === this.local && Math.random() < dt * 4) this.sfx.collectTick();
           if (kind === 'lift' || kind === 'dig') {
-            t.rescue += (dt / (kind === 'dig' ? DIG_TIME : LIFT_TIME)) * (kind === 'dig' && e.item === 'pa' ? 2 : 1);
+            t.rescue += (dt / (kind === 'dig' ? DIG_TIME : LIFT_TIME) + mash * 0.8) * (kind === 'dig' && e.item === 'pa' ? 2 : 1);
             if (t.rescue >= 1) kind === 'dig' ? this.unbury(t, e) : this.standUp(t, e);
           } else if (kind === 'heal') {
-            t.heal += dt / HEAL_TIME;
+            t.heal += dt / HEAL_TIME + mash * 0.8;
             if (t.heal >= 1) this.heal(t, e);
           } else if (kind === 'exitdig') {
             if (!t.open) {
-              t.dig += (dt / EXIT_DIG_TIME) * (e.item === 'pa' ? 2 : 1);
+              t.dig += (dt / EXIT_DIG_TIME + mash * 0.5) * (e.item === 'pa' ? 2 : 1);
               t.fx.plug.scale.setScalar(1).multiply(new THREE.Vector3(1.8 * (1 - t.dig * 0.6), 1 - t.dig * 0.6, 1.8 * (1 - t.dig * 0.6)));
               t.fx.plug.position.y = t.y + 4.6 - t.dig * 1.5;
               if (t.dig >= 1) this.openExit(t);
