@@ -1492,7 +1492,8 @@ export class Game {
       if (e.air) return map.field(x, e.y + 0.45, z) >= r * 0.8 ? e.y : null;
       // formiga escala degraus maiores que o monstro (sai de buracos do terreno)
       const f = map.floorNear(x, z, e.y, mon ? 0.85 : 0.9);
-      if (f !== null) return map.walkable(x, f, z, r, mon, 0.82) ? f : null;
+      // descendo, os túneis afunilam um pouco: aceita mais aperto para não travar na descida
+      if (f !== null) return map.walkable(x, f, z, r, mon, f < e.y - 0.08 ? 0.55 : 0.82) ? f : null;
       // borda: dá para cair se houver espaço à frente e chão lá embaixo
       if (map.field(x, e.y + 0.5, z) >= r && map.floorNear(x, z, e.y, 0, 25) !== null) {
         e.air = true;
@@ -1515,6 +1516,32 @@ export class Game {
     const want = Math.hypot(dx, dz);
     if (!e.air && !e.climb && want > 0.01 && moved < want * 0.3) this.tryClimb(e, dx / want, dz / want, r, mon);
     return moved;
+  }
+
+  // rede de segurança: empurrando e sem sair do lugar por um tempo, desliza até o caminho mais perto
+  unstick(e, want, moved, dt) {
+    if (e.air || e.climb || want < 0.02 || moved > want * 0.25) { e.stuckT = 0; return; }
+    e.stuckT = (e.stuckT || 0) + dt;
+    if (e.stuckT < 0.9) return;
+    e.stuckT = 0;
+    const n = this.map.nearestNode(e.x, e.y, e.z, e.kind === 'monster' ? 'mon' : 'any', 3);
+    if (!n) return;
+    const fx = e.pushX ?? -Math.sin(e.yaw), fz = e.pushZ ?? -Math.cos(e.yaw);
+    const d = Math.hypot(n.x - e.x, n.z - e.z);
+    // só destrava para a frente (empurrar a parede não teleporta ninguém)
+    let t = d >= 0.4 && ((n.x - e.x) * fx + (n.z - e.z) * fz) / d > 0.3 ? n : null;
+    if (!t) {
+      let best = 0.55;
+      for (const j of n.nb) {
+        const m = this.map.nodes[j];
+        if (e.kind === 'monster' && (!m.mon || m.narrow)) continue;
+        const dx = m.x - n.x, dz = m.z - n.z, l = Math.hypot(dx, dz) || 1;
+        const dot = (dx * fx + dz * fz) / l;
+        if (dot > best) { best = dot; t = m; }
+      }
+    }
+    if (!t) return;
+    e.unstickTo = { x: t.x, y: t.y, z: t.z, t: 0.35 };
   }
 
   tryClimb(e, ux, uz, r, mon) {
@@ -1547,6 +1574,17 @@ export class Game {
   }
 
   step(e, inp, dt) {
+    const u = e.unstickTo;
+    if (u) {
+      // desliza suave até o caminho livre
+      const k = Math.min(1, dt / u.t);
+      e.x += (u.x - e.x) * k; e.y += (u.y - e.y) * k; e.z += (u.z - e.z) * k;
+      u.t -= dt;
+      e.yaw += inp.dyaw;
+      e.pitch = clamp(e.pitch + inp.dpitch, -1.25, 1.25);
+      if (u.t <= 0 || e.state === 'carried') { e.unstickTo = null; e.air = false; }
+      return;
+    }
     if (e.climb) {
       // escalando: sobe e depois passa para cima do degrau
       const c = e.climb;
@@ -1762,6 +1800,8 @@ export class Game {
     }
     const moved = this.move(e, vx * dt, vz * dt);
     this.gravity(e, dt);
+    { const vl = Math.hypot(vx, vz) || 1; e.pushX = vx / vl; e.pushZ = vz / vl; }
+    this.unstick(e, Math.hypot(vx, vz) * dt, moved, dt);
     e.speedNow = moved / dt;
     e.stepT -= moved;
     if (e.stepT <= 0) {
