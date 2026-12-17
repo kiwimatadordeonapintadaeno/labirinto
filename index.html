@@ -51,6 +51,18 @@ h1{font:400 clamp(36px,5.4vw,78px)/1 "Eater",serif;margin:0;color:var(--egg);tex
 #place.on{animation:place 3.2s ease forwards}
 @keyframes place{0%{opacity:0;transform:translate(-50%,8px)}15%{opacity:1;transform:translate(-50%,0)}75%{opacity:1}100%{opacity:0}}
 
+#pick{background:radial-gradient(circle at 50% 40%,#2b160c,#050302 75%)}
+.pickw{max-width:1000px;width:100%;text-align:center}
+.pickw .k{font-family:Eater,serif;font-size:30px;color:#ffd34d;margin:0 0 14px}
+#pickList{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.mon{display:block;text-align:left;padding:12px 14px;border-radius:12px;background:rgba(11,6,4,.85);border:2px solid #5a3a22}
+.mon:hover,.mon:focus{border-color:var(--egg);outline:none}
+.mon b{display:block;font-size:22px;margin-bottom:4px}
+.mon span{display:block;font-size:13.5px;color:var(--dim);line-height:1.35}
+.mon i{font-style:normal;color:#f1e6d4}
+.pickb{display:flex;gap:10px;justify-content:center;margin-top:14px}
+.pickb .big{width:auto;min-width:160px;justify-content:center}
+@media (max-height:500px){.mon{padding:8px 10px}.mon b{font-size:18px;margin:0}.mon span{font-size:12px}.pickw .k{font-size:22px;margin-bottom:8px}#pickList{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}}
 #reveal,#end,#pause,#rotate{background:radial-gradient(circle at 50% 40%,#2b160c,#050302 75%)}
 .card{max-width:560px;text-align:center}
 .card .k{font-size:22px;color:var(--ink);margin:0}
@@ -168,14 +180,27 @@ body.shake canvas#c{animation:shake .5s linear}
       <p class="lede">Terror assimétrico debaixo da terra. Quatro formigas, sete ovos, um predador sorteado entre os jogadores.</p>
     </div>
     <div class="panel">
-      <button class="big main play" id="play">Jogar</button>
+      <button class="big main play" id="playAnt">Jogar como formiga <small>monstro sorteado</small></button>
+      <button class="big play" id="playMon" style="margin-top:10px">Jogar como monstro <small>escolha qual</small></button>
+      <button class="big play" id="play" style="margin-top:10px">Sortear tudo <small>como numa partida online</small></button>
       <h2 style="margin-top:16px">Como funciona</h2>
       <ul class="how">
-        <li>Ao começar, o jogo sorteia se você é <b>formiga</b> ou o <b>monstro</b>, e qual monstro: aranha, louva-a-deus, sapo, grilo, lacraia, vespa ou escorpião.</li>
+        <li>Escolha ser <b>formiga</b> ou <b>monstro</b> (aranha, louva-a-deus, sapo, grilo, lacraia, vespa ou escorpião), ou sorteie tudo.</li>
         <li><b>Formigas:</b> peguem os 7 ovos para abrir a saída. Quem cai é carregada e enterrada na parede; as outras têm 30 s para desenterrar. Mordam o monstro para ele soltar quem está carregando.</li>
         <li><b>Monstro:</b> derrube, carregue até uma parede marcada e enterre.</li>
       </ul>
       <p class="help">PC: WASD, mouse, Shift, E, clique, Q · Celular: joystick à esquerda, olhar à direita</p>
+    </div>
+  </div>
+</section>
+
+<section id="pick" class="screen" hidden>
+  <div class="pickw">
+    <p class="k">Escolha o seu monstro</p>
+    <div id="pickList"></div>
+    <div class="pickb">
+      <button class="big go" id="pkBack">Voltar</button>
+      <button class="big main go" id="pkRand">Sortear um</button>
     </div>
   </div>
 </section>

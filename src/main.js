@@ -285,7 +285,7 @@ controls.bindTap($('bAbility2'), 'ability2');
 let game = null, running = false, paused = false, last = performance.now();
 
 function show(id) {
-  for (const s of ['menu', 'reveal', 'end', 'pause', 'rotate']) $(s).hidden = s !== id;
+  for (const s of ['menu', 'pick', 'reveal', 'end', 'pause', 'rotate']) $(s).hidden = s !== id;
 }
 
 function goFull() {
@@ -296,13 +296,56 @@ function goFull() {
   } catch {}
 }
 
-// o papel (formiga ou monstro) e o monstro da partida são sorteados
+const randomMonster = () => MONSTER_KEYS[(Math.random() * MONSTER_KEYS.length) | 0];
+let lastMode = 'random', lastType = null;
+
+// sortear tudo: o papel (formiga ou monstro) e o monstro da partida
 function begin() {
   sfx.start();
   goFull();
-  const type = MONSTER_KEYS[(Math.random() * MONSTER_KEYS.length) | 0];
+  lastMode = 'random';
   const role = Math.random() < 0.2 ? 'monster' : 'ant';
-  reveal(role, type);
+  reveal(role, randomMonster());
+}
+
+// formiga, com o monstro sorteado
+function beginAnt() {
+  sfx.start();
+  goFull();
+  lastMode = 'ant';
+  show('reveal');
+  card('ant', randomMonster());
+}
+
+// monstro: tela para escolher qual
+function pickMonster() {
+  sfx.start();
+  goFull();
+  const list = $('pickList');
+  list.innerHTML = '';
+  for (const k of MONSTER_KEYS) {
+    const d = MONSTERS[k];
+    const b = document.createElement('button');
+    b.className = 'mon';
+    b.innerHTML = `<b style="color:${d.color}">${esc(d.name)}</b><span><i>Q</i> ${esc(d.ability.name)} · <i>R</i> ${esc(d.ability2.name)} · <i>Passiva</i> ${esc(d.passive.name)}</span>`;
+    b.onclick = () => chooseMonster(k);
+    list.appendChild(b);
+  }
+  show('pick');
+  list.firstChild.focus();
+}
+
+function chooseMonster(type) {
+  lastMode = 'monster';
+  lastType = type;
+  show('reveal');
+  card('monster', type);
+}
+
+function again() {
+  if (lastMode === 'ant') beginAnt();
+  else if (lastMode === 'monster') chooseMonster(lastType);
+  else begin();
 }
 
 function reveal(role, type) {
@@ -332,7 +375,7 @@ function card(role, type) {
     $('rvK').textContent = 'Você é o monstro';
     $('rvWho').textContent = d.name;
     $('rvWho').style.color = d.color;
-    $('rvText').textContent = `${d.tagline} Derrube as formigas (2 golpes), carregue até uma parede marcada em vermelho e enterre. Em ${BURY_TIME} s enterrada, ela é eliminada. Formigas correndo aparecem em vermelho para você.`;
+    $('rvText').textContent = `${d.tagline} Derrube as formigas (2 golpes), carregue até uma parede marcada em vermelho e enterre. Em ${BURY_TIME} s enterrada, ela é eliminada. Você vê os ovos através das paredes e as pegadas das formigas em vermelho.`;
     $('rvAbil').innerHTML = `<b>${esc(d.ability.name)}</b> (Q) · ${esc(d.ability.desc)}<br><b>${esc(d.ability2.name)}</b> (R) · ${esc(d.ability2.desc)}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(d.passive.desc)}`;
   } else {
     $('rvK').textContent = 'Você é uma formiga';
@@ -404,7 +447,11 @@ function toMenu() {
 }
 
 $('play').onclick = begin;
-$('enAgain').onclick = begin;
+$('playAnt').onclick = beginAnt;
+$('playMon').onclick = pickMonster;
+$('pkBack').onclick = () => show('menu');
+$('pkRand').onclick = () => chooseMonster(randomMonster());
+$('enAgain').onclick = again;
 $('enMenu').onclick = toMenu;
 $('psGo').onclick = () => pause(false);
 $('psMenu').onclick = toMenu;

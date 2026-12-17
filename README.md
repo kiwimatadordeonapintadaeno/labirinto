@@ -6,7 +6,7 @@ Terror assimétrico em primeira pessoa dentro de um formigueiro. Quatro formigas
 
 O formigueiro tem **3 andares** ligados por rampas e túneis que se dividem, com câmaras marcantes: a Câmara da Rainha (salão de dois andares com sacadas), o jardim de fungos que brilham, a poça d'água, o emaranhado de raízes, o berçário, o depósito de folhas e a carcaça de besouro. Ao entrar em cada uma o nome aparece na tela. O mapa muda a cada partida.
 
-Roda no navegador, no PC ou no celular, sem instalar nada. Ao clicar em **Jogar**, o jogo sorteia se você é formiga ou monstro (1 chance em 5) e qual monstro. Feito com [three.js](https://threejs.org/) carregado de CDN.
+Roda no navegador, no PC ou no celular, sem instalar nada. No menu, escolha **Jogar como formiga** (o monstro é sorteado), **Jogar como monstro** (você escolhe qual) ou **Sortear tudo** (formiga ou monstro, 1 chance em 5). Feito com [three.js](https://threejs.org/) carregado de CDN.
 
 ## Como jogar
 
