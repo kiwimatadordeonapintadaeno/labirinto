@@ -46,7 +46,7 @@ Roda no navegador, no PC ou no celular, sem instalar nada. No menu, escolha **Jo
 - **Fúria:** muito tempo sem derrubar ninguém deixa você mais rápido (até 25%). Volta ao normal quando derruba alguém.
 - **Porte:** monstros pequenos (lacraia, escorpião) passam nas tocas; os grandes (louva-a-deus, sapo) não cabem em alguns túneis e precisam dar a volta. Os médios (aranha, grilo, vespa) ficam no meio.
 - Sua visão é **esverdeada e quase sem cor**: as formigas reveladas aparecem em vermelho forte, e as pegadas soltam uma **fumacinha de cheiro**.
-- Vence se no máximo 3 formigas escaparem (as formigas precisam que pelo menos 4 das 9 fujam).
+- As formigas só vencem se **todas as que ainda estão vivas** escaparem (no alto da tela aparece "Fugiram X/Y vivas"). Quem é eliminada não conta mais.
 
 | Monstro | Habilidade (Q) | Habilidade 2 (R) | Passiva |
 |---|---|---|---|

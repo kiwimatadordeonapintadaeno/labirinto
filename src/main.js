@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Game } from './game.js';
 import { Controls } from './controls.js';
 import { Sfx } from './audio.js';
-import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, ANT_COUNT, ANTS_TO_WIN, BURY_TIME, BITES_TO_DROP, ANT, LEAF_HP, TWIG_HP, ITEMS, MON_SPRINT } from './config.js';
+import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, ANT_COUNT, BURY_TIME, BITES_TO_DROP, ANT, LEAF_HP, TWIG_HP, ITEMS, MON_SPRINT } from './config.js';
 import { angDiff, yawTo } from './util.js';
 import { Minimap } from './minimap.js';
 
@@ -63,10 +63,13 @@ const ui = {
     const L = g.local;
     minimap.draw(g, viewer.kind === 'ant' && viewer.state === 'buried' ? null : viewer);
     // ovos
-    const es = `${g.eggsTaken}/${g.eggs.length}`;
+    const eg = g.escapeGoal();
+    const es = `${g.eggsTaken}/${g.eggs.length}` + (g.exitsPowered ? ` ${eg.escaped}/${eg.need}` : '');
     if (es !== this.sig.eggs) {
       this.sig.eggs = es;
-      $('eggs').innerHTML = g.eggs.map((e, i) => eggSvg(i < g.eggsTaken)).join('') + `<span>&nbsp;${es}</span>`;
+      $('eggs').innerHTML = g.exitsPowered
+        ? `<span>Fugiram ${eg.escaped}/${eg.need} vivas</span>`
+        : g.eggs.map((e, i) => eggSvg(i < g.eggsTaken)).join('') + `<span>&nbsp;${g.eggsTaken}/${g.eggs.length}</span>`;
     }
     // time
     const ts = g.ants.map((a) => a.state).join() + (g.spectate ? g.spectate.name : '');
@@ -469,7 +472,7 @@ function end(r) {
   $('enStats').innerHTML = `<div><b>${r.eggs}/${r.total}</b>ovos</div><div><b>${r.escaped}</b>fugiram</div><div><b>${r.caught}</b>capturadas</div>`;
   $('enText').textContent = r.role === 'ant'
     ? r.you === 'escaped' ? 'Você chegou à superfície.' : 'Você ficou no fundo do formigueiro.'
-    : `O monstro vence se no máximo ${ANTS_TO_WIN - 1} formigas escaparem.`;
+    : 'As formigas só vencem se todas as que estão vivas escaparem.';
   $('enAgain').focus();
 }
 

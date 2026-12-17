@@ -9,7 +9,7 @@ import { AntMap, TOP, LANDMARKS, LEVEL_NAMES, glowTexture } from './map.js';
 import { makeAnt, makeCocoon, makeWallMound, builders, makeViewmodel, animateViewmodel, setXray, setAlpha } from './models.js';
 import {
   MON_SPRINT, PING_EVERY, PING_TIME, MISS_CD, LUNGE_RANGE, LUNGE_SPEED, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME,
-  ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, ANT_COUNT, ANTS_TO_WIN, MONSTERS,
+  ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, ANT_COUNT, MONSTERS,
   BURY_TIME, MAX_BURIALS, WIGGLE_PRESS, WIGGLE_DECAY, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
   ITEMS, ITEM_COUNT, SAP_SLOW, SAP_TIME, SPORE_STUN, HIDES, HIDE_REACH, SEARCH_MISS_CD, LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN, BREAK_CD,
@@ -19,6 +19,7 @@ import { AntBot, MonsterBot } from './ai.js';
 import { Look } from './look.js';
 import { MatchEvents } from './events.js';
 import { Tutorial } from './tutorial.js';
+import { BurialTrails } from './trails.js';
 
 // deslizar, ovo pesado e fúria do monstro
 const SLIDE = { time: 0.6, cd: 2.2, mult: 1.75, cost: 0.8 };
@@ -145,6 +146,7 @@ export class Game {
     this.webTex = webTexture();
     ui.setupHud(this);
     this.tut = tutorial ? new Tutorial(this, coarse) : null;
+    this.trails = new BurialTrails(this);
     if (!tutorial) document.getElementById('tut').hidden = true;
     if (this.balance > 0) ui.toast(`Equilíbrio: o monstro ganhou ${this.balance + 1} seguidas · formigas ${Math.round((this.balAnt - 1) * 100)}% mais rápidas`, role === 'ant' ? 'good' : 'bad', 4);
     if (this.balance < 0) ui.toast(`Equilíbrio: as formigas ganharam ${-this.balance + 1} seguidas · monstro ${Math.round((this.balMon - 1) * 100)}% mais rápido`, role === 'monster' ? 'good' : 'bad', 4);
@@ -1827,6 +1829,7 @@ export class Game {
     dt = Math.min(dt, 0.05);
     this.now += dt;
     this.events.update(dt);
+    this.trails.update(dt);
     this.tut && this.tut.update(dt);
     const fu = this.fury(), step = fu >= 1 ? 2 : fu >= 0.5 ? 1 : 0;
     if (step > this.furyStep) {
@@ -1909,10 +1912,17 @@ export class Game {
     this.ui.place(text);
   }
 
-  results() {
+  // meta de fuga: todas as formigas que ainda estão vivas (de pé ou já fora) precisam escapar
+  escapeGoal() {
     const escaped = this.ants.filter((a) => a.state === 'escaped').length;
+    const need = escaped + this.ants.filter((a) => a.alive).length;
+    return { escaped, need };
+  }
+
+  results() {
+    const { escaped, need } = this.escapeGoal();
     const caught = this.ants.length - escaped;
-    return { escaped, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= ANTS_TO_WIN, role: this.role, monster: this.monster.def.name, you: this.local.state };
+    return { escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped > 0 && escaped >= need, role: this.role, monster: this.monster.def.name, you: this.local.state };
   }
 
   // marcadores na tela (nome + tempo) para quem precisa de ajuda / onde enterrar
