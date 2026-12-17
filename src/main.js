@@ -184,7 +184,7 @@ const ui = {
     // ícone + tecla em destaque no aviso
     if (prompt !== this.lastPrompt) {
       this.lastPrompt = prompt;
-      $('prompt').innerHTML = prompt ? svgIcon(btn && BTN_ICON[btn]) + esc(prompt).replace(/\[E\]/g, '<kbd>E</kbd>').replace(/\bE para /g, '<kbd>E</kbd> ') : '';
+      $('prompt').innerHTML = prompt ? svgIcon(btn && BTN_ICON[btn]) + esc(prompt).replace(/\[E\]/g, '<kbd>E</kbd>').replace(/\bE para /g, '<kbd>E</kbd> para ') : '';
     }
     // marcadores no mundo (formigas precisando de ajuda, buracos para o monstro)
     this.drawMarks(markers, camera);
@@ -254,7 +254,7 @@ const ui = {
     d.textContent = msg;
     if (type) d.className = type;
     $('toasts').prepend(d);
-    while ($('toasts').children.length > 3) $('toasts').lastChild.remove();
+    while ($('toasts').children.length > (innerHeight < 500 ? 2 : 3)) $('toasts').lastChild.remove();
     setTimeout(() => d.remove(), dur * 1000);
   },
   // nome do lugar (câmara marcante ou andar) no alto da tela
