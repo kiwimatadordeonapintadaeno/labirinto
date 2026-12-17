@@ -34,7 +34,7 @@ export class Tutorial {
         { text: c ? 'Arraste o lado direito da tela para olhar em volta' : 'Mexa o mouse para olhar em volta', ok: () => (this.turn += Math.abs(L.yaw - this.lastYaw), (this.lastYaw = L.yaw), this.turn > 2.5), init: () => { this.turn = 0; this.lastYaw = L.yaw; } },
         { text: c ? 'Toque CORRER e ande para correr (gasta fôlego)' : 'Segure Shift andando para correr (gasta fôlego)', ok: () => (this.run = L.running ? (this.run || 0) + 1 : this.run || 0) > 25 },
         { text: c ? 'Correndo, toque DESLIZAR: desvia dos golpes do monstro' : 'Correndo, aperte C para deslizar: desvia dos golpes do monstro', ok: () => L.slideT > 0 },
-        { text: c ? 'Siga o marcador até um ovo e segure COLETAR' : 'Siga o marcador até um ovo e segure E para pegar', ok: () => !!L.egg, mark: () => this.nearestEgg() },
+        { text: c ? 'Siga o marcador até um ovo e toque COLETAR sem parar' : 'Siga o marcador até um ovo e aperte E sem parar', ok: () => !!L.egg, mark: () => this.nearestEgg() },
         { text: 'Ovo pesado: leve até a Câmara da Rainha (siga o marcador)', ok: () => g.eggsTaken > 0, mark: () => { const h = g.map.hall; return { x: h.x, y: h.f + 2, z: h.z, text: 'rainha' }; } },
         { text: c ? 'O monstro chegou! Fuja e se esconda num monte de folhas (toque ESCONDER)' : 'O monstro chegou! Fuja e se esconda num monte de folhas (E)', ok: () => !!L.hidden, init: () => this.wakeMonster(), mark: () => this.nearestHide() },
       ];
@@ -46,7 +46,7 @@ export class Tutorial {
         { text: c ? 'Toque CORRER: o monstro também corre, mas não carregando' : 'Segure Shift para correr (não dá carregando formiga)', ok: () => (this.run = L.running ? (this.run || 0) + 1 : this.run || 0) > 25 },
         { text: c ? 'Vá até a formiga marcada e toque ATACAR: são 2 golpes para derrubar' : 'Vá até a formiga marcada e clique para atacar: são 2 golpes', ok: () => prey.state === 'down', init: () => this.placePrey(), mark: () => prey.state !== 'down' && { x: prey.x, y: prey.y + 0.9, z: prey.z, text: 'formiga' } },
         { text: c ? 'Toque CARREGAR perto dela' : 'Aperte E perto dela para carregar', ok: () => !!L.carrying },
-        { text: 'Leve até uma parede marcada em vermelho e enterre (E)', ok: () => prey.state === 'buried' },
+        { text: 'Siga a linha vermelha até uma parede marcada e enterre (E)', ok: () => prey.state === 'buried' },
         { text: c ? `Use as habilidades: ${g.monster.def.ability.name} e ${g.monster.def.ability2.name}` : `Use as habilidades: Q (${g.monster.def.ability.name}) e R (${g.monster.def.ability2.name})`, ok: () => L.abilityReady > g.now || L.ability2Ready > g.now + 1 },
       ];
     }
