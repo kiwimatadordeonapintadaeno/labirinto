@@ -49,6 +49,7 @@ export class Game {
     const look = (this.look = new Look(renderer));
 
     this.map = new AntMap(seed);
+    this.map.setMonsterSize(MONSTERS[monsterType].size || 2);
     const mapMesh = this.map.buildMesh();
     look.mapMesh(mapMesh);
     scene.add(mapMesh);

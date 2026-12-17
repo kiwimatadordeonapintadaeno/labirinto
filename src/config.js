@@ -85,6 +85,7 @@ export const ANT_COLORS = [0xe8b04a, 0x6fc3df, 0xd46a8c, 0x9bd46a, 0xb48cff];
 
 export const MONSTERS = {
   aranha: {
+    size: 2,
     name: 'Aranha',
     tagline: 'Arma armadilhas de teia nos túneis.',
     speed: 3.9, eye: 1.05, radius: 0.5, range: 1.9,
@@ -94,6 +95,7 @@ export const MONSTERS = {
     color: '#d0392b',
   },
   louva: {
+    size: 3,
     name: 'Louva-a-deus',
     tagline: 'Some na escuridão e dá o bote.',
     speed: 3.8, eye: 1.5, radius: 0.45, range: 1.9,
@@ -103,6 +105,7 @@ export const MONSTERS = {
     color: '#8bc34a',
   },
   sapo: {
+    size: 3,
     name: 'Sapo',
     tagline: 'Lento, mas puxa de longe com a língua.',
     speed: 3.6, eye: 1.15, radius: 0.5, range: 2.0,
@@ -112,6 +115,7 @@ export const MONSTERS = {
     color: '#e0b030',
   },
   grilo: {
+    size: 2,
     name: 'Grilo',
     tagline: 'Rápido e barulhento, pula em cima das presas.',
     speed: 4.1, eye: 0.95, radius: 0.45, range: 1.8,
@@ -121,6 +125,7 @@ export const MONSTERS = {
     color: '#c58b4f',
   },
   lacraia: {
+    size: 1,
     name: 'Lacraia',
     tagline: 'Comprida e cheia de patas, atropela tudo pelo túnel.',
     speed: 3.9, eye: 0.85, radius: 0.5, range: 1.9,
@@ -130,6 +135,7 @@ export const MONSTERS = {
     color: '#d0502a',
   },
   vespa: {
+    size: 2,
     name: 'Vespa',
     tagline: 'Voa baixo pelos túneis e ferroa de longe.',
     speed: 4.2, eye: 1.5, radius: 0.45, range: 1.8,
@@ -139,6 +145,7 @@ export const MONSTERS = {
     color: '#f0c020',
   },
   escorpiao: {
+    size: 1,
     name: 'Escorpião',
     tagline: 'Blindado, com pinças e um ferrão que derruba de uma vez.',
     speed: 3.6, eye: 0.8, radius: 0.55, range: 2.0,

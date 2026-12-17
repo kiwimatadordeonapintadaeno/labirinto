@@ -308,7 +308,7 @@ export class AntBot {
     const dm = Math.max(hyp(e, m), 0.1);
     let best = null, bs = -1e9;
     const cands = [];
-    for (const s of g.map.shortcuts)
+    for (const s of g.map.shortcuts.filter((s) => s.crack || (g.monster.def.size || 2) > 1))
       for (const q of [s.pts[0], s.pts[s.pts.length - 1]]) cands.push({ x: q.x, y: q.f, z: q.z, narrow: true });
     for (let i = 0; i < 28; i++) cands.push(g.map.randomPoint());
     for (const p of cands) {

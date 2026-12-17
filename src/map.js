@@ -15,9 +15,13 @@ const SY = NX, SZ = NX * NY, CELLS = NX * NY * NZ;
 export const LEVELS = [1.5, 7, 12.5]; // altura do chão de cada andar
 export const LEVEL_NAMES = ['andar de baixo', 'andar do meio', 'andar de cima'];
 const TR = 1.55;                     // raio dos túneis
-const NARROW_R = 0.74;               // raio das passagens estreitas
+const NARROW_R = 0.74;               // raio das tocas (formiga e monstro pequeno)
+const CRACK_R = 0.55;                // raio das frestas (só formiga)
 export const STEP_UP = 0.45, STEP_DOWN = 0.6;
 const ANT_R = 0.28, MON_R = 0.5;
+// porte dos monstros: [altura 1, folga 1, altura 2, folga 2] — distância mínima até a parede
+// 1 pequeno (lacraia, escorpião), 2 médio (aranha, grilo, vespa), 3 grande (louva-a-deus, sapo)
+export const MON_FIT = [null, [0.45, 0.24, 0.8, 0.16], [0.7, 0.32, 1.2, 0.24], [0.75, 0.42, 1.55, 0.3]];
 
 export const LANDMARKS = {
   rainha: { name: 'Câmara da Rainha', tint: [1.3, 0.82, 0.66] },
@@ -194,6 +198,28 @@ export class AntMap {
       }
     }
     if (lost.length) throw new Error('desconectado');
+    // os grandes (louva-a-deus, sapo) também precisam chegar em todas as câmaras,
+    // mas podem ficar de fora de alguns túneis
+    for (let round = 0; round < 8; round++) {
+      this.monCls = 3;
+      this.finalize();
+      this.buildNav();
+      const reach = this.flood(this.nearestNode(this.spawnRoom.x, this.spawnRoom.f, this.spawnRoom.z, 'mon', 6), true);
+      const ok = (o) => this.roomNodes(o).some((n) => reach[n.i]);
+      const far = rooms.filter((o) => !ok(o));
+      if (!far.length) break;
+      const o = far[0];
+      const done = rooms.filter(ok);
+      const best = done.filter((p) => p.level === o.level).sort((a, b) => d2(a, o) - d2(b, o))[0];
+      if (best) this.carveTunnel(o, best, R, true, 0.25);
+      else {
+        const adj = done.filter((p) => Math.abs(p.level - o.level) === 1).sort((a, b) => d2(a, o) - d2(b, o));
+        if (!adj.some((p) => this.tryRamp(o, p, R, true))) break;
+      }
+    }
+    this.monCls = 2;
+    this.finalize();
+    this.buildNav();
 
     // atalhos estreitos onde só formiga cabe
     this.makeShortcuts(R);
@@ -259,7 +285,7 @@ export class AntMap {
   }
 
   // túnel curvo no mesmo andar (chão quase plano, com pequenas ondulações)
-  carveTunnel(a, b, R, straight = false) {
+  carveTunnel(a, b, R, straight = false, extra = 0) {
     const len = d2(a, b);
     const px = -(b.z - a.z) / len, pz = (b.x - a.x) / len;
     const off = straight ? 0 : (R() - 0.5) * len * 0.5;
@@ -273,7 +299,7 @@ export class AntMap {
         x: u * u * a.x + 2 * u * t * mx + t * t * b.x,
         z: u * u * a.z + 2 * u * t * mz + t * t * b.z,
         f: a.f + (b.f - a.f) * t + Math.sin(t * Math.PI) * bump,
-        r: TR + Math.sin(t * 9 + len) * 0.15,
+        r: TR + extra + Math.sin(t * 9 + len) * 0.15,
       });
     }
     this.carvePath(this.base, pts);
@@ -432,8 +458,9 @@ export class AntMap {
         const k = s / steps, o = Math.sin(k * Math.PI) * w;
         pts.push({ x: a.x + (b.x - a.x) * k + ((b.z - a.z) / dxz) * o, z: a.z + (b.z - a.z) * k - ((b.x - a.x) / dxz) * o, f: a.y + (b.y - a.y) * k - 0.05 });
       }
-      this.carvePath(this.narrowBase, pts, NARROW_R);
-      this.shortcuts.push({ ...mid, pts });
+      const crack = this.shortcuts.length % 2 === 1;
+      this.carvePath(this.narrowBase, pts, crack ? CRACK_R : NARROW_R);
+      this.shortcuts.push({ ...mid, pts, crack });
     }
     this.finalize();
     this.buildNav();
@@ -469,7 +496,7 @@ export class AntMap {
         if (last && Math.hypot(p.x - last.x, p.z - last.z) < 0.45) continue;
         const y = this.floorNear(p.x, p.z, p.f + 0.3, 0.6, 0.8);
         if (y === null) { close(); continue; }
-        const n = { i: this.nodes.length, x: p.x, y, z: p.z, cx: clamp(Math.floor(p.x), 0, SIZE - 1), cz: clamp(Math.floor(p.z), 0, SIZE - 1), ant: true, mon: false, narrow: true, nb: [], chain: true };
+        const n = { i: this.nodes.length, x: p.x, y, z: p.z, cx: clamp(Math.floor(p.x), 0, SIZE - 1), cz: clamp(Math.floor(p.z), 0, SIZE - 1), ant: true, mon: false, sz: 0, narrow: true, nb: [], chain: true, crack: sc.crack };
         this.nodes.push(n);
         this.cols[n.cz * SIZE + n.cx].push(n);
         if (last) link(last, n);
@@ -478,10 +505,24 @@ export class AntMap {
       close();
     }
     // marcar nós das passagens estreitas
-    for (const n of this.nodes) if (n.chain && this.walkable(n.x, n.y, n.z, MON_R, true)) n.narrow = false;
+    // toca: monstro pequeno passa; fresta: só formiga
+    for (const n of this.nodes) {
+      if (!n.chain) continue;
+      n.sz = n.crack ? 0 : this.walkable(n.x, n.y, n.z, MON_R, true, 1, 2) ? 2 : this.walkable(n.x, n.y, n.z, MON_R, true, 0.9, 1) ? 1 : 0;
+      n.narrow = n.sz === 0;
+      n.mon = n.sz >= (this.monCls || 2);
+    }
     for (const n of this.nodes)
       if (!n.mon && n.ant && !n.chain)
-        n.narrow = this.shortcuts.some((s) => s.pts.some((p) => Math.hypot(p.x - n.x, p.z - n.z) < 1 && Math.abs(p.f - n.y) < 1));
+        n.narrow = this.shortcuts.some((s) => s.crack && s.pts.some((p) => Math.hypot(p.x - n.x, p.z - n.z) < 1 && Math.abs(p.f - n.y) < 1));
+  }
+
+  // porte do monstro da partida: muda onde ele cabe
+  setMonsterSize(cls) {
+    this.monCls = cls;
+    for (const n of this.nodes) n.mon = (n.sz ?? 0) >= cls;
+    const start = this.nearestNode(this.spawnRoom.x, this.spawnRoom.f, this.spawnRoom.z, 'mon', 6) || this.nodes.find((n) => n.mon && !n.narrow);
+    this.reach = this.flood(start, true);
   }
 
   // ================= consultas =================
@@ -538,8 +579,11 @@ export class AntMap {
   }
 
   // slack < 1 deixa o movimento um pouco mais folgado que o planejamento de rotas
-  walkable(x, y, z, r, monster = false, slack = 1) {
-    if (monster) return this.field(x, y + 0.7, z) >= 0.32 * slack && this.field(x, y + 1.2, z) >= 0.24;
+  walkable(x, y, z, r, monster = false, slack = 1, cls = this.monCls || 2) {
+    if (monster) {
+      const f = MON_FIT[cls];
+      return this.field(x, y + f[0], z) >= f[1] * slack && this.field(x, y + f[2], z) >= f[3];
+    }
     return this.field(x, y + 0.42, z) >= r * 0.8 * slack && this.field(x, y + 0.62, z) >= 0.1;
   }
 
@@ -597,7 +641,8 @@ export class AntMap {
               if (this.field(x, m, z) >= 0) hi = m; else lo = m;
             }
             if (this.walkable(x, hi, z, ANT_R)) {
-              const node = { i: nodes.length, x, y: hi, z, cx, cz, ant: true, mon: this.walkable(x, hi, z, MON_R, true), narrow: false, nb: [] };
+              const sz = this.walkable(x, hi, z, MON_R, true, 1, 3) ? 3 : this.walkable(x, hi, z, MON_R, true, 1, 2) ? 2 : this.walkable(x, hi, z, MON_R, true, 1, 1) ? 1 : 0;
+              const node = { i: nodes.length, x, y: hi, z, cx, cz, ant: true, sz, mon: sz >= (this.monCls || 2), narrow: false, nb: [] };
               nodes.push(node);
               list.push(node);
             }
@@ -969,6 +1014,23 @@ export class AntMap {
           dummy.rotation.set(0, R() * 6, 0);
           const k2 = 0.6 + R() * 0.8;
           dummy.scale.set(k2, 1, k2);
+          dummy.updateMatrix();
+          put(dummy.matrix);
+        }
+      }
+    });
+
+    // tocas (formiga e monstro pequeno): trilha cor de âmbar
+    inst(dotGeo, new THREE.MeshBasicMaterial({ color: 0xffb04a, transparent: true, opacity: 0.8 }), 500, (put) => {
+      for (const n of nodes) {
+        if (!n.chain || n.narrow) continue;
+        for (let k = 0; k < 3; k++) {
+          const x = n.x + (R() - 0.5) * 0.8, z = n.z + (R() - 0.5) * 0.8;
+          const y = this.floorNear(x, z, n.y);
+          if (y === null) continue;
+          dummy.position.set(x, y + 0.02, z);
+          dummy.rotation.set(0, R() * 6, 0);
+          dummy.scale.set(0.8, 1, 0.8);
           dummy.updateMatrix();
           put(dummy.matrix);
         }
