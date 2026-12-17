@@ -23,17 +23,18 @@ export class Look {
   }
 
   // luz e neblina do estilo
-  setup(scene, hemi, lamp, monsterView) {
+  setup(scene, hemi, lamp, monsterView, th) {
     const st = this.st;
+    this.th = th;
     // visão do monstro: mundo quase sem cor, esverdeado e com borda colorida; as formigas em vermelho saltam
     if (monsterView) this.post.set({ exposure: st.exposure ?? 1.15, ...(st.post || {}), pixel: 1, sat: 0.3, tint: 0xd8ffcc, aberr: 2.5, vignette: 0.95, contrast: 1.2, keepRed: 1 });
-    scene.fog.color.set(GAME.fog);
-    scene.background = new THREE.Color(GAME.fog);
-    hemi.color.set(st.hemi[0]);
-    hemi.groundColor.set(st.hemi[1]);
-    hemi.intensity = GAME.hemi;
-    lamp.color.set(monsterView ? 0xe0d4ff : st.lamp ? st.lamp[0] : 0xffffff);
-    lamp.intensity = GAME.lamp;
+    scene.fog.color.set(th ? th.fog : GAME.fog);
+    scene.background = new THREE.Color(th ? th.fog : GAME.fog);
+    hemi.color.set(th ? th.hemiSky : st.hemi[0]);
+    hemi.groundColor.set(th ? th.hemiGround : st.hemi[1]);
+    hemi.intensity = th ? th.hemi : GAME.hemi;
+    lamp.color.set(monsterView ? 0xe0d4ff : th ? th.lamp : st.lamp ? st.lamp[0] : 0xffffff);
+    lamp.intensity = th ? th.lampI : GAME.lamp;
     lamp.distance = st.lamp ? st.lamp[2] : 28;
   }
 
@@ -81,7 +82,7 @@ export class Look {
     const mp = this.st.map;
     if (!mp) return;
     const base = mesh.material;
-    const m = new THREE.MeshLambertMaterial({ vertexColors: true, color: new THREE.Color(GAME.mapTint), map: mp.tex ? base.map : null, flatShading: !!mp.flat });
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true, color: new THREE.Color(this.th ? 0xffffff : GAME.mapTint), map: mp.tex ? base.map : null, flatShading: !!mp.flat });
     mesh.material = m;
     mesh.userData.looked = true;
   }

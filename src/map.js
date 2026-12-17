@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { rng, noise3, fbm, clamp, canvas } from './util.js';
 import { makeAnt } from './models.js';
+import { THEMES, pickTheme, themeDecor } from './themes.js';
 
 export const SIZE = 64;              // largura do mapa (m)
 export const TOP = 20;               // altura do mapa (m)
@@ -37,7 +38,8 @@ const smooth = (t) => t * t * (3 - 2 * t);
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class AntMap {
-  constructor(seed) {
+  constructor(seed, themeId) {
+    this.theme = THEMES.find((t) => t.id === themeId) || pickTheme(seed);
     for (let k = 0; ; k++) {
       try {
         this.generate(seed + k * 7919);
@@ -861,12 +863,17 @@ export class AntMap {
       else if (ax >= az) uv.set([z / 3, y / 3], k * 2);
       else uv.set([x / 3, y / 3], k * 2);
       const n = fbm(x * 0.25 + y * 0.3, z * 0.25, this.seed + 3);
-      let b = (0.5 + 0.75 * n) * (0.85 + 0.15 * Math.sin(y * 6 + n * 5));
-      if (g.y < -0.4) b *= 0.72; // teto mais escuro
-      let r = 0.42 * b, gg = 0.27 * b, bl = 0.16 * b;
-      // um pouco mais claro em cima, mais escuro embaixo: ajuda a saber o andar
+      const th = this.theme;
+      let b = (0.62 + 0.7 * n) * (0.88 + 0.12 * Math.sin(y * 6 + n * 5));
+      // parede, chão e teto com cores próprias do cenário; faixas de outra cor nas camadas da terra
+      const up = clamp((g.y - 0.35) / 0.4, 0, 1), dn = clamp((-g.y - 0.35) / 0.4, 0, 1);
+      let base = th.wall.map((c, i) => c + (th.floor[i] - c) * up + (th.ceil[i] - c) * dn);
+      const band = Math.pow(Math.max(0, Math.sin(y * 2.1 + fbm(x * 0.15, z * 0.15, this.seed + 9) * 4)), 8) * (1 - up) * 0.8;
+      base = base.map((c, i) => c + (th.band[i] - c) * band);
+      let r = base[0] * b, gg = base[1] * b, bl = base[2] * b;
+      // cada andar com um tom um pouco diferente: ajuda a saber onde está
       const lv = this.levelOf(y);
-      const lt = [[0.92, 0.9, 0.95], [1, 1, 1], [1.1, 1.05, 0.95]][lv];
+      const lt = th.levels[lv];
       r *= lt[0]; gg *= lt[1]; bl *= lt[2];
       for (const o of this.landmarks) {
         const dd = Math.hypot(o.x - x, o.z - z);
@@ -876,7 +883,8 @@ export class AntMap {
       }
       for (const s of roots) {
         if (segDist3(x, y, z, s) < s.r + 0.35) {
-          const k2 = s.kind === 'root' ? [0.33, 0.2, 0.11] : [0.3, 0.2, 0.14];
+          const rc = new THREE.Color(this.theme.root);
+          const k2 = s.kind === 'root' ? [rc.r * 1.6, rc.g * 1.6, rc.b * 1.6] : [0.3, 0.2, 0.14];
           r = k2[0] * (0.8 + n * 0.5); gg = k2[1] * (0.8 + n * 0.5); bl = k2[2] * (0.8 + n * 0.5);
         }
       }
@@ -933,7 +941,7 @@ export class AntMap {
     // raízes finas penduradas no teto
     const rootGeo = new THREE.CylinderGeometry(0.012, 0.05, 1, 5);
     rootGeo.translate(0, -0.5, 0);
-    inst(rootGeo, new THREE.MeshStandardMaterial({ color: 0x5a3d27, roughness: 1 }), 320, (put) => {
+    inst(rootGeo, new THREE.MeshStandardMaterial({ color: this.theme.root, roughness: 1 }), 320, (put) => {
       for (let t = 0; t < 3000; t++) {
         const n = nodes[(R() * nodes.length) | 0];
         const x = n.x + (R() - 0.5), z = n.z + (R() - 0.5);
@@ -948,7 +956,7 @@ export class AntMap {
     });
 
     // pedrinhas perto das paredes
-    inst(new THREE.IcosahedronGeometry(0.09, 0), new THREE.MeshStandardMaterial({ color: 0x6b5a48, roughness: 0.9, flatShading: true }), 500, (put) => {
+    inst(new THREE.IcosahedronGeometry(0.09, 0), new THREE.MeshStandardMaterial({ color: this.theme.rock, roughness: 0.9, flatShading: true }), 500, (put) => {
       for (let t = 0; t < 6000; t++) {
         const n = nodes[(R() * nodes.length) | 0];
         const x = n.x + (R() - 0.5), z = n.z + (R() - 0.5);
@@ -992,13 +1000,14 @@ export class AntMap {
         dummy.updateMatrix();
         caps.push(dummy.matrix.clone());
       }
-      glow(c.x, c.y + 0.6, c.z, 0x4fffc0, c.big ? 4 : 3);
+      glow(c.x, c.y + 0.6, c.z, this.theme.glow, c.big ? 4 : 3);
     }
-    inst(capGeo, new THREE.MeshStandardMaterial({ color: 0x7affd8, emissive: 0x2fd6a8, emissiveIntensity: 1.6, roughness: 0.5 }), caps.length || 1, (put) => caps.forEach(put));
+    inst(capGeo, new THREE.MeshStandardMaterial({ color: this.theme.glow, emissive: this.theme.glow, emissiveIntensity: 0.9, roughness: 0.5 }), caps.length || 1, (put) => caps.forEach(put));
     inst(stemGeo, new THREE.MeshStandardMaterial({ color: 0xcfe8d8, emissive: 0x1a5a48, roughness: 0.8 }), stems.length || 1, (put) => stems.forEach(put));
-    if (garden) this.light(scene, 0x58ffc8, 9, 14, garden.x, garden.f + 2.2, garden.z);
+    if (garden) this.light(scene, this.theme.glow, 9, 14, garden.x, garden.f + 2.2, garden.z);
     // fungos espalhados também iluminam um pouco
-    for (const c of clusters.filter((c) => !c.big).slice(0, 1)) this.light(scene, 0x58ffc8, 4, 8, c.x, c.y + 0.6, c.z);
+    for (const c of clusters.filter((c) => !c.big).slice(0, 1)) this.light(scene, this.theme.glow, 4, 8, c.x, c.y + 0.6, c.z);
+    themeDecor(this, scene, R, this.theme, glow);
 
     // trilha de feromônio nas passagens estreitas
     const dotGeo = new THREE.CircleGeometry(0.07, 8);

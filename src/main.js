@@ -431,7 +431,7 @@ function setStreak(v) {
   try { localStorage.setItem('formigueiro.streak', String(v)); } catch {}
 }
 
-function start(role, type, tutorial = false) {
+function start(role, type, tutorial = false, themeId = null) {
   if (game) { game.dispose(); game = null; }
   const s = streak();
   const balance = s >= 2 ? Math.min(s - 1, 3) : s <= -2 ? -Math.min(-s - 1, 3) : 0;
@@ -440,7 +440,7 @@ function start(role, type, tutorial = false) {
   if (!coarse) {
     try { $('c').requestPointerLock()?.catch?.(() => {}); } catch {}
   }
-  game = new Game({ renderer, ui, sfx, controls, role, monsterType: type, seed: (Math.random() * 1e9) | 0, onEnd: end, tutorial, balance, coarse });
+  game = new Game({ renderer, ui, sfx, controls, role, monsterType: type, seed: (Math.random() * 1e9) | 0, onEnd: end, tutorial, balance, coarse, themeId });
   minimap.build(game.map);
   minimap.toggle(false);
   controls.reset();

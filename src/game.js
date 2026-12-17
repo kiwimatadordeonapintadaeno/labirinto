@@ -20,6 +20,7 @@ import { Look } from './look.js';
 import { MatchEvents } from './events.js';
 import { Tutorial } from './tutorial.js';
 import { BurialTrails } from './trails.js';
+import { Ambience } from './themes.js';
 
 // deslizar, ovo pesado e fúria do monstro
 const SLIDE = { time: 0.6, cd: 2.2, mult: 1.75, cost: 0.8 };
@@ -32,7 +33,7 @@ const hyp = (a, b) => Math.hypot(a.x - b.x, (a.y || 0) - (b.y || 0), a.z - b.z);
 const hyp2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class Game {
-  constructor({ renderer, ui, sfx, controls, role, monsterType, seed, onEnd, tutorial = false, balance = 0, coarse = false }) {
+  constructor({ renderer, ui, sfx, controls, role, monsterType, seed, onEnd, tutorial = false, balance = 0, coarse = false, themeId = null }) {
     Object.assign(this, { renderer, ui, sfx, controls, role, onEnd });
     this.now = 0;
     this.over = false;
@@ -56,7 +57,9 @@ export class Game {
     scene.add(hemi);
     const look = (this.look = new Look(renderer));
 
-    this.map = new AntMap(seed);
+    this.map = new AntMap(seed, themeId);
+    this.theme = this.map.theme;
+    look.th = this.theme;
     this.map.setMonsterSize(MONSTERS[monsterType].size || 2);
     const mapMesh = this.map.buildMesh();
     look.mapMesh(mapMesh);
@@ -71,7 +74,8 @@ export class Game {
     const lamp = new THREE.PointLight(v.lampColor, v.lamp, v.lampRange, 1);
     lamp.position.set(0, 0.15, 0);
     this.camera.add(lamp);
-    look.setup(scene, hemi, lamp, monsterView);
+    look.setup(scene, hemi, lamp, monsterView, this.theme);
+    this.ambience = new Ambience(scene, this.theme, glowTexture());
     this.lamp = lamp;
     lamp.userData.base = lamp.intensity;
     this.blackUntil = 0;
@@ -147,6 +151,7 @@ export class Game {
     ui.setupHud(this);
     this.tut = tutorial ? new Tutorial(this, coarse) : null;
     this.trails = new BurialTrails(this);
+    setTimeout(() => ui.place(this.theme.name), 600);
     if (!tutorial) document.getElementById('tut').hidden = true;
     if (this.balance > 0) ui.toast(`Equilíbrio: o monstro ganhou ${this.balance + 1} seguidas · formigas ${Math.round((this.balAnt - 1) * 100)}% mais rápidas`, role === 'ant' ? 'good' : 'bad', 4);
     if (this.balance < 0) ui.toast(`Equilíbrio: as formigas ganharam ${-this.balance + 1} seguidas · monstro ${Math.round((this.balMon - 1) * 100)}% mais rápido`, role === 'monster' ? 'good' : 'bad', 4);
@@ -1870,6 +1875,7 @@ export class Game {
     this.now += dt;
     this.events.update(dt);
     this.trails.update(dt);
+    this.ambience.update(dt, this.map, this.viewer(), this.now);
     this.tut && this.tut.update(dt);
     const fu = this.fury(), step = fu >= 1 ? 2 : fu >= 0.5 ? 1 : 0;
     if (step > this.furyStep) {

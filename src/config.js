@@ -30,8 +30,8 @@ export const SHIELD_TIME = 15;      // formiga desenterrada aguenta 1 golpe ness
 
 // Visão: neblina e luz de cada lado (formiga enxerga 3x, monstro 2x a versão inicial)
 export const VIEW = {
-  ant: { fog: 0.037, fogColor: 0x070403, ambient: 0.6, lamp: 4.5, lampRange: 26, lampColor: 0xffcf9a },
-  monster: { fog: 0.0375, fogColor: 0x0a0608, ambient: 0.8, lamp: 5, lampRange: 26, lampColor: 0xb8a8ff },
+  ant: { fog: 0.028, fogColor: 0x070403, ambient: 0.6, lamp: 4.5, lampRange: 26, lampColor: 0xffcf9a },
+  monster: { fog: 0.03, fogColor: 0x0a0608, ambient: 0.8, lamp: 5, lampRange: 26, lampColor: 0xb8a8ff },
 };
 
 export const EGGS = 7;
