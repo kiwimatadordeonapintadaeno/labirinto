@@ -98,6 +98,14 @@ export class AntBot {
     // carregada: se debate apertando sem parar; enterrada: espera
     if (e.state === 'carried') { inp.presses = Math.random() < dt * 5 ? 1 : 0; return inp; }
     if (e.state === 'buried') return inp;
+    // escondida: espera o monstro se afastar
+    if (e.hidden) {
+      this.hideT -= dt;
+      const dmh = hyp(e, g.monster);
+      const urgent = g.ants.some((a) => a.state === 'buried' && a.buryT < 16);
+      if ((this.hideT <= 0 || urgent) && dmh > 9) { inp.presses = 1; this.flee = 0; this.hideGoal = null; }
+      return inp;
+    }
     if (e.state === 'down') {
       // rasteja na direção da colega de pé mais próxima
       let mate = null, md = 1e9;
@@ -136,8 +144,35 @@ export class AntBot {
     }
 
     if (this.seenT > this.react) {
-      if (this.flee <= 0) this.repath = 0;
+      if (this.flee <= 0) {
+        this.repath = 0;
+        // às vezes foge para um esconderijo em vez de correr
+        this.hideGoal = null;
+        if (Math.random() < 0.55 - this.brave * 0.25 && dm > 4) {
+          let bd = 16;
+          for (const h of g.hides) {
+            const d = hyp(h, e);
+            if (!h.ant && d < bd && Math.abs(h.y - e.y) < 1.6 && hyp(h, m) > d + 1) { bd = d; this.hideGoal = h; }
+          }
+          this.hideUntil = g.now + 9;
+        }
+      }
       this.flee = 3 + this.brave;
+    }
+    if (this.hideGoal && g.now < this.hideUntil) {
+      const h = this.hideGoal;
+      if (h.ant) this.hideGoal = null;
+      else if (hyp(h, e) < 1.4) {
+        inp.presses = 1;
+        inp.target = { kind: 'hide', target: h };
+        this.hideT = 6 + Math.random() * 9;
+        this.hideGoal = null;
+        return inp;
+      } else {
+        this.go(e, g, h.stand, 'hide', 1, inp, dt);
+        inp.sprint = true;
+        return inp;
+      }
     }
     if (this.stuck.check(e, dt) && !e.collecting && !e.action) {
       this.repath = 0;
@@ -321,7 +356,7 @@ export class MonsterBot {
     // formiga caída por perto e ninguém de pé encostado: pegar
     let down = null, dd = 30;
     for (const a of g.ants) if (a.state === 'down' && hyp(a, m) < dd && !g.map.antOnlyAt(a.x, a.y, a.z)) { dd = hyp(a, m); down = a; }
-    const threat = g.ants.some((a) => a.alive && hyp(a, m) < 3 && g.now > a.safeUntil);
+    const threat = g.ants.some((a) => a.alive && !a.hidden && hyp(a, m) < 3 && g.now > a.safeUntil);
     if (down && !threat) {
       if (dd < 1.4) {
         face(m, inp, down, dt);
@@ -335,8 +370,9 @@ export class MonsterBot {
 
     // percepção: vê, sente corrida/teia, ou ouve um ovo sendo roubado
     let best = null, bd = 1e9;
+    const prev = this.target;
     for (const a of g.ants) {
-      if (!a.alive) continue;
+      if (!a.alive || a.hidden) continue;
       const d = hyp(a, m);
       // no escuro só enxerga perto; formiga correndo/presa/roubando ovo é sentida de longe
       const vis = (d < 10 && g.map.sees(m, a)) || (g.now < a.revealUntil && d < 18) || d < 2.5;
@@ -347,6 +383,8 @@ export class MonsterBot {
       if (vis && dd2 < bd) { bd = dd2; best = a; }
     }
     this.target = best;
+    // viu a presa sumir num monte de folhas
+    if (!best && prev && prev.hidden && hyp(prev, m) < 12) this.searchGoal = prev.hidden;
     if (best) { this.lastKnown = pt(best); this.lkT = g.now; }
     if (g.eggEvent && g.eggEvent.t > this.lastEggT) {
       this.lastEggT = g.eggEvent.t;
@@ -373,13 +411,23 @@ export class MonsterBot {
       if (m.type === 'grilo' && clear && d > 4.5 && d < 9.5 && fa < 0.15) inp.ability = true;
       if (m.type === 'louva' && m.camo && d < 2.6) inp.attack = true;
     } else {
-      if (g.hatch.open) {
+      if (this.searchGoal) {
+        const h = this.searchGoal;
+        if (hyp(h, m) < 1.9) { face(m, inp, h, dt); inp.interact = true; if (g.now >= m.actReady) this.searchGoal = null; return inp; }
+        this.go(m, g, h.stand, 'search', 1, inp, dt);
+        if (this.pf.failed) this.searchGoal = null;
+      } else if (g.hatch.open) {
         // fecha a escotilha antes que a última fuja
         if (hyp(g.hatch, m) < 1.8) { face(m, inp, g.hatch, dt); inp.interact = true; return inp; }
         this.go(m, g, g.hatch, 'hatch', 1.5, inp, dt);
       } else if (this.lastKnown) {
         // chegou, ou desistiu depois de um tempo procurando
-        if (hyp(this.lastKnown, m) < 1.5 || g.now - (this.lkT || 0) > 14) this.lastKnown = null;
+        if (hyp(this.lastKnown, m) < 1.5) {
+          // chegou e não achou ninguém: às vezes vasculha o esconderijo mais perto
+          const h = g.hides.filter((h) => hyp(h, m) < 5).sort((a, b) => hyp(a, m) - hyp(b, m))[0];
+          if (h && Math.random() < 0.6) this.searchGoal = h;
+          this.lastKnown = null;
+        } else if (g.now - (this.lkT || 0) > 14) this.lastKnown = null;
         else {
           if (this.mode !== 'hunt' || this.repath <= 0) {
             this.mode = 'hunt';

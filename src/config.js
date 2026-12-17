@@ -58,6 +58,10 @@ export const TWIGS = 8;
 export const TWIG_HP = 6;           // cliques para quebrar um graveto derrubado
 export const TWIG_STUN = 2.5;       // monstro atingido pelo graveto fica tonto
 export const BREAK_CD = 0.22;       // intervalo mínimo entre cliques quebrando
+// Esconderijos: montes de folhas secas
+export const HIDES = 14;
+export const HIDE_REACH = 1.7;
+export const SEARCH_MISS_CD = 1.6;  // monstro que vasculha um esconderijo vazio perde esse tempo
 export const EGG_REACH = 2.3;       // distância máxima para mirar num ovo
 export const TERROR_RADIUS = 15;    // coração acelera quando o monstro está perto
 export const ESCAPE_RADIUS = 1.8;

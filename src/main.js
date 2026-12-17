@@ -89,6 +89,9 @@ const ui = {
       } else if (L.state === 'buried') {
         prompt = `Enterrada na parede! ${Math.ceil(L.buryT)} s até alguém te desenterrar`;
         ring = L.rescue;
+      } else if (L.hidden) {
+        btn = 'Sair';
+        prompt = coarse ? 'Escondida · toque SAIR' : 'Escondida · E para sair';
       } else if (L.alive) {
         if (help) {
           const t = help.target;
@@ -98,6 +101,9 @@ const ui = {
           } else if (help.kind === 'heal' || help.kind === 'selfheal') {
             prompt = L.action ? (help.kind === 'heal' ? `Curando ${t.name}...` : 'Se curando nos fungos...') : key(help.kind === 'heal' ? `curar ${t.name}` : 'se curar nos fungos', 'Curar');
             ring = t.heal;
+          } else if (help.kind === 'hide') {
+            btn = 'Esconder';
+            prompt = coarse ? 'Toque ESCONDER' : 'Aperte E para se esconder nas folhas';
           } else if (help.kind === 'twig') {
             btn = 'Derrubar';
             prompt = coarse ? 'Toque DERRUBAR: graveto bloqueia o monstro' : 'Aperte E para derrubar o graveto';
@@ -126,6 +132,7 @@ const ui = {
       } else {
         const d = g.ants.find((a) => a.state === 'down' && Math.hypot(a.x - m.x, a.y - m.y, a.z - m.z) < 1.8);
         if (d) { prompt = coarse ? 'Toque CARREGAR' : `E para carregar ${d.name}`; btn = 'Carregar'; }
+        else if (g.hideNear(m) && Math.hypot(g.hideNear(m).x - m.x, g.hideNear(m).z - m.z) < 2.2) { prompt = coarse ? 'Toque VASCULHAR' : 'E para vasculhar as folhas'; btn = 'Vasculhar'; }
         else if (g.hatch.open && Math.hypot(g.hatch.x - m.x, g.hatch.y - m.y, g.hatch.z - m.z) < 2.2) { prompt = coarse ? 'Toque FECHAR' : 'E para fechar a escotilha'; btn = 'Fechar'; }
       }
     }
@@ -146,6 +153,7 @@ const ui = {
     // marcadores no mundo (formigas precisando de ajuda, buracos para o monstro)
     this.drawMarks(markers, camera);
     // medo
+    $('hidev').hidden = !(viewer.hidden);
     $('vig').style.opacity = fear > 0 ? (fear * (0.55 + 0.25 * Math.sin(g.now * (5 + fear * 6)))).toFixed(3) : 0;
     // bússola: saída aberta mais perto, senão saída para cavar, senão escotilha aberta
     let goal = null, what = '';
