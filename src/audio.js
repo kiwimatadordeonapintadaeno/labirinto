@@ -171,6 +171,7 @@ export class Sfx {
   ouch() { this.tone(300, 0.25, 'square', 0.12, -150); }
 
   env(node, t, a, peak, dec) {
+    if (!(peak > 0) || !isFinite(peak)) peak = 0.0002;
     node.gain.setValueAtTime(0.0001, t);
     node.gain.exponentialRampToValueAtTime(peak, t + a);
     node.gain.exponentialRampToValueAtTime(0.0001, t + a + dec);

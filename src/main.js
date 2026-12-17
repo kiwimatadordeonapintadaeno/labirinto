@@ -18,11 +18,25 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 
 // ---------- UI do HUD ----------
+// ícones dos avisos de ação
+const IC = {
+  egg: '<path d="M12 3c4 0 7 6 7 10a7 7 0 0 1-14 0c0-4 3-10 7-10z"/>',
+  hand: '<path d="M8 12V5a1.5 1.5 0 0 1 3 0v6m0-1V4a1.5 1.5 0 0 1 3 0v7m0-5a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6.5 7S5 18 4 15l-1.5-3.5a1.5 1.5 0 0 1 2.7-1.3L8 14"/>',
+  tooth: '<path d="M5 4c2-1 4 0 7 0s5-1 7 0 1 6-1 8l-1 8c-.3 1.5-2 1.5-2.3 0L13 15h-2l-1.7 5c-.3 1.5-2 1.5-2.3 0l-1-8C4 10 3 5 5 4z"/>',
+  heart: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
+  shovel: '<path d="M14 4l6 6M17 7l-7 7M7 11l6 6-2 2c-2 2-5 2-7 0s-2-5 0-7z"/>',
+  leaf: '<path d="M5 19C5 10 11 5 20 4c-1 9-6 15-15 15zM5 19l7-7"/>',
+  door: '<path d="M6 20V4h12v16M4 20h16M14 12h1"/>',
+};
+const BTN_ICON = { Coletar: 'egg', Morder: 'tooth', Curar: 'heart', Pegar: 'hand', Esconder: 'leaf', Derrubar: 'hand', Cavar: 'shovel', Ajudar: 'hand', Carregar: 'hand', Enterrar: 'shovel', Vasculhar: 'leaf', Fechar: 'door', Sair: 'leaf' };
+const svgIcon = (k) => (k ? `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>` : '');
+
 const eggSvg = (on) => `<svg viewBox="0 0 15 19"><ellipse cx="7.5" cy="10" rx="6.3" ry="8.2" fill="${on ? '#ffd34d' : 'none'}" stroke="${on ? '#ffd34d' : 'rgba(241,230,212,.55)'}" stroke-width="1.6"/></svg>`;
 const ui = {
   sig: { eggs: '', team: '' },
   setupHud(g) {
     this.sig = { eggs: '', team: '', item: null };
+    this.lastPrompt = null;
     const ant = g.role === 'ant';
     $('hud').hidden = false;
     $('toasts').innerHTML = '';
@@ -85,8 +99,8 @@ const ui = {
     }
     // avisos no centro + anel de progresso + botão de ação (celular)
     let prompt = '', ring = 0, btn = '';
-    const key = (txt, b) => { btn = b; return coarse ? `Segure ${b.toUpperCase()}` : `Segure E para ${txt}`; };
-    const mash = (txt, b) => { btn = b; return coarse ? `Toque ${b.toUpperCase()} várias vezes!` : `Aperte E várias vezes para ${txt}!`; };
+    const key = (txt, b) => { btn = b; return coarse ? `Segure ${b.toUpperCase()}` : `Segure [E] ${txt}`; };
+    const mash = (txt, b) => { btn = b; return coarse ? `Toque ${b.toUpperCase()} várias vezes!` : `[E] várias vezes: ${txt}!`; };
     if (g.role === 'ant') {
       if (L.state === 'down') {
         prompt = 'Você caiu! Rasteje até as outras para te levantarem';
@@ -160,8 +174,15 @@ const ui = {
     if (g.role === 'ant' && L.alive && L.shieldUntil > g.now && !prompt) prompt = `Escudo ativo · ${Math.ceil(L.shieldUntil - g.now)} s`;
     $('ring').style.strokeDashoffset = 113.1 * (1 - Math.min(ring, 1));
     $('bCollect').hidden = !coarse || !btn;
-    if (btn && $('bCollect').textContent !== btn) $('bCollect').textContent = btn;
-    $('prompt').textContent = prompt;
+    if (btn && $('bCollect').dataset.b !== btn) {
+      $('bCollect').dataset.b = btn;
+      $('bCollect').innerHTML = svgIcon(BTN_ICON[btn]) + esc(btn);
+    }
+    // ícone + tecla em destaque no aviso
+    if (prompt !== this.lastPrompt) {
+      this.lastPrompt = prompt;
+      $('prompt').innerHTML = prompt ? svgIcon(btn && BTN_ICON[btn]) + esc(prompt).replace(/\[E\]/g, '<kbd>E</kbd>').replace(/\bE para /g, '<kbd>E</kbd> ') : '';
+    }
     // marcadores no mundo (formigas precisando de ajuda, buracos para o monstro)
     this.drawMarks(markers, camera);
     // medo
@@ -399,13 +420,24 @@ function card(role, type) {
   $('rvGo').focus();
 }
 
-function start(role, type) {
+// equilíbrio: sequência de vitórias (+ monstro, - formigas)
+function streak() {
+  try { return +localStorage.getItem('formigueiro.streak') || 0; } catch { return 0; }
+}
+function setStreak(v) {
+  try { localStorage.setItem('formigueiro.streak', String(v)); } catch {}
+}
+
+function start(role, type, tutorial = false) {
   if (game) { game.dispose(); game = null; }
+  const s = streak();
+  const balance = s >= 2 ? Math.min(s - 1, 3) : s <= -2 ? -Math.min(-s - 1, 3) : 0;
+  lastTutorial = tutorial;
   sfx.start();
   if (!coarse) {
     try { $('c').requestPointerLock()?.catch?.(() => {}); } catch {}
   }
-  game = new Game({ renderer, ui, sfx, controls, role, monsterType: type, seed: (Math.random() * 1e9) | 0, onEnd: end });
+  game = new Game({ renderer, ui, sfx, controls, role, monsterType: type, seed: (Math.random() * 1e9) | 0, onEnd: end, tutorial, balance, coarse });
   minimap.build(game.map);
   minimap.toggle(false);
   controls.reset();
@@ -418,8 +450,13 @@ function start(role, type) {
   last = performance.now();
 }
 
+let lastTutorial = false;
 function end(r) {
   running = false;
+  if (!lastTutorial) {
+    const s = streak();
+    setStreak(r.antsWin ? (s < 0 ? s - 1 : -1) : s > 0 ? s + 1 : 1);
+  }
   sfx.play(false);
   controls.enabled = false;
   $('hud').hidden = true;
@@ -461,6 +498,8 @@ function toMenu() {
 $('play').onclick = begin;
 $('playAnt').onclick = beginAnt;
 $('playMon').onclick = pickMonster;
+$('tutAnt').onclick = () => { sfx.start(); goFull(); lastMode = 'ant'; start('ant', 'aranha', true); };
+$('tutMon').onclick = () => { sfx.start(); goFull(); lastMode = 'monster'; lastType = 'aranha'; start('monster', 'aranha', true); };
 $('pkBack').onclick = () => show('menu');
 $('pkRand').onclick = () => chooseMonster(randomMonster());
 $('enAgain').onclick = again;

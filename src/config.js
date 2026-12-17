@@ -78,7 +78,7 @@ export const PING_EVERY = 25;        // a cada tantos segundos o monstro vê ond
 export const PING_TIME = 3.5;
 export const TRACK_RANGE = 28;       // monstro vê pegadas vermelhas das formigas até essa distância
 export const TRACK_TIME = 7;         // segundos até a pegada sumir
-export const BOT_MONSTER_SPEED = 0.85;  // monstro controlado pelo computador é um pouco mais lento
+export const BOT_MONSTER_SPEED = 0.78;  // monstro controlado pelo computador é um pouco mais lento
 
 export const ANT_NAMES = ['Saúva', 'Tanajura', 'Lava-pés', 'Quenquém', 'Cortadeira'];
 export const ANT_COLORS = [0xe8b04a, 0x6fc3df, 0xd46a8c, 0x9bd46a, 0xb48cff];

@@ -49,9 +49,12 @@ export class Minimap {
     const out = [];
     const monster = g.role === 'monster';
     if (monster) for (const e of g.eggs) if (!e.taken) out.push({ x: e.x, y: e.y, z: e.z, c: '#ffd34d', r: 1.3 });
+    // colega em perigo pisca com um anel vermelho
+    const help = (a) => !monster && (a.state === 'down' || a.state === 'carried' || a.state === 'buried');
     if (!monster)
-      for (const a of g.ants) if (a !== me && a.inGame && a.state !== 'buried') out.push({ x: a.x, y: a.y, z: a.z, c: '#' + a.color.toString(16).padStart(6, '0'), r: 1.1 });
-    for (const a of g.ants) if (a.state === 'buried') out.push({ x: a.spot.x, y: a.spot.y, z: a.spot.z, c: '#ff5a4a', r: 1.3 });
+      for (const a of g.ants) if (a !== me && a.inGame && a.state !== 'buried') out.push({ x: a.x, y: a.y, z: a.z, c: '#' + a.color.toString(16).padStart(6, '0'), r: 1.1, alert: help(a) });
+    for (const a of g.ants) if (a.state === 'buried') out.push({ x: a.spot.x, y: a.spot.y, z: a.spot.z, c: '#ff5a4a', r: 1.3, alert: help(a) });
+    if (!monster && me.egg) out.push({ x: g.map.hall.x, y: g.map.hall.f, z: g.map.hall.z, c: '#ffd34d', r: 2.2, sq: true });
     if (g.exitsPowered) for (const ex of g.exits) out.push({ x: ex.x, y: ex.y, z: ex.z, c: '#5fe0d0', r: 1.8, sq: true });
     if (g.hatch.open) out.push({ x: g.hatch.x, y: g.hatch.y, z: g.hatch.z, c: '#5fe0d0', r: 1.5, sq: true });
     return out;
@@ -63,6 +66,13 @@ export class Minimap {
     if (p.sq) ctx.rect(p.x - p.r, p.z - p.r, p.r * 2, p.r * 2);
     else ctx.arc(p.x, p.z, p.r, 0, Math.PI * 2);
     ctx.fill();
+    if (p.alert && Math.sin(performance.now() / 120) > -0.2) {
+      ctx.strokeStyle = '#ff3a2a';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.arc(p.x, p.z, p.r + 1.8 + Math.sin(performance.now() / 200) * 0.6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 
   draw(g, me) {

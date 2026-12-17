@@ -109,6 +109,14 @@ body.shake canvas#c{animation:shake .5s linear}
 #cross svg{width:100%;height:100%;overflow:visible}
 #prompt{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%);background:rgba(0,0,0,.55);padding:4px 14px;border-radius:8px;font-size:19px;white-space:nowrap;color:var(--egg)}
 #prompt:empty{display:none}
+#prompt svg{width:22px;height:22px;vertical-align:-5px;margin-right:6px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#prompt kbd{display:inline-block;min-width:22px;padding:0 5px;margin:0 3px;border:1.5px solid currentColor;border-radius:5px;font:inherit;font-size:15px;line-height:20px;text-align:center}
+#btns #bCollect svg{display:block;width:28px;height:28px;margin:0 auto 2px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#tut{position:absolute;left:50%;top:calc(150px + var(--st));transform:translateX(-50%);width:min(92vw,560px);background:rgba(20,12,6,.88);border:2px solid var(--egg);border-radius:12px;padding:10px 16px;font-size:20px;line-height:1.3;text-align:center}
+#tut b{display:block;color:var(--egg);font-size:15px;margin-bottom:2px}
+.tuts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.tuts button{min-height:44px;border-radius:10px;border:1.5px solid rgba(241,230,212,.4);background:rgba(20,10,5,.5);color:inherit;font:inherit;font-size:16px;cursor:pointer}
+.tuts button:focus-visible{outline:3px solid var(--egg)}
 #toasts{position:absolute;left:50%;top:calc(96px + var(--st));transform:translateX(-50%);display:grid;gap:6px;justify-items:center;width:min(90vw,520px)}
 #toasts div{background:rgba(0,0,0,.65);padding:6px 14px;border-radius:8px;font-size:18px;text-align:center;animation:tin .25s ease-out}
 #toasts .good{color:var(--teal)}#toasts .bad{color:#ff8a70}
@@ -187,6 +195,7 @@ body.shake canvas#c{animation:shake .5s linear}
       <button class="big main play" id="playAnt">Jogar como formiga <small>monstro sorteado</small></button>
       <button class="big play" id="playMon" style="margin-top:10px">Jogar como monstro <small>escolha qual</small></button>
       <button class="big play" id="play" style="margin-top:10px">Sortear tudo <small>como numa partida online</small></button>
+      <div class="tuts"><button id="tutAnt">Tutorial de formiga</button><button id="tutMon">Tutorial de monstro</button></div>
       <h2 style="margin-top:16px">Como funciona</h2>
       <ul class="how">
         <li>Escolha ser <b>formiga</b> ou <b>monstro</b> (aranha, louva-a-deus, sapo, grilo, lacraia, vespa ou escorpião), ou sorteie tudo.</li>
@@ -258,6 +267,7 @@ body.shake canvas#c{animation:shake .5s linear}
   <div id="hidev" hidden></div>
   <div id="flash"></div>
   <div id="hitDir"><i></i></div>
+  <div id="tut" hidden></div>
   <div id="flashW"></div>
   <div id="marks"></div>
   <div id="place"></div>

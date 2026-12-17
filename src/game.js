@@ -18,10 +18,11 @@ import {
 import { AntBot, MonsterBot } from './ai.js';
 import { Look } from './look.js';
 import { MatchEvents } from './events.js';
+import { Tutorial } from './tutorial.js';
 
 // deslizar, ovo pesado e fúria do monstro
 const SLIDE = { time: 0.6, cd: 2.2, mult: 1.75, cost: 0.8 };
-const EGG_SLOW = 0.78;
+const EGG_SLOW = 0.85;
 const FURY = { wait: 25, full: 60, max: 0.25 };
 import { clamp, fwdX, fwdZ, yawTo, angDiff, rng, canvas } from './util.js';
 import { emptyInput } from './controls.js';
@@ -30,7 +31,7 @@ const hyp = (a, b) => Math.hypot(a.x - b.x, (a.y || 0) - (b.y || 0), a.z - b.z);
 const hyp2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class Game {
-  constructor({ renderer, ui, sfx, controls, role, monsterType, seed, onEnd }) {
+  constructor({ renderer, ui, sfx, controls, role, monsterType, seed, onEnd, tutorial = false, balance = 0, coarse = false }) {
     Object.assign(this, { renderer, ui, sfx, controls, role, onEnd });
     this.now = 0;
     this.over = false;
@@ -129,6 +130,10 @@ export class Game {
     this.events = new MatchEvents(this);
     this.monster.calmSince = 0;
     this.furyStep = 0;
+    // equilíbrio automático: quem vem perdendo seguido ganha um bônus pequeno (nível -3..3)
+    this.balance = tutorial ? 0 : balance;
+    this.balAnt = 1 + Math.max(0, this.balance) * 0.04;
+    this.balMon = 1 + Math.max(0, -this.balance) * 0.04;
     this.makeExits();
     this.makeHatch();
     this.makeSpots();
@@ -137,6 +142,10 @@ export class Game {
     this.makeItems();
     this.webTex = webTexture();
     ui.setupHud(this);
+    this.tut = tutorial ? new Tutorial(this, coarse) : null;
+    if (!tutorial) document.getElementById('tut').hidden = true;
+    if (this.balance > 0) ui.toast(`Equilíbrio: o monstro ganhou ${this.balance + 1} seguidas · formigas ${Math.round((this.balAnt - 1) * 100)}% mais rápidas`, role === 'ant' ? 'good' : 'bad', 4);
+    if (this.balance < 0) ui.toast(`Equilíbrio: as formigas ganharam ${-this.balance + 1} seguidas · monstro ${Math.round((this.balMon - 1) * 100)}% mais rápido`, role === 'monster' ? 'good' : 'bad', 4);
   }
 
   makeEntity(kind, o) {
@@ -958,7 +967,7 @@ export class Game {
       if (a === this.local) this.controls.stopSprint();
       this.ui.toast(a === this.local ? 'Você escapou para a superfície!' : `${a.name} escapou!`, this.role === 'ant' ? 'good' : 'bad');
     }
-    if (this.collapseEnd === null) return;
+    if (this.collapseEnd === null || !isFinite(this.collapseEnd)) return;
     const left2 = this.collapseEnd - this.now;
     this.rumbleT -= dt;
     if (this.rumbleT <= 0) {
@@ -1107,6 +1116,18 @@ export class Game {
     this.ui.toast(a === this.local ? 'Você foi ferida! Mais um golpe e você cai.' : `${a.name} foi ferida`, a === this.local ? 'bad' : '');
   }
 
+  // aviso para as formigas com a direção e a distância de quem precisa de ajuda
+  teamAlert(a, text) {
+    a.alertUntil = this.now + 10;
+    if (this.role !== 'ant' || a === this.local) return false;
+    const v = this.viewer();
+    const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+    const rel = angDiff(v.yaw, yawTo(a.x - v.x, a.z - v.z));
+    const i = (Math.round(-rel / (Math.PI / 4)) + 16) % 8;
+    this.ui.toast(`${text} ${ARROWS[i]} ${Math.round(hyp(a, v))} m`, 'bad', 4);
+    return true;
+  }
+
   knockDown(a) {
     a.state = 'down';
     this.dropEgg(a);
@@ -1123,7 +1144,7 @@ export class Game {
     } else {
       if (this.role === 'monster') this.sfx.sting();
       else this.soundAt(a, () => this.sfx.antScream());
-      this.ui.toast(this.role === 'monster' ? `${a.name} caiu! Carregue até uma parede marcada.` : `${a.name} caiu! Vá levantá-la.`, this.role === 'monster' ? 'good' : 'bad', 3.5);
+      if (!this.teamAlert(a, `${a.name} caiu!`)) this.ui.toast(`${a.name} caiu! Carregue até uma parede marcada.`, 'good', 3.5);
     }
   }
 
@@ -1150,10 +1171,9 @@ export class Game {
       best.rescue = 0;
       m.actReady = this.now + 0.6;
       if (m.camo) this.endCamo(m);
-      this.ui.toast(
-        best === this.local ? 'O monstro te pegou! Só uma colega mordendo ele pode te soltar.' : m === this.local ? `Carregando ${best.name}. Leve até uma parede marcada.` : `${best.name} está sendo carregada! Morda o monstro (E) para ela cair.`,
-        m === this.local ? 'good' : 'bad', 3.5,
-      );
+      if (!this.teamAlert(best, `${best.name} foi pega! Mordam o monstro`))
+        this.ui.toast(best === this.local ? 'O monstro te pegou! Só uma colega mordendo ele pode te soltar.' : `Carregando ${best.name}. Leve até uma parede marcada.`, m === this.local ? 'good' : 'bad', 3.5);
+      if (best !== this.local && this.role === 'ant') this.soundAt(best, () => this.sfx.antScream());
       return;
     }
     const s = this.nearestFreeSpot(m, RESCUE_REACH + 0.6);
@@ -1178,7 +1198,7 @@ export class Game {
     s.mound.visible = true;
     s.pit.visible = false;
     this.near(a) && this.sfx.sting();
-    this.ui.toast(
+    if (!this.teamAlert(a, `${a.name} foi enterrada! ${BURY_TIME} s`)) this.ui.toast(
       a === this.local ? `Você foi enterrada na parede! ${BURY_TIME} s para alguém te desenterrar.` : this.role === 'monster' ? `${a.name} enterrada!` : `${a.name} foi enterrada! ${BURY_TIME} s para desenterrar.`,
       this.role === 'monster' ? 'good' : 'bad', 4,
     );
@@ -1604,6 +1624,7 @@ export class Game {
           this.near(e) && this.sfx.noise(0.5, 700, 0.18, 0.8);
         }
         if (e.egg) sp *= EGG_SLOW;
+        sp *= this.balAnt;
         if (e.egg && this.atQueen(e)) this.deliverEgg(e);
         if (this.now < e.boostUntil) sp *= ANT.hurtBoost;
         if (this.now < e.stuckUntil) sp *= 0.15;
@@ -1640,7 +1661,7 @@ export class Game {
     } else {
       sp = e.def.speed * (e.ctrl ? BOT_MONSTER_SPEED : PLAYER_MONSTER_SPEED);
       if (e.carrying) sp *= CARRY_SPEED * (e.type === 'escorpiao' ? 1 : 1 - 0.025 * Math.min(e.bites, 12));
-      sp *= (1 + this.fury() * FURY.max) * this.events.slow(e);
+      sp *= (1 + this.fury() * FURY.max) * this.events.slow(e) * this.balMon;
       // correr (Shift): gasta fôlego, não dá carregando
       const run = inp.sprint && (mx || mz) && !e.carrying && !e.exhausted && e.stamina > 0;
       if (run) {
@@ -1796,6 +1817,7 @@ export class Game {
 
   // fúria: muito tempo sem derrubar ninguém deixa o monstro mais rápido (0..1)
   fury() {
+    if (this.monster.ctrl) return 0; // só o monstro jogador fica furioso
     return clamp((this.now - this.monster.calmSince - FURY.wait) / FURY.full, 0, 1);
   }
 
@@ -1803,6 +1825,7 @@ export class Game {
     dt = Math.min(dt, 0.05);
     this.now += dt;
     this.events.update(dt);
+    this.tut && this.tut.update(dt);
     const fu = this.fury(), step = fu >= 1 ? 2 : fu >= 0.5 ? 1 : 0;
     if (step > this.furyStep) {
       this.furyStep = step;
@@ -1919,6 +1942,7 @@ export class Game {
       out.push({ x: h.x, y: h.f + 2.2, z: h.z, text: `rainha · ${Math.round(hyp(h, v))} m${arrow(h.f - v.y)}`, cls: 'exit' });
     }
     if (this.role === 'ant') out.push(...this.events.markers(v));
+    if (this.tut) out.push(...this.tut.markers());
     // saídas e escotilha (os dois lados veem)
     const me = this.role === 'monster' ? this.local : v;
     if (this.exitsPowered)
