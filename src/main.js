@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Game } from './game.js';
 import { Controls } from './controls.js';
 import { Sfx } from './audio.js';
-import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT, LEAF_HP, TWIG_HP, ITEMS, MON_SPRINT } from './config.js';
+import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, ANT_COUNT, ANTS_TO_WIN, BURY_TIME, BITES_TO_DROP, ANT, LEAF_HP, TWIG_HP, ITEMS, MON_SPRINT } from './config.js';
 import { angDiff, yawTo } from './util.js';
 import { Minimap } from './minimap.js';
 
@@ -384,8 +384,8 @@ function reveal(role, type) {
   show('reveal');
   $('rvBody').hidden = true;
   $('rvK').textContent = 'Sorteando quem será o monstro...';
-  const names = ['Você', ...ANT_NAMES.slice(0, 4)];
-  const final = role === 'monster' ? 'Você' : names[1 + ((Math.random() * 4) | 0)];
+  const names = ['Você', ...ANT_NAMES.slice(0, ANT_COUNT)];
+  const final = role === 'monster' ? 'Você' : names[1 + ((Math.random() * ANT_COUNT) | 0)];
   let i = 0, t = 0;
   const spin = () => {
     $('rvRoll').textContent = names[i++ % names.length];
@@ -469,7 +469,7 @@ function end(r) {
   $('enStats').innerHTML = `<div><b>${r.eggs}/${r.total}</b>ovos</div><div><b>${r.escaped}</b>fugiram</div><div><b>${r.caught}</b>capturadas</div>`;
   $('enText').textContent = r.role === 'ant'
     ? r.you === 'escaped' ? 'Você chegou à superfície.' : 'Você ficou no fundo do formigueiro.'
-    : 'O monstro vence se no máximo 1 formiga escapar.';
+    : `O monstro vence se no máximo ${ANTS_TO_WIN - 1} formigas escaparem.`;
   $('enAgain').focus();
 }
 

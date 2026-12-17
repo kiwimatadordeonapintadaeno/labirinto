@@ -9,7 +9,7 @@ import { AntMap, TOP, LANDMARKS, LEVEL_NAMES, glowTexture } from './map.js';
 import { makeAnt, makeCocoon, makeWallMound, builders, makeViewmodel, animateViewmodel, setXray, setAlpha } from './models.js';
 import {
   MON_SPRINT, PING_EVERY, PING_TIME, MISS_CD, LUNGE_RANGE, LUNGE_SPEED, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME,
-  ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, MONSTERS,
+  ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, ANT_COUNT, ANTS_TO_WIN, MONSTERS,
   BURY_TIME, MAX_BURIALS, WIGGLE_PRESS, WIGGLE_DECAY, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
   ITEMS, ITEM_COUNT, SAP_SLOW, SAP_TIME, SPORE_STUN, HIDES, HIDE_REACH, SEARCH_MISS_CD, LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN, BREAK_CD,
@@ -79,11 +79,13 @@ export class Game {
     // ---- entidades ----
     const map = this.map, sp = map.spawnRoom;
     this.ants = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < ANT_COUNT; i++) {
       const name = role === 'ant' && i === 0 ? 'Você' : ANT_NAMES[i];
       const a = this.makeEntity('ant', { name, color: ANT_COLORS[i], idx: i });
-      const ang = (i / 4) * Math.PI * 2;
-      this.place(a, sp.x + Math.cos(ang) * 1.5, sp.f, sp.z + Math.sin(ang) * 1.5);
+      // duas rodas: 4 perto do centro, o resto em volta
+      const inner = i < 4, ang = inner ? (i / 4) * Math.PI * 2 : ((i - 4) / (ANT_COUNT - 4)) * Math.PI * 2 + 0.4;
+      const rr = inner ? 1.5 : 2.7;
+      this.place(a, sp.x + Math.cos(ang) * rr, sp.f, sp.z + Math.sin(ang) * rr);
       a.yaw = this.R() * Math.PI * 2;
       a.model = makeAnt(ANT_COLORS[i]);
       look.character(a.model, 'ant', 'ant');
@@ -1910,7 +1912,7 @@ export class Game {
   results() {
     const escaped = this.ants.filter((a) => a.state === 'escaped').length;
     const caught = this.ants.length - escaped;
-    return { escaped, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= 2, role: this.role, monster: this.monster.def.name, you: this.local.state };
+    return { escaped, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= ANTS_TO_WIN, role: this.role, monster: this.monster.def.name, you: this.local.state };
   }
 
   // marcadores na tela (nome + tempo) para quem precisa de ajuda / onde enterrar

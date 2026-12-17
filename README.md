@@ -2,7 +2,7 @@
 
 **Jogar agora:** https://kiwimatadordeonapintadaeno.github.io/labirinto/
 
-Terror assimétrico em primeira pessoa dentro de um formigueiro. Quatro formigas tentam salvar 7 ovos e fugir para a superfície; um monstro, sorteado entre os jogadores, caça todas elas.
+Terror assimétrico em primeira pessoa dentro de um formigueiro. Nove formigas tentam salvar 7 ovos e fugir para a superfície; um monstro, sorteado entre os jogadores, caça todas elas.
 
 O formigueiro tem **3 andares** ligados por rampas e túneis que se dividem, com câmaras marcantes: a Câmara da Rainha (salão de dois andares com sacadas), o jardim de fungos que brilham, a poça d'água, o emaranhado de raízes, o berçário, o depósito de folhas e a carcaça de besouro. Ao entrar em cada uma o nome aparece na tela. O mapa muda a cada partida.
 
@@ -46,7 +46,7 @@ Roda no navegador, no PC ou no celular, sem instalar nada. No menu, escolha **Jo
 - **Fúria:** muito tempo sem derrubar ninguém deixa você mais rápido (até 25%). Volta ao normal quando derruba alguém.
 - **Porte:** monstros pequenos (lacraia, escorpião) passam nas tocas; os grandes (louva-a-deus, sapo) não cabem em alguns túneis e precisam dar a volta. Os médios (aranha, grilo, vespa) ficam no meio.
 - Sua visão é **esverdeada e quase sem cor**: as formigas reveladas aparecem em vermelho forte, e as pegadas soltam uma **fumacinha de cheiro**.
-- Vence se no máximo 1 formiga escapar.
+- Vence se no máximo 3 formigas escaparem (as formigas precisam que pelo menos 4 das 9 fujam).
 
 | Monstro | Habilidade (Q) | Habilidade 2 (R) | Passiva |
 |---|---|---|---|

@@ -80,8 +80,10 @@ export const TRACK_RANGE = 28;       // monstro vê pegadas vermelhas das formig
 export const TRACK_TIME = 7;         // segundos até a pegada sumir
 export const BOT_MONSTER_SPEED = 0.78;  // monstro controlado pelo computador é um pouco mais lento
 
-export const ANT_NAMES = ['Saúva', 'Tanajura', 'Lava-pés', 'Quenquém', 'Cortadeira'];
-export const ANT_COLORS = [0xe8b04a, 0x6fc3df, 0xd46a8c, 0x9bd46a, 0xb48cff];
+export const ANT_COUNT = 9;          // formigas por partida
+export const ANTS_TO_WIN = 4;        // quantas precisam escapar para as formigas vencerem
+export const ANT_NAMES = ['Saúva', 'Tanajura', 'Lava-pés', 'Quenquém', 'Cortadeira', 'Correição', 'Carpinteira', 'Sarassará', 'Doceira', 'Caçadora'];
+export const ANT_COLORS = [0xe8b04a, 0x6fc3df, 0xd46a8c, 0x9bd46a, 0xb48cff, 0xff8a3d, 0x4fe0b0, 0xf0e070, 0x9fb4ff, 0xe070d0];
 
 export const MONSTERS = {
   aranha: {
