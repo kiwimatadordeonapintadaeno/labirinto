@@ -257,6 +257,14 @@ export class AntBot {
       }
     }
 
+    // ovo dourado ou geleia real por perto: vale a corrida
+    for (const p of [g.events.gold, g.events.jelly]) {
+      if (p && p.on && !e.egg && hyp(p, e) < 30 && hyp(p, m) > 8) {
+        this.go(e, g, p, 'bonus', 1.5, inp, dt);
+        return inp;
+      }
+    }
+
     // com ovo na mão: leva para a Câmara da Rainha
     if (e.egg) {
       const h = g.map.hall;

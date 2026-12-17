@@ -58,7 +58,7 @@ Roda no navegador, no PC ou no celular, sem instalar nada. No menu, escolha **Jo
 | Vespa | **Ferroada**: ferrão até 7 m | **Zumbido**: formigas a até 14 m ficam tontas e reveladas | **Voo**: não gruda na seiva, graveto não atordoa |
 | Escorpião | **Ferrão**: derruba uma formiga saudável de uma vez | **Couraça**: 7 s sem ficar tonto e sem contar mordidas | **Pinças**: mordidas não deixam ele lento carregando |
 
-**Eventos no meio da partida** (a partir de 1 min, mais ou menos a cada 1 min e meio): **desabamento** fecha um túnel com pedras por 45 s (o monstro quebra com 4 golpes); **a água sobe** no andar de baixo e deixa todo mundo lento por meio minuto; **a rainha chama** e aparece uma **geleia real** que cura e acelera a formiga que pegar.
+**Eventos no meio da partida** (o primeiro perto de 50 s, depois a cada 45 a 65 s): **frenesi** (todo mundo 18% mais rápido por 20 s, música no máximo); **ovo dourado** (aparece num lugar do mapa e vale um ovo inteiro para quem encostar); **desabamento** fecha um túnel com pedras por 45 s (o monstro quebra com 4 golpes); **a água sobe** no andar de baixo e deixa todo mundo lento por meio minuto; **a rainha chama** e aparece uma **geleia real** que cura e acelera a formiga que pegar.
 
 **Equilíbrio automático:** se o monstro ganhar 2 ou mais seguidas, as formigas ficam um pouco mais rápidas (4% por vitória a mais, até 12%); se as formigas ganharem seguidas, o monstro ganha o mesmo bônus.
 

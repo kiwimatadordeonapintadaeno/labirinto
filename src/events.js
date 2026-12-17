@@ -1,15 +1,17 @@
-// Eventos no meio da partida: desabamento, água subindo no andar de baixo, a rainha chamando.
+// Eventos no meio da partida: desabamento, água subindo, a rainha chamando, frenesi e ovo dourado.
 import * as THREE from 'three';
 import { clamp } from './util.js';
 
-const FIRST = 65, EVERY = [70, 95];
+const FIRST = 50, EVERY = [45, 65];
 const hyp = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class MatchEvents {
   constructor(g) {
     this.g = g;
     this.next = FIRST;
-    this.order = ['collapse', 'flood', 'queen'].sort(() => g.R() - 0.5);
+    this.order = ['collapse', 'flood', 'queen', 'frenzy', 'golden'].sort(() => g.R() - 0.5);
+    this.frenzyUntil = 0;
+    this.gold = null;
     this.n = 0;
     this.water = null;
     this.jelly = null;
@@ -25,6 +27,7 @@ export class MatchEvents {
     }
     this.stepWater(dt);
     this.stepJelly(dt);
+    this.stepGold(dt);
     for (const b of this.rubble) {
       if (!b.broken && g.now > b.until) {
         b.broken = true;
@@ -106,8 +109,9 @@ export class MatchEvents {
 
   // quanto a água atrasa quem está nela
   slow(e) {
+    const f = this.g.now < this.frenzyUntil ? 1.18 : 1;
     const w = this.water;
-    if (!w || !w.mesh.visible || e.y > w.y - 0.12) return 1;
+    if (!w || !w.mesh.visible || e.y > w.y - 0.12) return f;
     if (e.kind === 'monster') return e.type === 'vespa' ? 1 : 0.75;
     return 0.55;
   }
@@ -153,9 +157,61 @@ export class MatchEvents {
     }
   }
 
+  // ---------- frenesi: todo mundo mais rápido e a música no máximo ----------
+  frenzy() {
+    const g = this.g;
+    this.frenzyUntil = g.now + 20;
+    g.sfx.exit();
+    g.juice.banner('FRENESI!', '#ff5ad8', 'todo mundo 18% mais rápido por 20 s');
+  }
+
+  // ---------- ovo dourado: vale um ovo inteiro, entregue na hora ----------
+  golden() {
+    const g = this.g, map = g.map;
+    const rooms = map.rooms.filter((o) => o.role !== 'exit' && o.kind !== 'balcony' && hyp(o, g.monster) > 10);
+    if (!rooms.length || g.eggsTaken >= g.eggs.length - 1) return this.frenzy();
+    const o = rooms[(g.R() * rooms.length) | 0];
+    const y = map.floorNear(o.x, o.z, o.f + 0.5, 1, 2) ?? o.f;
+    if (!this.gold) {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffd34d, emissive: 0xffa000, emissiveIntensity: 1.1, roughness: 0.15, metalness: 0.6 }));
+      mesh.scale.set(0.26, 0.34, 0.26);
+      mesh.add(new THREE.PointLight(0xffc030, 4, 8, 1));
+      g.scene.add(mesh);
+      this.gold = { mesh };
+    }
+    Object.assign(this.gold, { x: o.x, y, z: o.z, until: g.now + 45, on: true });
+    this.gold.mesh.position.set(o.x, y + 0.5, o.z);
+    this.gold.mesh.visible = true;
+    g.sfx.exit();
+    g.juice.banner('OVO DOURADO!', '#ffd34d', g.role === 'monster' ? 'guarde: vale um ovo inteiro para elas' : 'vale um ovo inteiro: corra!');
+  }
+
+  stepGold() {
+    const o = this.gold, g = this.g;
+    if (!o || !o.on) return;
+    o.mesh.position.y = o.y + 0.5 + Math.sin(g.now * 4) * 0.1;
+    o.mesh.rotation.y += 0.05;
+    if (g.now > o.until || g.exitsPowered) { o.on = false; o.mesh.visible = false; return; }
+    for (const a of g.ants) {
+      if (!a.alive || hyp(a, o) > 1.2 || Math.abs(a.y - o.y) > 1.2) continue;
+      o.on = false;
+      o.mesh.visible = false;
+      g.eggsTaken++;
+      g.burst.emit(o.x, o.y + 0.5, o.z, 0xffd34d, 70, 4, 5);
+      g.pts(a, 'obj', 600, 'Ovo dourado!');
+      if (a === g.local) g.sfx.collect();
+      g.ui.toast(`${a === g.local ? 'Você pegou' : a.name + ' pegou'} o ovo dourado! (${g.eggsTaken}/${g.eggs.length})`, g.role === 'monster' ? 'bad' : 'good', 3);
+      // o ovo dourado conta como um ovo: um dos normais deixa de ser necessário
+      if (g.eggsTaken >= g.eggs.length) g.powerExits();
+      break;
+    }
+  }
+
   markers(v) {
-    const j = this.jelly;
-    if (!j || !j.on) return [];
-    return [{ x: j.x, y: j.y + 1.1, z: j.z, text: `geleia real · ${Math.round(hyp(j, v))} m`, cls: 'exit' }];
+    const out = [];
+    const j = this.jelly, o = this.gold;
+    if (j && j.on) out.push({ x: j.x, y: j.y + 1.1, z: j.z, text: `geleia real · ${Math.round(hyp(j, v))} m`, cls: 'exit' });
+    if (o && o.on) out.push({ x: o.x, y: o.y + 1.2, z: o.z, text: `ovo dourado · ${Math.round(hyp(o, v))} m`, cls: 'exit' });
+    return out;
   }
 }

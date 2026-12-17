@@ -2079,7 +2079,7 @@ export class Game {
       const h = this.map.hall;
       out.push({ x: h.x, y: h.f + 2.2, z: h.z, text: `rainha · ${Math.round(hyp(h, v))} m${arrow(h.f - v.y)}`, cls: 'exit' });
     }
-    if (this.role === 'ant') out.push(...this.events.markers(v));
+    out.push(...this.events.markers(v));
     if (this.tut) out.push(...this.tut.markers());
     // saídas e escotilha (os dois lados veem)
     const me = this.role === 'monster' ? this.local : v;
@@ -2331,7 +2331,7 @@ export class Game {
     let dm = 99;
     if (monsterLocal) for (const a of this.ants) { if (a.alive) dm = Math.min(dm, hyp(a, v)); }
     else if (v.inGame) dm = hyp(v, this.monster);
-    this.sfx.tension(dt, clamp(1 - dm / 45, 0, 1) ** 1.3);
+    this.sfx.tension(dt, Math.max(clamp(1 - dm / 45, 0, 1) ** 1.3, this.now < this.events.frenzyUntil ? 0.85 : 0));
     if (!monsterLocal) this.monsterSounds(dt, v);
     this.ui.updateHud(this, { aim, help: aim ? null : help, fear, viewer: v, markers: this.markers(v), camera: cam });
     this.look.render(this.scene, cam, dt, this.now);
