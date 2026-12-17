@@ -110,7 +110,7 @@ export const MONSTERS = {
     name: 'Sapo',
     tagline: 'Lento, mas puxa de longe com a língua.',
     speed: 3.6, eye: 1.15, radius: 0.5, range: 2.0,
-    ability: { name: 'Língua', cd: 8, desc: 'Lança a língua até 9 m à frente e puxa a formiga atingida.' },
+    ability: { name: 'Língua', cd: 12, desc: 'Lança a língua até 9 m à frente e puxa a formiga atingida.' },
     ability2: { name: 'Coaxar', cd: 18, desc: 'Coaxo que treme o túnel: formigas a até 11 m ficam lentas e reveladas por 3 s.' },
     passive: { name: 'Pele grossa', desc: 'Precisa de 21 mordidas (em vez de 15) para soltar quem carrega.' },
     color: '#e0b030',

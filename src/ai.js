@@ -376,9 +376,15 @@ export class MonsterBot {
       // muitas mordidas: larga e bate em quem está mordendo
       if (m.type === 'escorpiao' && m.bites > 0 && g.now >= m.ability2Ready) inp.ability2 = true;
       if (m.bites >= 11 && g.ants.some((a) => a.alive && hyp(a, m) < 2.2)) { inp.attack = true; return inp; }
-      const s = g.nearestFreeSpot(m);
-      if (!s) return inp;
+      // lugar que não dá para alcançar: desiste dele e tenta outro
+      this.badSpots = this.badSpots || new Set();
+      const s = g.nearestFreeSpot(m, Infinity, this.badSpots);
+      if (!s) { this.badSpots.clear(); return inp; }
       if (hyp(s, m) < 2) { face(m, inp, s, dt); inp.interact = true; return inp; }
+      if (this.carrySpot !== s) { this.carrySpot = s; this.carryBest = hyp(s, m); this.carryT = 0; }
+      const dS = hyp(s, m);
+      if (dS < this.carryBest - 1) { this.carryBest = dS; this.carryT = 0; }
+      else if ((this.carryT += dt) > 7) { this.badSpots.add(s); this.carrySpot = null; }
       this.go(m, g, s.stand, 'carry', 1.5, inp, dt);
       return inp;
     }

@@ -26,6 +26,7 @@ import { Juice } from './juice.js';
 // deslizar, ovo pesado e fúria do monstro
 const SLIDE = { time: 0.6, cd: 2.2, mult: 1.75, cost: 0.8 };
 const EGG_SLOW = 0.85;
+const DOWN_RECOVER = 40; // segundos caída até levantar sozinha
 const FURY = { wait: 25, full: 60, max: 0.25 };
 import { clamp, fwdX, fwdZ, yawTo, angDiff, rng, canvas } from './util.js';
 import { emptyInput } from './controls.js';
@@ -459,10 +460,10 @@ export class Game {
     return null;
   }
 
-  nearestFreeSpot(e, max = Infinity) {
+  nearestFreeSpot(e, max = Infinity, skip = null) {
     let best = null, bd = max;
     for (const s of this.spots) {
-      if (s.ant) continue;
+      if (s.ant || (skip && skip.has(s))) continue;
       const d = hyp(s, e);
       if (d < bd) { bd = d; best = s; }
     }
@@ -1184,6 +1185,7 @@ export class Game {
 
   knockDown(a) {
     a.state = 'down';
+    a.downT = 0;
     this.pts(this.monster, 'caca', 400, `Derrubou ${a.name}`);
     this.downs = this.downs.filter((t) => this.now - t < 25);
     this.downs.push(this.now);
@@ -1200,7 +1202,7 @@ export class Game {
     if (a === this.local) {
       this.jumpscare();
       this.controls.stopSprint();
-      this.ui.toast('Você caiu! Rasteje e espere alguém te levantar.', 'bad', 4);
+      this.ui.toast(`Você caiu! Rasteje até uma colega ou aguente ${DOWN_RECOVER} s para levantar sozinha.`, 'bad', 4);
     } else {
       if (this.role === 'monster') this.sfx.sting();
       else this.soundAt(a, () => this.sfx.antScream());
@@ -1694,6 +1696,9 @@ export class Game {
       if (e.state === 'down') {
         sp = ANT.crawl;
         e.running = false;
+        // ninguém veio: depois de um tempo ela se levanta sozinha (se o monstro não estiver em cima)
+        e.downT = (e.downT || 0) + dt;
+        if (e.downT >= DOWN_RECOVER && hyp(e, this.monster) > 6) { e.downT = 0; this.standUp(e, null); return; }
       } else {
         if (inp.interact || inp.presses) {
           const t = inp.target || this.helpTarget(e) || this.aimEgg(e);
@@ -1998,7 +2003,8 @@ export class Game {
       }
     this.updateEndgame(dt);
     // fim: ninguém mais de pé para salvar ninguém
-    if (!this.over && !this.ants.some((a) => a.alive)) {
+    // fim: ninguém de pé e ninguém caída que possa levantar
+    if (!this.over && !this.ants.some((a) => a.alive || a.state === 'down')) {
       this.over = true;
       setTimeout(() => this.onEnd(this.results()), 2200);
     }
