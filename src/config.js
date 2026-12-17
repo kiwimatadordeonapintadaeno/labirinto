@@ -45,6 +45,12 @@ export const CHECK = {
   failLoss: 0.08,     // progresso perdido ao errar
   gapMin: 3, gapMax: 7, // intervalo entre checks
 };
+// Fim de jogo
+export const EXIT_DIG_TIME = 12;     // segurar E para cavar o tampão de uma saída (sozinha)
+export const COLLAPSE_TIME = 90;     // depois da 1ª saída aberta (ou escotilha fechada), tudo desaba
+export const LATE_COLLAPSE_AT = 600; // partida longa demais: o formigueiro começa a desabar sozinho
+export const LATE_COLLAPSE_TIME = 120;
+export const HATCH_REACH = 1.1;
 export const EGG_REACH = 2.3;       // distância máxima para mirar num ovo
 export const TERROR_RADIUS = 15;    // coração acelera quando o monstro está perto
 export const ESCAPE_RADIUS = 1.8;

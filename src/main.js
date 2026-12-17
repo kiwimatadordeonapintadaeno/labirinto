@@ -98,6 +98,9 @@ const ui = {
           } else if (help.kind === 'heal' || help.kind === 'selfheal') {
             prompt = L.action ? (help.kind === 'heal' ? `Curando ${t.name}...` : 'Se curando nos fungos...') : key(help.kind === 'heal' ? `curar ${t.name}` : 'se curar nos fungos', 'Curar');
             ring = t.heal;
+          } else if (help.kind === 'exitdig') {
+            prompt = L.action ? `Cavando a saída... ${Math.round(t.dig * 100)}%` : key('cavar a saída', 'Cavar');
+            ring = t.dig;
           } else {
             const verb = help.kind === 'dig' ? 'desenterrar' : 'levantar';
             prompt = L.action ? `${verb === 'desenterrar' ? 'Desenterrando' : 'Levantando'} ${t.name}...` : key(`${verb} ${t.name}`, 'Ajudar');
@@ -120,6 +123,7 @@ const ui = {
       } else {
         const d = g.ants.find((a) => a.state === 'down' && Math.hypot(a.x - m.x, a.y - m.y, a.z - m.z) < 1.8);
         if (d) { prompt = coarse ? 'Toque CARREGAR' : `E para carregar ${d.name}`; btn = 'Carregar'; }
+        else if (g.hatch.open && Math.hypot(g.hatch.x - m.x, g.hatch.y - m.y, g.hatch.z - m.z) < 2.2) { prompt = coarse ? 'Toque FECHAR' : 'E para fechar a escotilha'; btn = 'Fechar'; }
       }
     }
     if (g.role === 'ant' && L.alive && L.shieldUntil > g.now && !prompt) prompt = `Escudo ativo · ${Math.ceil(L.shieldUntil - g.now)} s`;
@@ -132,16 +136,26 @@ const ui = {
     this.drawMarks(markers, camera);
     // medo
     $('vig').style.opacity = fear > 0 ? (fear * (0.55 + 0.25 * Math.sin(g.now * (5 + fear * 6)))).toFixed(3) : 0;
-    // bússola para a saída
-    const showC = g.exitOpen && viewer.alive && viewer.kind === 'ant';
-    $('compass').hidden = !showC;
-    if (showC) {
-      const dx = g.map.exit.x - viewer.x, dz = g.map.exit.z - viewer.z;
+    // bússola: saída aberta mais perto, senão saída para cavar, senão escotilha aberta
+    let goal = null, what = '';
+    if (viewer.alive && viewer.kind === 'ant') {
+      goal = g.nearestExit(viewer, true);
+      what = 'saída';
+      if (!goal && g.exitsPowered) { goal = g.nearestExit(viewer); what = 'cavar saída'; }
+      if (g.hatch.open && (!goal || g.ants.filter((a) => a.inGame).length === 1)) { goal = g.hatch; what = 'escotilha'; }
+    }
+    $('compass').hidden = !goal;
+    if (goal) {
+      const dx = goal.x - viewer.x, dz = goal.z - viewer.z;
       const a = angDiff(viewer.yaw, yawTo(dx, dz));
       $('compassArrow').style.transform = `rotate(${-a}rad)`;
-      const dy = g.map.exit.y - viewer.y;
-      $('compassD').textContent = `saída · ${Math.round(Math.hypot(dx, dz))} m${dy > 2.5 ? ' · suba' : dy < -2.5 ? ' · desça' : ''}`;
+      const dy = goal.y - viewer.y;
+      $('compassD').textContent = `${what} · ${Math.round(Math.hypot(dx, dz))} m${dy > 2.5 ? ' · suba' : dy < -2.5 ? ' · desça' : ''}`;
     }
+    // desabamento
+    const cl = g.collapseEnd !== null && isFinite(g.collapseEnd) ? Math.max(0, g.collapseEnd - g.now) : null;
+    $('collapse').hidden = cl === null;
+    if (cl !== null) $('collapse').textContent = `Desabamento · ${Math.floor(cl / 60)}:${String(Math.floor(cl % 60)).padStart(2, '0')}`;
   },
   // skill check: faixa boa (branca), faixa ótima (amarela) e ponteiro vermelho girando
   drawCheck(g) {

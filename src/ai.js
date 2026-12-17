@@ -178,9 +178,17 @@ export class AntBot {
       }
     }
 
-    if (g.exitOpen) {
-      this.go(e, g, g.map.exit, 'exit', 2, inp, dt);
-      inp.sprint = e.stamina > 1.5;
+    // fim de jogo: saída aberta / escotilha / cavar uma saída
+    const goal = this.endGoal(e, g);
+    if (goal) {
+      if (goal.kind === 'exit' && !goal.open && hyp2(e, goal) < 1.5 && Math.abs(goal.y - e.y) < 1.2) {
+        face(e, inp, goal, dt);
+        inp.interact = true;
+        inp.target = { kind: 'exitdig', target: goal };
+        return inp;
+      }
+      this.go(e, g, goal, 'end', 2, inp, dt);
+      inp.sprint = (goal.open || goal.kind === 'hatch') && e.stamina > 1.5;
       return inp;
     }
 
@@ -198,6 +206,18 @@ export class AntBot {
     }
     this.go(e, g, { x: egg.x, y: egg.floor, z: egg.z }, 'egg', 3, inp, dt);
     return inp;
+  }
+
+  endGoal(e, g) {
+    let best = null, bs = 1e9;
+    const score = (p) => hyp(p, e) + Math.abs(p.y - e.y) * 2;
+    for (const ex of g.exits) {
+      if (!ex.open && !g.exitsPowered) continue;
+      const s = score(ex) - (ex.open ? 15 : 0) - ex.dig * 10;
+      if (s < bs) { bs = s; best = ex; }
+    }
+    if (g.hatch.open && score(g.hatch) - 5 < bs) best = g.hatch;
+    return best;
   }
 
   pickVictim(e, g) {
@@ -336,7 +356,11 @@ export class MonsterBot {
       if (m.type === 'grilo' && clear && d > 4.5 && d < 9.5 && fa < 0.15) inp.ability = true;
       if (m.type === 'louva' && m.camo && d < 2.6) inp.attack = true;
     } else {
-      if (this.lastKnown) {
+      if (g.hatch.open) {
+        // fecha a escotilha antes que a última fuja
+        if (hyp(g.hatch, m) < 1.8) { face(m, inp, g.hatch, dt); inp.interact = true; return inp; }
+        this.go(m, g, g.hatch, 'hatch', 1.5, inp, dt);
+      } else if (this.lastKnown) {
         // chegou, ou desistiu depois de um tempo procurando
         if (hyp(this.lastKnown, m) < 1.5 || g.now - (this.lkT || 0) > 14) this.lastKnown = null;
         else {

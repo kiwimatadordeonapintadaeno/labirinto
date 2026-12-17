@@ -150,10 +150,20 @@ export class AntMap {
     this.spawnRoom.role = 'spawn';
     this.monsterRoom.role = 'monster';
     this.exitRoom.role = 'exit';
-    const ex = this.exitRoom;
-    this.exit = { x: ex.x, y: ex.f, z: ex.z };
-    // chaminé até a superfície
-    this.carveCaps(this.base, ex.x, ex.f + 1, ex.z, ex.x, TOP + 3, ex.z, 1.5, null, null);
+    // segunda saída: no andar de cima, o mais longe possível da primeira
+    const ex2 = rooms
+      .filter((o) => o.level === 2 && !o.role && o.kind !== 'balcony')
+      .sort((a, b) => d2(b, this.exitRoom) - d2(a, this.exitRoom))[0];
+    if (ex2) ex2.role = 'exit';
+    this.exitRooms = [this.exitRoom, ex2].filter(Boolean);
+    this.exits = this.exitRooms.map((o) => ({ x: o.x, y: o.f, z: o.z }));
+    this.exit = this.exits[0];
+    // chaminés até a superfície
+    for (const ex of this.exitRooms) this.carveCaps(this.base, ex.x, ex.f + 1, ex.z, ex.x, TOP + 3, ex.z, 1.5, null, null);
+    // escotilha: num salão dos andares de baixo, longe do começo
+    const hc = rooms.filter((o) => o.level < 2 && o.kind === 'room' && !o.role && o !== hall).sort((a, b) => d2(b, this.spawnRoom) - d2(a, this.spawnRoom));
+    const ho = hc[Math.min(hc.length - 1, (R() * 2) | 0)] || this.spawnRoom;
+    this.hatch = { x: ho.x, y: ho.f, z: ho.z };
 
     // câmaras marcantes
     hall.landmark = 'rainha';

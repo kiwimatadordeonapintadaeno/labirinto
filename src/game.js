@@ -11,6 +11,7 @@ import {
   ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, MONSTERS,
   BURY_TIME, MAX_BURIALS, WIGGLE_PRESS, WIGGLE_DECAY, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD, CHECK,
+  EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, HATCH_REACH,
 } from './config.js';
 import { AntBot, MonsterBot } from './ai.js';
 import { clamp, fwdX, fwdZ, yawTo, rng, canvas } from './util.js';
@@ -25,7 +26,10 @@ export class Game {
     this.now = 0;
     this.over = false;
     this.eggsTaken = 0;
-    this.exitOpen = false;
+    this.exitsPowered = false; // 7 ovos pegos: dá para cavar as saídas
+    this.collapseEnd = null;   // hora em que o formigueiro desaba
+    this.collapseLen = 0;
+    this.rumbleT = 0;
     this.webs = [];
     this.eggEvent = null;
     this.R = rng(seed + 99);
@@ -83,7 +87,8 @@ export class Game {
     this.spectate = null;
 
     this.makeEggs();
-    this.makeExit();
+    this.makeExits();
+    this.makeHatch();
     this.makeSpots();
     this.webTex = webTexture();
     ui.setupHud(this);
@@ -204,7 +209,10 @@ export class Game {
       const b = buried[(R() * buried.length) | 0];
       return { ...b.spot.stand };
     }
-    if (this.exitOpen && R() < 0.6) return { ...this.map.exit };
+    if (this.exitsPowered && R() < 0.6) {
+      const ex = this.exits[(R() * this.exits.length) | 0];
+      return { x: ex.x, y: ex.y, z: ex.z };
+    }
     const left = this.eggs.filter((e) => !e.taken);
     if (left.length && R() < 0.65) {
       const e = left[(R() * left.length) | 0];
@@ -246,6 +254,8 @@ export class Game {
       if (d < bd) { bd = d; best = { kind, target: a }; }
     }
     if (best) return best;
+    const ex = this.exitAt(e);
+    if (ex) return { kind: 'exitdig', target: ex };
     if (e.state === 'hurt' && this.nearFungus(e)) return { kind: 'selfheal', target: e };
     return null;
   }
@@ -264,7 +274,7 @@ export class Game {
     else this.sfx.collectTick();
     if (this.role === 'monster') this.ui.toast('Um ovo foi roubado! A formiga está revelada.', 'bad');
     else this.ui.toast(e === this.local ? 'Você pegou um ovo!' : `${e.name} pegou um ovo`);
-    if (this.eggsTaken >= this.eggs.length) this.openExit();
+    if (this.eggsTaken >= this.eggs.length) this.powerExits();
   }
 
   // ---------- lugares de enterro nas paredes ----------
@@ -339,36 +349,165 @@ export class Game {
     return best;
   }
 
-  // ---------- saída ----------
-  makeExit() {
-    const { x, y, z } = this.map.exit;
+  // ---------- saídas (2), escotilha e desabamento ----------
+  get exitOpen() { return this.exits.some((x) => x.open); }
+
+  makeExits() {
     const top = TOP - 0.4;
-    const sky = new THREE.Mesh(new THREE.CircleGeometry(1.6, 24), new THREE.MeshBasicMaterial({ color: 0xdff0ff, fog: false }));
-    sky.rotation.x = Math.PI / 2;
-    sky.position.set(x, top, z);
-    const plug = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshStandardMaterial({ color: 0x3a2618, roughness: 1 }));
-    plug.scale.set(1.8, 1.0, 1.8);
-    plug.position.set(x, y + 4.6, z);
-    const shaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.0, 1.7, top - y, 20, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xfff4d0, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
-    );
-    shaft.position.set(x, (top + y) / 2, z);
-    shaft.visible = false;
-    const spot = new THREE.SpotLight(0xfff0d0, 0, 22, 0.55, 0.6, 1);
-    spot.position.set(x, top - 0.5, z);
-    spot.target.position.set(x, y, z);
-    this.scene.add(sky, plug, shaft, spot, spot.target);
-    this.exitFx = { plug, shaft, spot };
+    this.exits = this.map.exits.map(({ x, y, z }) => {
+      const sky = new THREE.Mesh(new THREE.CircleGeometry(1.6, 24), new THREE.MeshBasicMaterial({ color: 0xdff0ff, fog: false }));
+      sky.rotation.x = Math.PI / 2;
+      sky.position.set(x, top, z);
+      // tampão de terra: desce e encolhe enquanto as formigas cavam
+      const plug = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshStandardMaterial({ color: 0x3a2618, roughness: 1 }));
+      plug.scale.set(1.8, 1.0, 1.8);
+      plug.position.set(x, y + 4.6, z);
+      const shaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.0, 1.7, top - y, 20, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xfff4d0, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }),
+      );
+      shaft.position.set(x, (top + y) / 2, z);
+      shaft.visible = false;
+      const spot = new THREE.SpotLight(0xfff0d0, 0, 22, 0.55, 0.6, 1);
+      spot.position.set(x, top - 0.5, z);
+      spot.target.position.set(x, y, z);
+      // brilho fraco no chão quando já dá para cavar
+      const ring = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.6, 32), new THREE.MeshBasicMaterial({ color: 0x58ffc8, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(x, y + 0.06, z);
+      ring.visible = false;
+      this.scene.add(sky, plug, shaft, spot, spot.target, ring);
+      return { kind: 'exit', x, y, z, dig: 0, open: false, fx: { plug, shaft, spot, ring } };
+    });
   }
 
-  openExit() {
-    this.exitOpen = true;
-    this.exitFx.plug.visible = false;
-    this.exitFx.shaft.visible = true;
-    this.exitFx.spot.intensity = 60;
+  powerExits() {
+    if (this.exitsPowered) return;
+    this.exitsPowered = true;
+    for (const ex of this.exits) ex.fx.ring.visible = true;
     this.sfx.exit();
-    this.ui.toast(this.role === 'monster' ? 'Os 7 ovos foram levados! A saída abriu, vigie-a!' : 'Todos os ovos! A saída para a superfície abriu!', 'good', 4);
+    this.ui.toast(this.role === 'monster' ? 'Os 7 ovos foram levados! Elas vão cavar uma das 2 saídas, vigie!' : 'Todos os ovos! Cavem uma das 2 saídas no andar de cima (segure E embaixo do tampão).', 'good', 5);
+  }
+
+  openExit(ex) {
+    ex.open = true;
+    ex.fx.plug.visible = false;
+    ex.fx.ring.visible = false;
+    ex.fx.shaft.visible = true;
+    ex.fx.spot.intensity = 60;
+    this.sfx.exit();
+    this.ui.toast(this.role === 'monster' ? 'Uma saída foi aberta!' : 'A saída abriu! Corram para a superfície!', this.role === 'monster' ? 'bad' : 'good', 4);
+    this.startCollapse(COLLAPSE_TIME, 'O formigueiro começou a desabar!');
+  }
+
+  nearestExit(e, open = false) {
+    let best = null, bd = 1e9;
+    for (const ex of this.exits) {
+      if (open && !ex.open) continue;
+      const d = hyp(ex, e) + Math.abs(ex.y - e.y) * 2;
+      if (d < bd) { bd = d; best = ex; }
+    }
+    return best;
+  }
+
+  exitAt(e) {
+    if (!this.exitsPowered) return null;
+    return this.exits.find((ex) => !ex.open && hyp2(ex, e) < 2.3 && Math.abs(ex.y - e.y) < 1.5) || null;
+  }
+
+  makeHatch() {
+    const map = this.map, h = map.hatch;
+    let p = null;
+    for (let r = 0; r < 4 && !p; r += 0.3)
+      for (let k = 0; k < 10 && !p; k++) {
+        const x = h.x + Math.cos(k * 0.63) * r, z = h.z + Math.sin(k * 0.63) * r;
+        const y = map.floorNear(x, z, h.y + 0.5, 1, 2);
+        if (y !== null && map.walkable(x, y, z, 0.6, true)) p = { x, y, z };
+      }
+    p = p || { ...h };
+    const g = new THREE.Group();
+    g.position.set(p.x, p.y + 0.03, p.z);
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.75, 20), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+    hole.rotation.x = -Math.PI / 2;
+    const glow = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.0, 24), new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    glow.rotation.x = -Math.PI / 2;
+    // tampa de casca (fechada até abrir)
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.0, 0.12, 20), new THREE.MeshStandardMaterial({ color: 0x5a3c22, roughness: 0.9 }));
+    lid.position.y = 0.05;
+    glow.visible = false;
+    g.add(hole, glow, lid);
+    this.scene.add(g);
+    this.hatch = { kind: 'hatch', ...p, open: false, closed: false, fx: { glow, lid } };
+  }
+
+  setHatch(open) {
+    const h = this.hatch;
+    if (h.open === open || h.closed) return;
+    h.open = open;
+    h.fx.glow.visible = open;
+    h.fx.lid.visible = !open;
+    if (open) {
+      this.sfx.hatch();
+      this.ui.toast(this.role === 'monster' ? 'A escotilha abriu! Feche antes que a última fuja (E).' : 'A escotilha abriu! Ache e pule nela para escapar.', this.role === 'monster' ? 'bad' : 'good', 4);
+    }
+  }
+
+  closeHatch(m) {
+    const h = this.hatch;
+    h.open = false;
+    h.closed = true;
+    h.fx.glow.visible = false;
+    h.fx.lid.visible = true;
+    this.sfx.hatch();
+    this.ui.toast(this.role === 'monster' ? 'Escotilha fechada!' : 'O monstro fechou a escotilha! Agora só pelas saídas.', this.role === 'monster' ? 'good' : 'bad', 4);
+    // como no fim normal: saídas liberadas e o formigueiro desaba
+    this.powerExits();
+    this.startCollapse(COLLAPSE_TIME, 'O formigueiro começou a desabar!');
+  }
+
+  startCollapse(t, msg) {
+    if (this.collapseEnd !== null) return;
+    this.collapseEnd = this.now + t;
+    this.collapseLen = t;
+    this.sfx.rumble(0.6);
+    this.ui.toast(`${msg} ${t} s para sair.`, 'bad', 4);
+  }
+
+  updateEndgame(dt) {
+    // partida longa demais
+    if (this.collapseEnd === null && this.now > LATE_COLLAPSE_AT) {
+      this.startCollapse(LATE_COLLAPSE_TIME, 'O formigueiro está cedendo!');
+      this.lateCollapse = true;
+    }
+    // escotilha: abre para a última formiga, ou no desabamento por tempo
+    const left = this.ants.filter((a) => a.inGame);
+    if (!this.hatch.closed && !this.hatch.open && ((left.length === 1 && left[0].alive) || this.lateCollapse)) this.setHatch(true);
+    // fuga pelas saídas abertas e pela escotilha
+    for (const a of this.ants) {
+      if (!a.alive) continue;
+      const out = this.exits.some((ex) => ex.open && hyp(a, ex) < ESCAPE_RADIUS + 0.4) || (this.hatch.open && hyp(a, this.hatch) < HATCH_REACH);
+      if (!out) continue;
+      a.state = 'escaped';
+      a.model.root.visible = false;
+      if (a === this.local) this.controls.stopSprint();
+      this.ui.toast(a === this.local ? 'Você escapou para a superfície!' : `${a.name} escapou!`, this.role === 'ant' ? 'good' : 'bad');
+    }
+    if (this.collapseEnd === null) return;
+    const left2 = this.collapseEnd - this.now;
+    this.rumbleT -= dt;
+    if (this.rumbleT <= 0) {
+      this.rumbleT = 4 + Math.random() * 5 * Math.max(left2 / this.collapseLen, 0.2);
+      this.sfx.rumble(0.25 + 0.4 * (1 - left2 / this.collapseLen));
+    }
+    if (left2 > 0) return;
+    // desabou: quem ainda está lá dentro fica soterrada
+    const m = this.monster;
+    for (const a of this.ants) {
+      if (!a.inGame) continue;
+      if (m.carrying === a) m.carrying = null;
+      this.eliminate(a, a === this.local ? 'O formigueiro desabou em cima de você.' : `${a.name} ficou soterrada.`);
+    }
+    this.collapseEnd = Infinity;
   }
 
   // ---------- combate ----------
@@ -449,7 +588,10 @@ export class Game {
         const d = hyp(a, m);
         if (d < bd) { bd = d; best = a; }
       }
-      if (!best) return;
+      if (!best) {
+        if (this.hatch.open && hyp(this.hatch, m) < 2.2) this.closeHatch(m);
+        return;
+      }
       m.carrying = best;
       m.bites = 0;
       best.state = 'carried';
@@ -762,6 +904,13 @@ export class Game {
           } else if (kind === 'heal') {
             t.heal += dt / HEAL_TIME;
             if (t.heal >= 1) this.heal(t, e);
+          } else if (kind === 'exitdig') {
+            if (!t.open) {
+              t.dig += dt / EXIT_DIG_TIME;
+              t.fx.plug.scale.setScalar(1).multiply(new THREE.Vector3(1.8 * (1 - t.dig * 0.6), 1 - t.dig * 0.6, 1.8 * (1 - t.dig * 0.6)));
+              t.fx.plug.position.y = t.y + 4.6 - t.dig * 1.5;
+              if (t.dig >= 1) this.openExit(t);
+            }
           } else if (kind === 'selfheal') {
             t.heal += dt / SELF_HEAL_TIME;
             if (t.heal >= 1) this.heal(t, null);
@@ -910,15 +1059,7 @@ export class Game {
         this.ui.toast(a === this.local ? 'Você está presa na teia!' : `${a.name} ficou presa na teia`, a === this.local || this.role === 'ant' ? 'bad' : 'good');
         break;
       }
-    // fuga
-    if (this.exitOpen)
-      for (const a of this.ants) {
-        if (!a.alive || hyp(a, this.map.exit) > ESCAPE_RADIUS + 0.4) continue;
-        a.state = 'escaped';
-        a.model.root.visible = false;
-        if (a === this.local) this.controls.stopSprint();
-        this.ui.toast(a === this.local ? 'Você escapou para a superfície!' : `${a.name} escapou!`, this.role === 'ant' ? 'good' : 'bad');
-      }
+    this.updateEndgame(dt);
     // fim: ninguém mais de pé para salvar ninguém
     if (!this.over && !this.ants.some((a) => a.alive)) {
       this.over = true;
@@ -967,6 +1108,12 @@ export class Game {
         if (a.state === 'buried') out.push({ x: a.spot.x, y: a.spot.y + 1.4, z: a.spot.z, text: `${a.name} · ${Math.ceil(a.buryT)} s${arrow(a.spot.y - v.y)}`, cls: 'buried' });
       }
     }
+    // saídas e escotilha (os dois lados veem)
+    const me = this.role === 'monster' ? this.local : v;
+    if (this.exitsPowered)
+      for (const ex of this.exits)
+        out.push({ x: ex.x, y: ex.y + 2.4, z: ex.z, text: `${ex.open ? 'saída aberta' : `saída · cavada ${Math.round(ex.dig * 100)}%`} · ${Math.round(hyp(ex, me))} m${arrow(ex.y - me.y)}`, cls: 'exit' });
+    if (this.hatch.open) out.push({ x: this.hatch.x, y: this.hatch.y + 1, z: this.hatch.z, text: `escotilha · ${Math.round(hyp(this.hatch, me))} m${arrow(this.hatch.y - me.y)}`, cls: 'exit' });
     return out;
   }
 
@@ -1012,6 +1159,13 @@ export class Game {
       if (v.state === 'down') eye = 0.18;
       if (v.state === 'carried') eye = 0.15;
       cam.position.set(v.x, v.y + (v.lift || 0) + eye + bob, v.z);
+    }
+    // desabamento: a terra treme cada vez mais
+    if (this.collapseEnd !== null && this.collapseEnd > this.now) {
+      const k = 0.012 + 0.04 * (1 - (this.collapseEnd - this.now) / this.collapseLen);
+      cam.position.x += (Math.random() - 0.5) * k;
+      cam.position.y += (Math.random() - 0.5) * k;
+      cam.position.z += (Math.random() - 0.5) * k;
     }
     cam.rotation.y = v.yaw;
     cam.rotation.x = v === this.local ? v.pitch : 0;
