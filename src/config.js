@@ -2,9 +2,9 @@
 
 export const ANT = {
   walk: 3.4,
-  sprint: 4.6,
-  stamina: 5,          // segundos de corrida
-  staminaRegen: 1.0,  // por segundo
+  sprint: 4.75,          // v1.3.0: fuga viável (era 4.6)
+  stamina: 6.5,        // segundos de corrida (v1.3.0: era 5)
+  staminaRegen: 1.25,  // por segundo
   eye: 0.42,
   radius: 0.28,
   hurtBoost: 1.08,     // velocidade extra logo após levar dano
@@ -72,11 +72,11 @@ export const MISS_CD = 0.9;          // golpe no vazio
 export const LUNGE_RANGE = 3.2;      // alcance extra do bote (com telegraph antes)
 export const LUNGE_SPEED = 11;
 export const LUNGE_WINDUP = 0.35; // telegraph do bote: dá para sair da linha      // velocidade no começo do bote (vai desacelerando)
-export const MON_SPRINT = { mult: 1.3, stamina: 4, regen: 0.4 }; // monstro correndo (Shift)
+export const MON_SPRINT = { mult: 1.22, stamina: 3.5, regen: 0.4 } // v1.3.0: era 1.3/4; // monstro correndo (Shift)
 export const PLAYER_MONSTER_SPEED = 1;   // sem bônus escondido para o monstro jogador
-export const TRACK_RANGE = 12;       // monstro vê pegadas das formigas até essa distância
-export const TRACK_TIME = 3.5;         // segundos até a pegada sumir
-export const BOT_MONSTER_SPEED = 0.95;  // monstro controlado pelo computador é um pouco mais lento
+export const TRACK_RANGE = 10;     // v1.3.0: era 12       // monstro vê pegadas das formigas até essa distância
+export const TRACK_TIME = 2.6;     // v1.3.0: era 3.5 — quebrar a vista apaga o rastro antes         // segundos até a pegada sumir
+export const BOT_MONSTER_SPEED = 1.0;   // v1.3.0: compensou a velocidade base menor (era 0.95)
 
 export const ANT_COUNT = 5;          // formigas por partida
 export const ANT_NAMES = ['Saúva', 'Tanajura', 'Lava-pés', 'Quenquém', 'Cortadeira', 'Correição', 'Carpinteira', 'Sarassará', 'Doceira', 'Caçadora'];
@@ -87,7 +87,7 @@ export const MONSTERS = {
     size: 2,
     name: 'Aranha',
     tagline: 'Arma armadilhas de teia nos túneis.',
-    speed: 3.9, eye: 1.05, radius: 0.5, range: 1.9,
+    speed: 3.8, eye: 1.05, radius: 0.5, range: 1.9,
     ability: { name: 'Teia', cd: 7, desc: 'Solta uma teia no chão. A formiga que pisar fica presa e é revelada.' },
     ability2: { name: 'Vibração', cd: 36, desc: 'Sente os fios: revela formigas a até 14 m por 2 s (elas são avisadas).' },
     passive: { name: 'Tecelã', desc: 'Até 6 teias armadas, e a formiga fica presa mais tempo.' },
@@ -97,7 +97,7 @@ export const MONSTERS = {
     size: 3,
     name: 'Louva-a-deus',
     tagline: 'Some na escuridão e dá o bote.',
-    speed: 3.8, eye: 1.5, radius: 0.45, range: 1.9,
+    speed: 3.7, eye: 1.5, radius: 0.45, range: 1.9,
     ability: { name: 'Camuflagem', cd: 14, desc: 'Fica quase invisível e silencioso por um tempo.' },
     ability2: { name: 'Bote', cd: 12, desc: 'Avança rápido uns 3 m em linha reta; quem estiver na frente no fim leva o golpe.' },
     passive: { name: 'Silencioso', desc: 'As formigas só ouvem o coração quando ele já está bem perto.' },
@@ -107,7 +107,7 @@ export const MONSTERS = {
     size: 3,
     name: 'Sapo',
     tagline: 'Lento, mas puxa de longe com a língua.',
-    speed: 3.6, eye: 1.15, radius: 0.5, range: 2.0,
+    speed: 3.5, eye: 1.15, radius: 0.5, range: 2.0,
     ability: { name: 'Língua', cd: 12, desc: 'Lança a língua até 9 m à frente e puxa a formiga atingida.' },
     ability2: { name: 'Coaxar', cd: 26, desc: 'Coaxo que treme o túnel: formigas a até 8 m ficam lentas e reveladas por 2 s.' },
     passive: { name: 'Pele grossa', desc: 'Precisa de 11 mordidas (em vez de 8) para soltar quem carrega.' },
@@ -117,7 +117,7 @@ export const MONSTERS = {
     size: 2,
     name: 'Grilo',
     tagline: 'Rápido e barulhento, pula em cima das presas.',
-    speed: 4.1, eye: 0.95, radius: 0.45, range: 1.8,
+    speed: 4.0, eye: 0.95, radius: 0.45, range: 1.8,
     ability: { name: 'Salto', cd: 7, desc: 'Um pulo enorme para frente. Cair perto de uma formiga já é um ataque.' },
     ability2: { name: 'Disparada', cd: 26, desc: 'Corre 35% mais rápido por 4 s.' },
     passive: { name: 'Antenas', desc: 'Sente formigas a até 4,5 m, mesmo atrás das paredes.' },
@@ -127,7 +127,7 @@ export const MONSTERS = {
     size: 1,
     name: 'Lacraia',
     tagline: 'Comprida e cheia de patas, atropela tudo pelo túnel.',
-    speed: 3.9, eye: 0.85, radius: 0.5, range: 1.9,
+    speed: 3.8, eye: 0.85, radius: 0.5, range: 1.9,
     ability: { name: 'Investida', cd: 11, desc: 'Dispara reto por 2 s, rasgando barreiras na hora e acertando quem estiver no caminho.' },
     ability2: { name: 'Veneno', cd: 30, desc: 'Por 8 s, quem ela ferir fica envenenada: revelada de vez em quando e sem cura por 20 s.' },
     passive: { name: 'Muitas patas', desc: 'Quebra portas de folha e gravetos com metade dos golpes.' },
@@ -137,7 +137,7 @@ export const MONSTERS = {
     size: 2,
     name: 'Vespa',
     tagline: 'Voa baixo pelos túneis e ferroa de longe.',
-    speed: 4.2, eye: 1.5, radius: 0.45, range: 1.8,
+    speed: 4.1, eye: 1.5, radius: 0.45, range: 1.8,
     ability: { name: 'Ferroada', cd: 9, desc: 'Dispara o ferrão até 7 m à frente.' },
     ability2: { name: 'Zumbido', cd: 30, desc: 'Formigas a até 10 m ficam tontas (lentas e com a visão escura) e reveladas por 2 s.' },
     passive: { name: 'Voo', desc: 'Não gruda na seiva e não fica tonta com graveto.' },
@@ -147,7 +147,7 @@ export const MONSTERS = {
     size: 1,
     name: 'Escorpião',
     tagline: 'Blindado, com pinças e um ferrão que derruba de uma vez.',
-    speed: 3.6, eye: 0.8, radius: 0.55, range: 2.0,
+    speed: 3.5, eye: 0.8, radius: 0.55, range: 2.0,
     ability: { name: 'Ferrão', cd: 14, desc: 'Golpe de ferrão de 2,8 m: uma formiga saudável cai na hora.' },
     ability2: { name: 'Couraça', cd: 30, desc: 'Por 7 s não fica tonto e as mordidas não contam.' },
     passive: { name: 'Pinças', desc: 'Mordidas não deixam ele mais lento enquanto carrega.' },

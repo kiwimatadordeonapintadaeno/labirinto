@@ -21,7 +21,7 @@ export const STYLES = [
     // O visual PS1 virou a qualidade "retro" nas configurações.
     id: 'terror', name: 'Terror limpo (padrão do jogo)', desc: 'Escuro e nítido: pouca luz ambiente, fungos e rainha iluminam o caminho, olhos do monstro acesos no breu.',
     chars: 'standard', map: { type: 'lambert', tex: true, flat: false, tint: 0xffffff }, props: 'standard',
-    pal: { sat: 1.08, light: 0.02 }, eyes: 'glow', antEyes: false, eyeColor: 0xffc84a,
+    pal: { sat: 1.08, light: 0.02 }, eyes: 'glow', antEyes: false, eyeColor: 0xff1a08, eyeGlow: 7, eyeOpacity: 0.95, // v1.3.0: olhos vermelhos lidos de longe
     hemi: [0x8a6a4a, 0x2a1a0e, 0.55], key: { color: 0xffd9a8, intensity: 40, pos: 'front' }, lamp: [0xffd9a8, 10, 26],
     fog: [0x140d07, 0.042], lampScale: 1, exposure: 1.18,
     post: { contrast: 1.1, sat: 0.96, vignette: 0.72, grain: 0.012 },
@@ -332,12 +332,17 @@ export function makeEyes(kind, st, glowTex) {
       e.add(h2);
     } else if (st.eyes === 'glow') {
       const col = new THREE.Color(st.eyeColor || 0xffd040);
-      const m = new THREE.Mesh(SPH, new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(2.5) }));
-      m.scale.setScalar(r * 0.8);
+      // núcleo sem neblina: o ponto vermelho se lê antes do corpo no escuro.
+      // depthTest LIGADO: parede oclui — nada de x-ray.
+      const m = new THREE.Mesh(SPH, new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(3.5), fog: false }));
+      m.scale.setScalar(r * 0.85);
       e.add(m);
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: col, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-      sp.scale.setScalar(r * 2.6);
-      sp.material.opacity = 0.4;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: col, transparent: true, opacity: st.eyeOpacity ?? 0.4, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending, fog: false }));
+      sp.scale.setScalar(r * (st.eyeGlow || 2.6));
+      sp.renderOrder = 4;
+      sp.userData.eyeBase = r * (st.eyeGlow || 2.6);
+      sp.userData.eyeOpacity = st.eyeOpacity ?? 0.4;
+      (g.userData.sprites = g.userData.sprites || []).push(sp);
       e.add(sp);
     }
     g.add(e);

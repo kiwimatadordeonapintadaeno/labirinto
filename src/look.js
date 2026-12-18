@@ -152,6 +152,7 @@ export class Look {
       model._eyesAdded = true;
       const eyes = makeEyes(kind, st, this.glow);
       model.body.add(eyes);
+      model.eyeSprites = eyes.userData.sprites || []; // glow dos olhos (escala dinâmica no render)
       eyes.traverse((o) => { if (o.isMesh || o.isSprite) { o.userData.looked = true; o.userData.noLook = true; } });
     }
   }

@@ -19,13 +19,13 @@ O formigueiro tem **3 andares** ligados por rampas, túneis com laços de perseg
 - Um golpe fere, o segundo derruba. Caída, você rasteja e **não levanta sozinha**: uma colega **segura** perto de você para levantar (3 s). Ferida, colega cura segurando (6 s); sozinha, fungos brilhantes curam em 35 s fazendo barulho.
 - Carregada pelo monstro, você **não se solta sozinha**: colegas **seguram E perto dele para morder** (8 mordidas, 11 contra o sapo). Enterrada, as outras têm **30 s** para desenterrar segurando; na 3ª vez, eliminação imediata. Quem é desenterrada ganha escudo curto (4 s).
 - **Deslizar** (C/Espaço correndo, ou botão) sai da linha do golpe — sem invulnerabilidade mágica: posicionamento importa. Correr faz barulho e revela você de perto.
-- Portas de folha bloqueiam o monstro; gravetos derrubados (segure) tapam o túnel e atordoam; montes de folhas escondem; frestas (triângulos violeta) só formiga atravessa, tocas (anéis âmbar) cabem monstros pequenos.
+- Portas de folha bloqueiam o monstro; gravetos derrubados (segure) tapam o túnel e atordoam; montes de folhas escondem; frestas (triângulos violeta) só formiga atravessa — são **frequentes, ligam túneis vizinhos e sempre têm saída** do outro lado: são a rota de fuga. Tocas (anéis âmbar) cabem monstros pequenos. No escuro, os **olhos vermelhos do monstro** se veem de longe antes do corpo (sem atravessar parede).
 - Itens (F ou botão): melada (cura/fôlego), pedrinha (barulho longe), seiva (atrasa o monstro), esporo (clarão atordoante), pá de quitina (cava/desenterra 2×).
 - Informação é escassa de propósito: coração + indicador direcional, marcadores só de quem precisa de resgate (perto/longe, sem metros), minimapa grosseiro. Ouça passos, respiração e arranhões — legendas opcionais ajudam.
 
 **Monstro**
-- Ataque com clique/botão. De perto, o bote tem **antecipação visível e sonora** e vai em linha reta: dá para a formiga sair da linha, e errar custa 0,9 s. Sem auto-mira.
-- Você **não** vê formigas nem ovos através das paredes e não há revelação global: caça por visão, som, pegadas recentes (12 m, somem em 3,5 s) e habilidades de revelação curtas — e a formiga revelada é avisada.
+- Ataque com clique/botão, em **combo de 3 golpes** (esquerda → direita → finalizador com os dois lados), com variação por monstro: presas da aranha, braços do louva-a-deus, mergulho do sapo, patas do grilo, varredura da lacraia (corpo segmentado que segue a cabeça), dive da vespa, pinças+ferrão do escorpião. De perto, o bote tem **antecipação visível e sonora** e vai em linha reta: dá para a formiga sair da linha, e errar custa 0,9 s. Sem auto-mira.
+- Você **não** vê formigas nem ovos através das paredes e não há revelação global: caça por visão, som, pegadas recentes (10 m, somem em 2,6 s — quebrar a linha de vista apaga seu rastro) e habilidades de revelação curtas — e a formiga revelada é avisada.
 - Habilidade **Q** ou clique direito; segunda habilidade **R**; passiva sempre ativa. Shift corre (gasta fôlego).
 - Derrubou? **E** para carregar até uma parede marcada e **E** para enterrar. Mordidas te deixam lento; atacar carregando larga a presa.
 - Sem fúria nem bônus escondidos: jogador e bot seguem as mesmas regras (o bot é limitado por reação e percepção).
@@ -47,7 +47,7 @@ O formigueiro tem **3 andares** ligados por rampas, túneis com laços de perseg
 ## Controles e configurações
 
 - **PC:** WASD mover, mouse olhar, Shift correr, **segure E** interagir/coletar/morder, clique atacar, Q/R habilidades, F item, C ou Espaço deslizar, M mapa, Esc pausa, P pular tutorial.
-- **Celular:** joystick de um lado (empurrar até o fim corre — por isso não há botão Correr nesse modo), olhar do outro. Botões são **ícones grandes com nome pequeno** (deslizar/atacar/habilidades do seu monstro e um botão de ação contextual: coletar, morder, carregar, enterrar...). Layout canhoto disponível. Marcadores e minimapa mostram **↑ em cima / ↓ embaixo** quando o alvo está em outro andar.
+- **Celular:** joystick de um lado (empurrar até o fim corre — por isso não há botão Correr nesse modo), olhar do outro. Botões são **ícones grandes com nome pequeno** em **slots fixos**: atacar/deslizar sempre no canto inferior direito; habilidades, ação contextual e item têm lugar próprio e nunca mudam os outros de lugar. Layout canhoto disponível. Marcadores e minimapa mostram **↑ em cima / ↓ embaixo** quando o alvo está em outro andar.
 - **Configurações** (menu e pausa, salvas no navegador): sensibilidade mouse/toque, inverter Y, FOV, volumes geral/música/efeitos + mudo, qualidade (baixa/média/alta/**retrô PS1**; em celular/tablet sem escolha salva começa em **baixa**, com resolução dinâmica que baixa sozinha se o FPS cair e só as luzes do mapa mais próximas acesas), reduzir efeitos (flash/shake/blackout), modo daltônico, legendas de som, tamanho/opacidade dos botões, canhoto, correr empurrando o joystick. `prefers-reduced-motion` do sistema é respeitado por padrão.
 - **Tutorial** de formiga e de monstro no menu: curto, pulável, ensina ovo, fuga/heartbeat, resgate, derrubar/carregar/enterrar/defender resgate.
 

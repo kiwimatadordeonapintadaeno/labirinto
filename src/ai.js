@@ -349,8 +349,10 @@ export class AntBot {
     const dm = Math.max(hyp(e, m), 0.1);
     let best = null, bs = -1e9;
     const cands = [];
+    // alvo um pouco para dentro da passagem: a formiga entra no refúgio,
+    // não para na boca (a cadeia de nós da fresta liga as duas pontas)
     for (const s of g.map.shortcuts.filter((s) => s.crack || (g.monster.def.size || 2) > 1))
-      for (const q of [s.pts[0], s.pts[s.pts.length - 1]]) cands.push({ x: q.x, y: q.f, z: q.z, narrow: true });
+      for (const q of [s.pts[Math.min(3, s.pts.length - 1)], s.pts[Math.max(0, s.pts.length - 4)]]) cands.push({ x: q.x, y: q.f, z: q.z, narrow: true });
     for (let i = 0; i < 24; i++) cands.push(g.map.randomPoint(this.R));
     for (const p of cands) {
       const d = hyp(p, e);
@@ -447,7 +449,7 @@ export class MonsterBot {
       if (!a.alive || a.hidden) continue;
       const d = hyp(a, m);
       // no escuro só enxerga perto; formiga correndo/presa/roubando ovo é sentida de longe
-      const heard = (a.running && d < 10) || (a.collecting && d < 7) || (a.heavyEgg && d < 12);
+      const heard = (a.running && d < 8.5) || (a.collecting && d < 7) || (a.heavyEgg && d < 12);
       const vis = (d < 9 && g.map.sees(m, a)) || (g.now < a.revealUntil && d < 14) || d < 2.2 || heard || g.senses(m, a);
       if (g.now < a.safeUntil - 1) continue; // depois de acertar, dá um respiro para a presa
       if (g.map.antOnlyAt(a.x, a.y, a.z) && d > 2.5) continue; // entrou numa passagem estreita: perde de vista
@@ -522,7 +524,7 @@ export class MonsterBot {
           const h = g.hides.filter((h) => hyp(h, m) < 5).sort((a, b) => hyp(a, m) - hyp(b, m))[0];
           if (h && this.R() < 0.5) this.searchGoal = h;
           this.lastKnown = null;
-        } else if (g.now - (this.lkT || 0) > 8) this.lastKnown = null; // memória expira
+        } else if (g.now - (this.lkT || 0) > 5) this.lastKnown = null; // v1.3.0: memória expira antes (era 8) — quebrar a vista funciona
         else {
           if (this.mode !== 'hunt' || this.repath <= 0) {
             this.mode = 'hunt';

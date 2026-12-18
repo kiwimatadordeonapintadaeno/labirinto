@@ -342,7 +342,7 @@ export class AntMap {
 
   carvePath(arr, pts, rad) {
     for (let k = 0; k < pts.length - 1; k++) {
-      const p = pts[k], q = pts[k + 1], r = rad || (p.r + q.r) / 2;
+      const p = pts[k], q = pts[k + 1], r = rad ?? ((p.r ?? TR) + (q.r ?? TR)) / 2;
       this.carveCaps(arr, p.x, p.f + r * 0.65, p.z, q.x, q.f + r * 0.65, q.z, r, p.f, q.f);
     }
   }
@@ -465,90 +465,305 @@ export class AntMap {
           if (ix === 0 || iz === 0 || iy === 0 || ix === NX - 1 || iz === NZ - 1) F[iz * SZ + iy * SY + ix] = -1;
   }
 
+  // Frestas (só formiga) e tocas (formiga + monstro pequeno): rede de fuga
+  // frequente e TODA conectada — é um formigueiro. Cotas por andar (5 frestas
+  // + 1 toca por andar), viés para perto de objetivos (spawn/rainha/saídas/
+  // escotilha/marcos, onde os ovos costumam estar por perto) e validação no
+  // fim: fresta que não liga as duas bocas para a formiga, ou que o monstro
+  // pequeno atravessa pelo meio, é reparada ou removida (nunca vira beco).
   makeShortcuts(R) {
     this.shortcuts = [];
-    const mons = this.nodes.filter((n) => n.mon);
-    for (let t = 0, paths = 0; t < 700 && this.shortcuts.length < 6 && paths < 90; t++) {
-      const a = mons[(R() * mons.length) | 0], b = mons[(R() * mons.length) | 0];
-      const dxz = d2(a, b), dy = Math.abs(a.y - b.y), d = Math.hypot(dxz, dy);
-      if (d < 5 || d > 14 || dy > dxz * 0.7) continue;
-      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
-      if (this.shortcuts.some((s) => Math.hypot(s.x - mid.x, s.y - mid.y, s.z - mid.z) < 8)) continue;
-      let solid = 0;
-      for (let k = 1; k < 20; k++) {
-        const u = k / 20;
-        if (this.field(a.x + (b.x - a.x) * u, a.y + 0.5 + (b.y - a.y) * u, a.z + (b.z - a.z) * u) < -0.4) solid++;
-      }
-      if (solid < 9) continue;
-      paths++;
-      const p = this.findPath(a, b, false);
-      if (p) {
-        let pl = 0;
-        for (let k = 0, q = a; k < p.length; q = p[k++]) pl += Math.hypot(p[k].x - q.x, p[k].z - q.z, p[k].y - q.y);
-        if (pl < d * 1.7) continue;
-      }
-      const pts = [], steps = Math.ceil(d / 0.4), w = (R() - 0.5) * 2.5;
-      for (let s = 0; s <= steps; s++) {
-        const k = s / steps, o = Math.sin(k * Math.PI) * w;
-        pts.push({ x: a.x + (b.x - a.x) * k + ((b.z - a.z) / dxz) * o, z: a.z + (b.z - a.z) * k - ((b.x - a.x) / dxz) * o, f: a.y + (b.y - a.y) * k - 0.05 });
-      }
-      const crack = this.shortcuts.length % 2 === 1;
-      this.carvePath(this.narrowBase, pts, crack ? CRACK_R : NARROW_R);
-      this.shortcuts.push({ ...mid, pts, crack });
+    const stats = (this.shortcutStats = { attempts: 0, paths: 0, repaired: 0, removed: 0, links: 0, why: {} });
+    // âncoras de objetivo por andar
+    const anchors = [];
+    const addAnchor = (x, y, z) => anchors.push({ x, y, z, level: this.levelOf(y) });
+    addAnchor(this.spawnRoom.x, this.spawnRoom.f, this.spawnRoom.z);
+    addAnchor(this.hall.x, this.hall.f, this.hall.z); // rainha
+    addAnchor(this.monsterRoom.x, this.monsterRoom.f, this.monsterRoom.z);
+    for (const ex of this.exits || []) addAnchor(ex.x, ex.y, ex.z);
+    if (this.hatch) addAnchor(this.hatch.x, this.hatch.y, this.hatch.z);
+    for (const o of this.landmarks || []) addAnchor(o.x, o.f, o.z);
+    for (const o of this.rooms) if (o.kind === 'room') addAnchor(o.x, o.f, o.z);
+
+    const byLevel = [[], [], []];
+    for (const n of this.nodes) {
+      if (!n.mon || n.narrow) continue;
+      const L = this.levelOf(n.y);
+      if (Math.abs(n.y - LEVELS[L]) > 0.85) continue; // fora de rampa: boca no plano do andar
+      n._anchor = anchors.some((a) => a.level === L && (a.x - n.x) ** 2 + (a.z - n.z) ** 2 < 81);
+      byLevel[L].push(n);
     }
-    this.finalize();
-    this.buildNav();
-    // nós próprios ao longo de cada passagem estreita (a grade de 1 m é grossa demais para elas),
-    // só no trecho dentro da rocha; as pontas se ligam aos nós normais
+    // pares candidatos por andar, embaralhados com viés p/ perto de objetivo.
+    // Pré-computar é bem mais barato que sortear pares ao acaso (a maioria
+    // cai longe demais) e cada par é tentado uma vez só.
+    const pairLists = byLevel.map((pool) => {
+      const pairs = [];
+      for (let i = 0; i < pool.length; i++)
+        for (let j = i + 1; j < pool.length; j++) {
+          const a = pool[i], b = pool[j];
+          if (Math.abs(a.y - b.y) > 0.9) continue;
+          const ddx = a.x - b.x, ddz = a.z - b.z;
+          if (ddx > 12.5 || ddx < -12.5 || ddz > 12.5 || ddz < -12.5) continue;
+          const dxz = Math.sqrt(ddx * ddx + ddz * ddz);
+          if (dxz < 4.5 || dxz > 12.5) continue;
+          pairs.push({ a, b, dxz, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }, score: R() + (a._anchor || b._anchor ? 0.4 : 0) });
+        }
+      pairs.sort((p, q) => q.score - p.score);
+      return { pairs, at: 0 };
+    });
+
+    // boca de fresta longe de rampa: o funil perto da saída vira bolso onde
+    // o monstro grande encaixa e não sai (seed 42, rampa 0)
+    const rampPts = this.ramps.flatMap((r) => r.pts.filter((_, i) => i % 3 === 0));
+    const nearRamp = (p) => rampPts.some((q) => Math.abs(q.f - p.y) < 2 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 4.8);
+    const tryAdd = (L, crack, relax = false) => {
+      const list = pairLists[L];
+      for (let scanned = 0; list.at < list.pairs.length && scanned < 1400; scanned++) {
+        const { a, b, dxz, mid } = list.pairs[list.at++];
+        stats.attempts++;
+        if (this.shortcuts.some((s) => Math.hypot(s.x - mid.x, s.y - mid.y, s.z - mid.z) < (relax ? 4.5 : 5.8))) continue;
+        // bocas espalhadas: nada de duas fugas na mesma esquina
+        const mouthGap = relax ? 1.4 : 2.1;
+        if (this.shortcuts.some((s) => [s.a, s.b].some((e) => Math.hypot(e.x - a.x, e.y - a.y, e.z - a.z) < mouthGap || Math.hypot(e.x - b.x, e.y - b.y, e.z - b.z) < mouthGap))) continue;
+        if (nearRamp(a) || nearRamp(b)) continue;
+        // tem que furar rocha de verdade (senão é só duplicar o túnel aberto)
+        let solid = 0;
+        const solidWant = relax ? 7 : 8;
+        for (let k = 1; k < 20 && solid + (20 - k) >= solidWant; k++) {
+          const u = k / 20;
+          if (this.field(a.x + (b.x - a.x) * u, a.y + 0.5 + (b.y - a.y) * u, a.z + (b.z - a.z) * u) < -0.4) solid++;
+        }
+        if (solid < solidWant) continue;
+        // caminho curvo com boca em funil: entrar fora do centro não trava,
+        // mas o meio continua estreito demais para qualquer monstro
+        const pts = [], steps = Math.ceil(dxz / 0.4), w = (R() - 0.5) * 2.2;
+        const baseR = crack ? CRACK_R : NARROW_R, flareMax = crack ? 0.3 : 0.22;
+        for (let s = 0; s <= steps; s++) {
+          const k = s / steps, o = Math.sin(k * Math.PI) * w;
+          const endDist = Math.min(k, 1 - k) * dxz;
+          const u = clamp(1 - endDist / 1.7, 0, 1);
+          pts.push({
+            x: a.x + (b.x - a.x) * k + ((b.z - a.z) / dxz) * o,
+            z: a.z + (b.z - a.z) * k - ((b.x - a.x) / dxz) * o,
+            f: a.y + (b.y - a.y) * k - 0.05,
+            r: baseR + flareMax * u * u * (3 - 2 * u),
+          });
+        }
+        // nunca furar pilar/rainha/raiz/casca: sólido corta o campo depois e viraria beco;
+        // nem passar sobre vazio (salão/chaminé/túnel baixo): o chão da fresta some
+        if (this.solids.some((s) => pts.some((p, i) => i % 2 === 0 && segDist3(p.x, p.f + 0.4, p.z, s) < s.r + 0.5))) continue;
+        // nem cruzar rampa: o corte vira entalhe onde o monstro encaixa descendo
+        if (pts.some((p, i) => i % 2 === 0 && rampPts.some((q) => Math.abs(q.f - p.f) < 1.6 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 2.6))) continue;
+        if (pts.some((p, i) => i > 1 && i < pts.length - 2 && this.field(p.x, p.f - 0.35, p.z) > 0.25)) continue;
+        // caminho normal tem que ser bem mais longo (é atalho/fuga, não enfeite).
+        // findPath é a parte cara: orçamento global para não pesar no celular.
+        if (stats.paths >= 170) return false;
+        stats.paths++;
+        const p = this.findPath(a, b, false);
+        if (p) {
+          let pl = 0;
+          for (let k = 0, q = a; k < p.length; q = p[k++]) pl += Math.hypot(p[k].x - q.x, p[k].z - q.z, p[k].y - q.y);
+          if (pl < dxz * 1.3 && pl - dxz < 3.5) continue;
+        }
+        this.carvePath(this.narrowBase, pts);
+        const ea = { x: a.x, y: a.y, z: a.z }, eb = { x: b.x, y: b.y, z: b.z };
+        this.shortcuts.push({ ...mid, pts, crack, level: L, a: ea, b: eb, ends: [ea, eb] });
+        return true;
+      }
+      return false;
+    };
+
+    const crackCount = () => this.shortcuts.filter((s) => s.crack).length;
+    // valida tudo no mapa final; repara uma vez, senão remove e sela o meio
+    const settle = () => {
+      let repairedOnce = false;
+      for (let stage = 0; stage < 6; stage++) {
+        this.finalize();
+        this.buildNav();
+        this.buildShortcutChains();
+        const invalid = this.shortcuts.filter((sc) => !this.validateShortcut(sc));
+        if (!invalid.length) return;
+        const fixable = repairedOnce ? [] : invalid.filter((sc) => sc._why !== 'gate');
+        const doomed = invalid.filter((sc) => !fixable.includes(sc));
+        if (fixable.length) {
+          repairedOnce = true;
+          for (const sc of fixable) {
+            // reparo: estende as pontas para dentro dos túneis e alarga um fio
+            // (meio da fresta no máximo 0,57 m; a porteira é reverificada)
+            const pts = sc.pts, p0 = pts[0], p1 = pts[Math.min(2, pts.length - 1)];
+            const q0 = pts[pts.length - 1], q1 = pts[Math.max(0, pts.length - 3)];
+            pts.unshift({ x: p0.x - (p1.x - p0.x) * 0.6, z: p0.z - (p1.z - p0.z) * 0.6, f: p0.f, r: p0.r });
+            pts.push({ x: q0.x - (q1.x - q0.x) * 0.6, z: q0.z - (q1.z - q0.z) * 0.6, f: q0.f, r: q0.r });
+            for (const p of pts) p.r = Math.min(p.r + 0.02, sc.crack ? 0.87 : 0.98);
+            this.carvePath(this.narrowBase, pts);
+            stats.repaired++;
+          }
+        }
+        if (doomed.length) {
+          for (const sc of doomed) {
+            const pts = sc.pts, i0 = Math.floor(pts.length * 0.38), i1 = Math.ceil(pts.length * 0.62);
+            this.solids.push({ ax: pts[i0].x, ay: pts[i0].f + 0.35, az: pts[i0].z, bx: pts[i1].x, by: pts[i1].f + 0.35, bz: pts[i1].z, r: 0.85, kind: 'seal' });
+            stats.removed++;
+          }
+          this.shortcuts = this.shortcuts.filter((sc) => !doomed.includes(sc));
+        }
+      }
+    };
+
+    // cotas: primeiro garante fresta em todo andar, depois enche até 5/andar
+    for (let round = 0; round < 5; round++)
+      for (let L = 0; L < 3; L++) {
+        tryAdd(L, true);
+        if (round === 1) tryAdd(L, false); // 1 toca por andar (monstro pequeno também usa)
+      }
+    settle();
+    // remoção na validação ou andar pobre: completa onde der e revalida
+    const levelCount = (L) => this.shortcuts.filter((s) => s.crack && s.level === L).length;
+    for (let guard = 0; guard < 3 && (crackCount() < 13 || [0, 1, 2].some((L) => levelCount(L) < 4)); guard++) {
+      let progress = false;
+      const perLevel = [0, 1, 2].map(levelCount);
+      for (const L of [0, 1, 2].sort((u, v) => perLevel[u] - perLevel[v])) {
+        if (crackCount() >= 13 && levelCount(L) >= 4) continue;
+        if (tryAdd(L, true, true)) progress = true;
+      }
+      if (!progress) break;
+      settle();
+    }
+  }
+
+  // nós próprios ao longo de cada passagem estreita (a grade de 1 m é grossa
+  // demais para elas): cadeia completa de boca a boca, ligada aos nós normais
+  // nas bocas e onde cruza um túnel aberto
+  buildShortcutChains() {
     const regular = (x, y, z) => {
       const ix = clamp(Math.round(x / H), 0, NX - 1), iy = clamp(Math.round(y / H), 0, NY - 1), iz = clamp(Math.round(z / H), 0, NZ - 1);
       const i = iz * SZ + iy * SY + ix;
       return this.base[i] + this.noise[i] > 0.1;
     };
+    // folga igual à do movimento da formiga: o campo interpolado no meio da
+    // fresta vale ~0,18 e o limiar padrão (0,9) quebraria a cadeia no meio
     const link = (p, q) => {
-      if (this.stepOk(p, q)) p.nb.push(q.i);
-      if (this.stepOk(q, p)) q.nb.push(p.i);
+      if (this.stepOk(p, q, 0.7) && !p.nb.includes(q.i)) p.nb.push(q.i);
+      if (this.stepOk(q, p, 0.7) && !q.nb.includes(p.i)) q.nb.push(p.i);
     };
     for (const sc of this.shortcuts) {
-      let chain = [];
-      const close = () => {
-        if (chain.length >= 2)
-          for (const end of [chain[0], chain[chain.length - 1]]) {
-            let best = null, bd = 1.8;
-            for (const m of this.nodes) {
-              if (m.chain || Math.abs(m.y - end.y) > 0.9) continue;
-              const d = Math.hypot(m.x - end.x, m.z - end.z);
-              if (d < bd && this.stepOk(m, end) && this.stepOk(end, m)) { bd = d; best = m; }
-            }
-            if (best) link(best, end);
-          }
-        chain = [];
+      const pts = sc.pts;
+      // bocas visuais: onde a passagem sai do túnel aberto e entra na rocha
+      const mouthAt = (fromStart) => {
+        const idxs = fromStart ? pts.map((_, i) => i) : pts.map((_, i) => pts.length - 1 - i);
+        let mi = idxs[Math.min(1, idxs.length - 1)];
+        for (const i of idxs) if (!regular(pts[i].x, pts[i].f + 0.36, pts[i].z)) { mi = i; break; }
+        const p = pts[mi], q = pts[clamp(mi + (fromStart ? 2 : -2), 0, pts.length - 1)];
+        const l = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+        return { x: p.x, y: p.f, z: p.z, dx: (q.x - p.x) / l, dz: (q.z - p.z) / l };
       };
-      for (const p of sc.pts) {
-        if (regular(p.x, p.f + NARROW_R * 0.65, p.z)) { close(); continue; }
-        const last = chain[chain.length - 1];
-        if (last && Math.hypot(p.x - last.x, p.z - last.z) < 0.45) continue;
-        const y = this.floorNear(p.x, p.z, p.f + 0.3, 0.6, 0.8);
-        if (y === null) { close(); continue; }
-        const n = { i: this.nodes.length, x: p.x, y, z: p.z, cx: clamp(Math.floor(p.x), 0, SIZE - 1), cz: clamp(Math.floor(p.z), 0, SIZE - 1), ant: true, mon: false, sz: 0, narrow: true, nb: [], chain: true, crack: sc.crack };
+      sc.mouths = [mouthAt(true), mouthAt(false)];
+      sc.chain = [];
+      for (const p of pts) {
+        const y = clamp(this.floorNear(p.x, p.z, p.f + 0.3, 0.6, 0.9) ?? p.f, p.f - 0.55, p.f + 0.55);
+        const n = { i: this.nodes.length, x: p.x, y, z: p.z, cx: clamp(Math.floor(p.x), 0, SIZE - 1), cz: clamp(Math.floor(p.z), 0, SIZE - 1), ant: true, mon: false, sz: 0, narrow: !!sc.crack, nb: [], chain: true, crack: sc.crack };
         this.nodes.push(n);
         this.cols[n.cz * SIZE + n.cx].push(n);
-        if (last) link(last, n);
-        chain.push(n);
+        sc.chain.push(n.i);
       }
-      close();
+      for (let i = 0; i + 1 < sc.chain.length; i++) link(this.nodes[sc.chain[i]], this.nodes[sc.chain[i + 1]]);
+      // liga nos nós normais perto das bocas e de cruzamentos com túnel aberto
+      sc.chain.forEach((ni, idx) => {
+        const n = this.nodes[ni], p = pts[idx];
+        if (idx > 1 && idx < sc.chain.length - 2 && !regular(p.x, p.f + 0.36, p.z)) return;
+        const cands = [];
+        for (let dz = -2; dz <= 2; dz++)
+          for (let dx = -2; dx <= 2; dx++) {
+            const X = n.cx + dx, Z = n.cz + dz;
+            if (X < 0 || Z < 0 || X >= SIZE || Z >= SIZE) continue;
+            for (const m of this.cols[Z * SIZE + X]) {
+              if (m.chain || Math.abs(m.y - n.y) > 0.95) continue;
+              const d = Math.hypot(m.x - n.x, m.z - n.z);
+              if (d < 1.7) cands.push({ m, d });
+            }
+          }
+        cands.sort((u, v) => u.d - v.d);
+        for (const { m } of cands.slice(0, 3)) link(m, n);
+      });
     }
-    // marcar nós das passagens estreitas
-    // toca: monstro pequeno passa; fresta: só formiga
+    // toca: monstro pequeno passa; fresta: só formiga (sz 0 sempre)
     for (const n of this.nodes) {
       if (!n.chain) continue;
       n.sz = n.crack ? 0 : this.walkable(n.x, n.y, n.z, MON_R, true, 1, 2) ? 2 : this.walkable(n.x, n.y, n.z, MON_R, true, 0.9, 1) ? 1 : 0;
       n.narrow = n.sz === 0;
       n.mon = n.sz >= (this.monCls || 2);
     }
-    for (const n of this.nodes)
-      if (!n.mon && n.ant && !n.chain)
-        n.narrow = this.shortcuts.some((s) => s.crack && s.pts.some((p) => Math.hypot(p.x - n.x, p.z - n.z) < 1 && Math.abs(p.f - n.y) < 1));
+    for (const n of this.nodes) if (!n.chain) n.narrow = false;
+    for (const sc of this.shortcuts) {
+      if (!sc.crack) continue;
+      for (const p of sc.pts) {
+        const cx = clamp(Math.floor(p.x), 0, SIZE - 1), cz = clamp(Math.floor(p.z), 0, SIZE - 1);
+        for (let dz = -1; dz <= 1; dz++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const X = cx + dx, Z = cz + dz;
+            if (X < 0 || Z < 0 || X >= SIZE || Z >= SIZE) continue;
+            for (const n of this.cols[Z * SIZE + X])
+              if (!n.mon && n.ant && !n.chain && Math.abs(p.f - n.y) < 1 && (p.x - n.x) ** 2 + (p.z - n.z) ** 2 < 1) n.narrow = true;
+          }
+      }
+    }
+  }
+
+  // garantia sem beco: a cadeia liga as duas bocas nos dois sentidos, a
+  // formiga cabe fisicamente em todo o trecho e (na fresta) o monstro
+  // pequeno é barrado no meio. Elo de navegação faltando mas com espaço
+  // físico é forjado aqui (reparo barato); o resto invalida a passagem.
+  validateShortcut(sc) {
+    const chain = sc.chain;
+    const fail = (why) => { sc._why = why; const w = this.shortcutStats.why; w[why] = (w[why] || 0) + 1; return false; };
+    if (!chain || chain.length < 3) return fail('chain');
+    for (let i = 0; i + 1 < chain.length; i++) {
+      const p = this.nodes[chain[i]], q = this.nodes[chain[i + 1]];
+      for (const [u, v] of [[p, q], [q, p]]) {
+        if (u.nb.includes(v.i)) continue;
+        const mx = (p.x + q.x) / 2, mz = (p.z + q.z) / 2;
+        const f = this.floorNear(mx, mz, (p.y + q.y) / 2 + 0.2, 0.6, 1.0);
+        if (f === null) return fail('linkFloorNull');
+        if (f < (p.y + q.y) / 2 - 0.8) return fail('linkFloorLow');
+        if (Math.abs(p.y - q.y) >= 0.8) return fail('linkDy');
+        if (!this.walkable(mx, f, mz, ANT_R, false, 0.7)) return fail('linkWalk');
+        u.nb.push(v.i);
+        this.shortcutStats.links++;
+      }
+    }
+    // as pontas da cadeia têm que encostar na rede normal (senão é ilha)
+    for (const ni of [chain[0], chain[chain.length - 1]]) {
+      const n = this.nodes[ni];
+      if (n.nb.some((j) => !this.nodes[j].chain)) continue;
+      const m = this.nearestNode(n.x, n.y, n.z, 'mon', 2);
+      if (!m || Math.hypot(m.x - n.x, m.z - n.z) > 2.2) return fail('island');
+      const mx = (m.x + n.x) / 2, mz = (m.z + n.z) / 2;
+      const f = this.floorNear(mx, mz, (m.y + n.y) / 2 + 0.2, 0.6, 0.9);
+      if (f === null || !this.walkable(mx, f, mz, ANT_R, false, 0.7)) return fail('islandWalk');
+      if (!n.nb.includes(m.i)) n.nb.push(m.i);
+      if (!m.nb.includes(n.i)) m.nb.push(n.i);
+      this.shortcutStats.links++;
+    }
+    // corpo da formiga cabe no trecho inteiro (não só na navegação)
+    for (const p of sc.pts) {
+      const f = this.floorNear(p.x, p.z, p.f + 0.35, 0.7, 1.0);
+      if (f === null || !this.walkable(p.x, f, p.z, ANT_R, false, 0.7)) return fail('body');
+    }
+    if (sc.crack) {
+      // porteira no meio: a maioria das amostras centrais barra o monstro
+      // pequeno (cruzamento com outro túnel pode liberar uma ou outra)
+      const pts = sc.pts, i0 = Math.floor(pts.length * 0.3), i1 = Math.ceil(pts.length * 0.7);
+      let blocked = 0, total = 0, run = 0, bestRun = 0;
+      for (let i = i0; i < i1; i++) {
+        const p = pts[i];
+        const f = this.floorNear(p.x, p.z, p.f + 0.35, 0.7, 1.0) ?? p.f;
+        total++;
+        if (!this.walkable(p.x, f, p.z, MON_R, true, 1, 1)) { blocked++; bestRun = Math.max(bestRun, ++run); }
+        else run = 0;
+      }
+      if (blocked < 3 || blocked < total * 0.5 || bestRun < 3) return fail('gate');
+    }
+    return true;
   }
 
   // porte do monstro da partida: muda onde ele cabe
@@ -701,13 +916,13 @@ export class AntMap {
         }
   }
 
-  stepOk(a, b) {
+  stepOk(a, b, slack = 0.9) {
     let y = a.y;
     for (let k = 1; k <= 5; k++) {
       const t = k / 5, f = this.floorNear(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, y);
       if (f === null) return false;
       // a formiga (a menor) tem que caber em todo o trecho
-      if (!this.walkable(a.x + (b.x - a.x) * t, f, a.z + (b.z - a.z) * t, ANT_R, false, 0.9)) return false;
+      if (!this.walkable(a.x + (b.x - a.x) * t, f, a.z + (b.z - a.z) * t, ANT_R, false, slack)) return false;
       y = f;
     }
     return Math.abs(y - b.y) < 0.3;
@@ -1083,44 +1298,101 @@ export class AntMap {
     if (this.hatch) glow(this.hatch.x, this.hatch.y + 0.8, this.hatch.z, 0xffb04a, 1.8, 0.22);
     themeDecor(this, scene, R, this.theme, glow, density);
 
-    // frestas (só formiga): triangulinhos violeta discretos — forma, não só cor
-    const dotGeo = new THREE.CircleGeometry(0.07, 3);
-    dotGeo.rotateX(-Math.PI / 2);
-    inst(dotGeo, new THREE.MeshBasicMaterial({ color: 0x9a7ad8, transparent: true, opacity: settings?.colorblind ? 0.8 : 0.5 }), 700, (put) => {
-      for (const n of nodes) {
-        if (!n.narrow) continue;
-        for (let k = 0; k < 4; k++) {
-          const x = n.x + (R() - 0.5), z = n.z + (R() - 0.5);
-          const y = this.floorNear(x, z, n.y);
-          if (y === null) continue;
-          dummy.position.set(x, y + 0.02, z);
-          dummy.rotation.set(0, R() * 6, 0);
-          const k2 = 0.6 + R() * 0.8;
-          dummy.scale.set(k2, 1, k2);
+    // Bocas de fuga legíveis de relance (fugindo não dá tempo de procurar):
+    // arco de fungo brilhante sobre a abertura + setas no chão apontando para
+    // dentro. Fresta = violeta/triângulo (só formiga); toca = âmbar/anel
+    // (monstro pequeno também passa). Sem luz real nova: emissivo básico +
+    // sprite discreto; a qualidade reduz pontos do arco, nunca bocas marcadas.
+    const mouths = [];
+    for (const sc of this.shortcuts || [])
+      for (const m of sc.mouths || []) mouths.push({ ...m, crack: sc.crack });
+    const perArc = density < 0.45 ? 5 : 7;
+    const arcMesh = (crack, color) => {
+      const list = mouths.filter((m) => m.crack === crack);
+      if (!list.length) return;
+      const im = new THREE.InstancedMesh(
+        new THREE.SphereGeometry(0.075, 8, 6),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: settings?.colorblind ? 0.95 : 0.85 }),
+        list.length * perArc,
+      );
+      let n = 0;
+      for (const m of list) {
+        const px = -m.dz, pz = m.dx; // perpendicular à entrada
+        const cx = m.x - m.dx * 0.3, cz = m.z - m.dz * 0.3; // um passo fora da rocha
+        for (let k = 0; k < perArc; k++) {
+          const ang = (k / (perArc - 1)) * Math.PI;
+          dummy.position.set(cx + px * Math.cos(ang) * 0.8, m.y + 0.06 + Math.sin(ang) * 0.98, cz + pz * Math.cos(ang) * 0.8);
+          dummy.rotation.set(0, 0, 0);
+          const s = 0.8 + Math.sin(ang) * 0.45;
+          dummy.scale.set(s, s, s);
           dummy.updateMatrix();
-          put(dummy.matrix);
+          im.setMatrixAt(n++, dummy.matrix);
         }
+        if (crack && density >= 0.3) glow(cx, m.y + 0.55, cz, 0x9a7ad8, 1.5, 0.16);
       }
-    });
+      im.count = n;
+      im.computeBoundingSphere();
+      scene.add(im);
+    };
+    arcMesh(true, 0xc4a6ff);
+    arcMesh(false, 0xffc46b);
 
-    // tocas (formiga e monstro pequeno): anéis âmbar — forma diferente da fresta
-    const ringGeo = new THREE.RingGeometry(0.045, 0.085, 10);
-    ringGeo.rotateX(-Math.PI / 2);
-    inst(ringGeo, new THREE.MeshBasicMaterial({ color: 0xd89a3a, transparent: true, opacity: settings?.colorblind ? 0.85 : 0.55, side: THREE.DoubleSide }), 500, (put) => {
-      for (const n of nodes) {
-        if (!n.chain || n.narrow) continue;
+    // setas no chão levando à boca da fresta (cheiro de fuga no piso)
+    {
+      const list = mouths.filter((m) => m.crack);
+      const triGeo = new THREE.CircleGeometry(0.17, 3);
+      triGeo.rotateX(-Math.PI / 2); // ponta em +x
+      const im = new THREE.InstancedMesh(triGeo, new THREE.MeshBasicMaterial({ color: 0x9a7ad8, transparent: true, opacity: settings?.colorblind ? 0.9 : 0.7, side: THREE.DoubleSide }), Math.max(1, list.length * 3));
+      let n = 0;
+      for (const m of list)
         for (let k = 0; k < 3; k++) {
-          const x = n.x + (R() - 0.5) * 0.8, z = n.z + (R() - 0.5) * 0.8;
-          const y = this.floorNear(x, z, n.y);
+          const x = m.x - m.dx * (0.65 + k * 0.45), z = m.z - m.dz * (0.65 + k * 0.45);
+          const y = this.floorNear(x, z, m.y + 0.3, 0.7, 1.0);
           if (y === null) continue;
-          dummy.position.set(x, y + 0.02, z);
-          dummy.rotation.set(0, R() * 6, 0);
-          dummy.scale.set(0.8, 1, 0.8);
+          dummy.position.set(x, y + 0.03, z);
+          dummy.rotation.set(0, -Math.atan2(m.dz, m.dx), 0);
+          const s = 1 - k * 0.18;
+          dummy.scale.set(s, 1, s);
           dummy.updateMatrix();
-          put(dummy.matrix);
+          im.setMatrixAt(n++, dummy.matrix);
         }
-      }
-    });
+      im.count = n;
+      im.computeBoundingSphere();
+      scene.add(im);
+    }
+
+    // trilha esparsa dentro da passagem: confirma que continua (sem beco)
+    {
+      const step = density < 0.45 ? 4 : 3;
+      const trail = (crack, geo, mat) => {
+        const spots = [];
+        for (const sc of this.shortcuts || []) {
+          if (sc.crack !== crack) continue;
+          for (let i = 2; i < sc.pts.length - 2; i += step) spots.push(sc.pts[i]);
+        }
+        if (!spots.length) return;
+        const im = new THREE.InstancedMesh(geo, mat, spots.length);
+        let n = 0;
+        for (const p of spots) {
+          const y = this.floorNear(p.x, p.z, p.f + 0.3, 0.6, 0.9);
+          if (y === null) continue;
+          dummy.position.set(p.x + (R() - 0.5) * 0.3, y + 0.02, p.z + (R() - 0.5) * 0.3);
+          dummy.rotation.set(0, R() * 6, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          im.setMatrixAt(n++, dummy.matrix);
+        }
+        im.count = n;
+        im.computeBoundingSphere();
+        scene.add(im);
+      };
+      const dotGeo = new THREE.CircleGeometry(0.07, 3);
+      dotGeo.rotateX(-Math.PI / 2);
+      trail(true, dotGeo, new THREE.MeshBasicMaterial({ color: 0x9a7ad8, transparent: true, opacity: settings?.colorblind ? 0.85 : 0.55, side: THREE.DoubleSide }));
+      const ringGeo = new THREE.RingGeometry(0.045, 0.085, 10);
+      ringGeo.rotateX(-Math.PI / 2);
+      trail(false, ringGeo, new THREE.MeshBasicMaterial({ color: 0xd89a3a, transparent: true, opacity: settings?.colorblind ? 0.85 : 0.55, side: THREE.DoubleSide }));
+    }
 
     // pedaços de folha: montes no depósito, alguns espalhados
     const leafGeo = new THREE.CircleGeometry(0.16, 3);

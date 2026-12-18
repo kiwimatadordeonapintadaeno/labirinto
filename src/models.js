@@ -58,6 +58,18 @@ const SHADOW_GEO = new THREE.CircleGeometry(1, 20);
 SHADOW_GEO.rotateX(-Math.PI / 2);
 const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 
+// easing natural do golpe: antecipação rápida, golpe que acelera, retorno suave
+export const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+export const easeInQuad = (t) => t * t;
+export function attackCurve(t) {
+  if (t < 0 || t > 1) return { wind: 0, strike: 0 };
+  if (t < 0.32) return { wind: easeOutCubic(t / 0.32), strike: 0 };
+  const u = (t - 0.32) / 0.68;
+  // sobe acelerando até ~45% e volta desacelerando (sem seno linear)
+  const strike = u < 0.45 ? easeInQuad(u / 0.45) : 1 - easeOutCubic((u - 0.45) / 0.55);
+  return { wind: 1 - easeOutCubic(Math.min(u / 0.3, 1)), strike };
+}
+
 function finish(root, body, legs, extra = {}) {
   const shadow = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT);
   const sr = extra.shadow ?? 0.5;
@@ -75,7 +87,7 @@ function finish(root, body, legs, extra = {}) {
     root, body, legs, antennae, shadow, walk: 0, time: 0, attackT: -1, ...extra,
     // pose de ataque legível: t 0..1 (prepara puxando p/ trás, golpeia, volta)
     setAttack(t) { this.attackT = t; },
-    animate(dt, speed, stride = 7, amp = 0.4, attackT) {
+    animate(dt, speed, stride = 7, amp = 0.4, attackT, attackSide = -1, reduceFx = false, combo = 0) {
       if (attackT !== undefined) this.attackT = attackT;
       this.time += dt;
       this.walk += dt * speed * stride;
@@ -98,20 +110,85 @@ function finish(root, body, legs, extra = {}) {
         extra.head.rotation.y = Math.sin(this.time * 0.9 + (extra.phase || 0)) * 0.14 * idle;
         extra.head.rotation.x = Math.sin(this.time * 1.7) * 0.05 * idle - moving * 0.06;
       }
-      // ataque: windup (0..0.35 puxa p/ trás/cima), golpe (0.35..0.6), volta
-      const t = this.attackT;
-      let wind = 0, strike = 0;
-      if (t >= 0 && t <= 1) {
-        if (t < 0.35) wind = Math.sin((t / 0.35) * Math.PI * 0.5);
-        else strike = Math.sin(((t - 0.35) / 0.65) * Math.PI);
-      }
-      const pose = strike - wind * 0.55; // negativo = preparando
-      body.rotation.x = -pose * 0.16;
+      // ataque em combo (v1.3.0): lado alterna a cada golpe; braço ativo
+      // golpeia, o outro faz contrapeso; corpo gira/inclina para o lado.
+      const { wind, strike } = attackCurve(this.attackT);
+      const side = attackSide < 0 ? -1 : 1;
+      const finisher = combo >= 2; // 3º golpe do combo: os dois lados juntos
+      const ampFx = (reduceFx ? 0.45 : 1) * (finisher ? 1.35 : 1);
+      const pose = strike - wind * 0.55;
+      body.rotation.x = -pose * 0.16 * ampFx;
+      body.rotation.y = side * (strike * 0.2 - wind * 0.1) * ampFx;
+      body.rotation.z = side * pose * 0.1 * ampFx;
       body.position.z = -pose * 0.09;
-      if (extra.arms) extra.arms.forEach((a, i) => { a.rotation.x = -wind * 0.75 + strike * 1.15; a.rotation.y = (i ? -1 : 1) * wind * 0.18; });
-      if (extra.tail) extra.tail.rotation.x = wind * 0.4 - strike * 0.55;
-      if (extra.hind) extra.hind.forEach((h) => { h.rotation.x = wind * 0.35 - strike * 0.7; });
-      if (extra.head) extra.head.rotation.x += wind * 0.22 - strike * 0.3;
+      body.position.x = side * strike * 0.05 * ampFx;
+      if (extra.arms) extra.arms.forEach((a, i) => {
+        const armSide = i ? 1 : -1;
+        const active = armSide === side;
+        const k = finisher ? 1 : active ? 1 : 0.32; // contrapeso; no finalizador os dois golpeiam
+        a.rotation.x = (-wind * 0.8 + strike * (active || finisher ? 1.3 : 0.45)) * ampFx;
+        a.rotation.y = armSide * (wind * 0.22 - strike * (finisher ? 0.55 : active ? 0.4 : 0.08)) * ampFx; // finalizador cruza para dentro
+        a.rotation.z = armSide * strike * 0.18 * k * ampFx;
+      });
+      if (extra.tail) { extra.tail.rotation.x = wind * 0.4 - strike * 0.55; extra.tail.rotation.y = side * strike * 0.3 * ampFx; }
+      if (extra.hind) extra.hind.forEach((h, i) => { const k = (i ? 1 : -1) === side ? 1 : 0.5; h.rotation.x = wind * 0.35 - strike * 0.7 * k; });
+      if (extra.head) { extra.head.rotation.x += wind * 0.22 - strike * 0.3; extra.head.rotation.y += side * strike * 0.16 * ampFx; }
+      // tempero por espécie (combo próprio de cada monstro)
+      if (extra.kind === 'sapo') { body.position.y -= strike * (finisher ? 0.16 : 0.09) * ampFx; body.rotation.z += side * strike * 0.06 * ampFx; }
+      else if (extra.kind === 'vespa') { body.position.y -= strike * (finisher ? 0.3 : 0.18) * ampFx; body.rotation.x -= strike * 0.12 * ampFx; }
+      else if (extra.kind === 'grilo' && finisher && extra.hind) extra.hind.forEach((h) => { h.rotation.x -= strike * 0.5 * ampFx; });
+      else if (extra.kind === 'escorpiao' && finisher && extra.tail) extra.tail.rotation.x -= strike * 0.45 * ampFx;
+      else if (extra.kind === 'aranha') { body.position.y -= strike * 0.07 * ampFx; }
+      // lacraia: follow-the-leader — segmentos seguem o caminho da cabeça
+      if (extra.segments) {
+        const px = root.position.x, pz = root.position.z, yaw = root.rotation.y;
+        if (!this.trail) {
+          this.trail = Array.from({ length: 72 }, () => ({ x: px, z: pz, yaw }));
+          this.trailHead = 0; this.trailN = 1;
+        }
+        const last = this.trail[this.trailHead];
+        const movedD = Math.hypot(px - last.x, pz - last.z);
+        if (movedD > 3) { // teleporte/respawn: reinicia o rastro
+          for (const t of this.trail) { t.x = px; t.z = pz; t.yaw = yaw; }
+          this.trailN = 1;
+        } else if (movedD > 0.09) {
+          this.trailHead = (this.trailHead + 1) % this.trail.length;
+          const t = this.trail[this.trailHead];
+          t.x = px; t.z = pz; t.yaw = yaw;
+          this.trailN = Math.min(this.trailN + 1, this.trail.length);
+        }
+        const cy = Math.cos(-yaw), sy = Math.sin(-yaw);
+        for (let si = 0; si < extra.segments.length; si++) {
+          const seg = extra.segments[si];
+          if (seg.head) {
+            seg.g.position.x = side * strike * 0.14 * ampFx; // varredura da cabeça no golpe
+            seg.g.rotation.y = side * strike * 0.35 * ampFx;
+            continue;
+          }
+          // ponto do rastro a `back` metros atrás da cabeça
+          let need = seg.back, ax = px, az = pz, ayaw = yaw, found = false;
+          for (let k = 0; k < this.trailN - 1; k++) {
+            const a = this.trail[(this.trailHead - k + this.trail.length * 2) % this.trail.length];
+            const b = this.trail[(this.trailHead - k - 1 + this.trail.length * 2) % this.trail.length];
+            const d = Math.hypot(a.x - b.x, a.z - b.z);
+            if (need <= d) {
+              const u = d > 0 ? need / d : 0;
+              ax = a.x + (b.x - a.x) * u; az = a.z + (b.z - a.z) * u; ayaw = b.yaw;
+              found = true; break;
+            }
+            need -= d; ax = b.x; az = b.z; ayaw = b.yaw;
+          }
+          const dx = ax - px, dz = az - pz;
+          const lx = dx * cy - dz * sy, lz = -dx * sy + dz * cy;
+          const wave = Math.sin(this.walk * 1.6 - si * 0.95) * 0.045 * moving * (reduceFx ? 0.4 : 1);
+          seg.g.position.x = (found || this.trailN > 2 ? lx : 0) + wave + side * strike * 0.05 * Math.sin(si * 0.7) * ampFx;
+          seg.g.position.z = found || this.trailN > 2 ? lz : seg.z;
+          let dy = ayaw - yaw;
+          while (dy > Math.PI) dy -= Math.PI * 2;
+          while (dy < -Math.PI) dy += Math.PI * 2;
+          seg.g.rotation.y = dy * 0.85;
+        }
+      }
     },
   };
 }
@@ -192,16 +269,20 @@ function makeSpider() {
   [[0.07, 0.92, 0.05], [0.18, 0.88, 0.04], [0.1, 0.8, 0.035], [0.22, 0.78, 0.03]].forEach(([x, y, r]) => {
     for (const s of [-1, 1]) blob(eye, V(s * x, y, -0.47), [r, r, r], body);
   });
-  const legs = [];
+  const legs = [], arms = [];
   for (const s of [-1, 1]) {
-    seg(black, V(s * 0.1, 0.62, -0.42), V(s * 0.08, 0.35, -0.6), 0.07, body);
-    seg(mat(0x0a0806), V(s * 0.08, 0.36, -0.6), V(s * 0.04, 0.2, -0.62), 0.04, body, true);
+    const fang = new THREE.Group();
+    fang.position.set(s * 0.1, 0.62, -0.42);
+    seg(black, V(0, 0, 0), V(-s * 0.02, -0.27, -0.18), 0.07, fang);
+    seg(mat(0x0a0806), V(-s * 0.02, -0.26, -0.18), V(-s * 0.06, -0.42, -0.2), 0.04, fang, true);
+    body.add(fang);
+    arms.push(fang);
     for (let i = 0; i < 4; i++) {
       const dz = -0.95 + i * 0.62;
       leg(hair, V(s * 0.3, 0.7, -0.25 + i * 0.16), [V(s * 0.75, 0.75, dz * 0.6), V(s * 1.4, -0.7, dz * 1.3)], 0.072, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
     }
   }
-  return finish(root, body, legs, { shadow: 0.95, shadowZ: 1.15 });
+  return finish(root, body, legs, { arms, kind: 'aranha', shadow: 0.95, shadowZ: 1.15 });
 }
 
 // ---------- LOUVA-A-DEUS ----------
@@ -220,7 +301,7 @@ function makeMantis() {
   body.add(head);
   blob(green, V(0, 0, 0), [0.2, 0.12, 0.1], head);
   seg(green, V(0, -0.02, -0.02), V(0, -0.2, -0.06), 0.07, head, true);
-  const eye = mat(0xd8f080, { emissive: 0x88a020, emissiveIntensity: 1.2, roughness: 0.15 });
+  const eye = mat(0xff2812, { emissive: 0xff1806, emissiveIntensity: 2.4, roughness: 0.15 }); // v1.3.0: olho vermelho
   const legs = [], arms = [], antennae = [];
   for (const s of [-1, 1]) {
     blob(eye, V(s * 0.17, 0.04, 0), [0.09, 0.1, 0.09], head);
@@ -236,7 +317,7 @@ function makeMantis() {
       leg(dark, V(s * 0.07, 0.78, k), [V(s * 0.45, 0.25, dz * 0.6), V(s * 0.78, -0.78, dz)], 0.04, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
     });
   }
-  return finish(root, body, legs, { arms, head, antennae, shadow: 0.55, shadowZ: 1.3 });
+  return finish(root, body, legs, { arms, head, antennae, kind: 'louva', shadow: 0.55, shadowZ: 1.3 });
 }
 
 // ---------- SAPO ----------
@@ -270,7 +351,7 @@ function makeFrog() {
   blob(belly, V(0, 0.48, -0.15), [0.6, 0.38, 0.78], body);
   blob(dark, V(0, 0.76, -1.0), [0.5, 0.025, 0.07], body);
   [[0.2, 1.05, 0.3, 0.15], [-0.3, 1.0, 0.55, 0.12], [0.35, 0.95, 0.75, 0.1], [-0.1, 1.15, -0.05, 0.11]].forEach(([x, y, z, r]) => blob(dark, V(x, y, z), [r, r * 0.4, r], body));
-  const iris = mat(0xe8b030, { emissive: 0x8a5a00, emissiveIntensity: 1.3, roughness: 0.1 });
+  const iris = mat(0xff2812, { emissive: 0xff1806, emissiveIntensity: 2.4, roughness: 0.1 }); // v1.3.0: olho vermelho
   const legs = [];
   for (const s of [-1, 1]) {
     blob(skin, V(s * 0.36, 1.12, -0.62), [0.2, 0.2, 0.2], body);
@@ -283,7 +364,7 @@ function makeFrog() {
   const tongue = tongueMesh();
   tongue.position.set(0, 0.76, -1.0);
   body.add(tongue);
-  return finish(root, body, legs, { tongue, shadow: 0.85, shadowZ: 1.2 });
+  return finish(root, body, legs, { tongue, kind: 'sapo', shadow: 0.85, shadowZ: 1.2 });
 }
 
 // ---------- GRILO ----------
@@ -299,7 +380,7 @@ function makeCricket() {
   blob(brown, V(0, 0.68, -0.72), [0.3, 0.3, 0.27], body);
   const legs = [], hind = [], antennae = [];
   for (const s of [-1, 1]) {
-    blob(mat(0x0a0604, { roughness: 0.05, emissive: 0x201000 }), V(s * 0.22, 0.78, -0.85), [0.07, 0.09, 0.07], body);
+    blob(mat(0xff2812, { roughness: 0.05, emissive: 0xff1806, emissiveIntensity: 2.2 }), V(s * 0.22, 0.78, -0.85), [0.07, 0.09, 0.07], body);
     antenna(leg2, [V(s * 0.08, 0.9, -0.92), V(s * 0.5, 1.42, -1.6), V(s * 0.92, 1.12, -2.6)], 0.015, body, antennae, s);
     seg(leg2, V(s * 0.06, 0.55, 0.9), V(s * 0.25, 0.75, 1.5), 0.02, body, true);
     const h = new THREE.Group();
@@ -312,36 +393,47 @@ function makeCricket() {
       leg(leg2, V(s * 0.25, 0.55, k), [V(s * 0.3, 0.1, -0.2 + i * 0.2), V(s * 0.5, -0.55, -0.35 + i * 0.4)], 0.045, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
     });
   }
-  return finish(root, body, legs, { hind, antennae, shadow: 0.62, shadowZ: 1.5 });
+  return finish(root, body, legs, { hind, antennae, kind: 'grilo', shadow: 0.62, shadowZ: 1.5 });
 }
 
 // ---------- LACRAIA ----------
+// Corpo segmentado de verdade: cada segmento é um grupo próprio e, no
+// animate(), segue o caminho que a cabeça fez (follow-the-leader com
+// histórico circular de posições — sem alocação por frame).
 function makeCentipede() {
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
   const shell = mat(0x8a2a14, { roughness: 0.3, metalness: 0.2 });
   const band = mat(0x2a0e06, { roughness: 0.4 });
   const legM = mat(0xd88a3a, { roughness: 0.5 });
-  const legs = [];
+  const legs = [], segments = [];
   const N = 11;
   for (let i = 0; i < N; i++) {
     const z = -0.7 + i * 0.32, k = 1 - i / (N * 1.6);
-    blob(i % 2 ? band : shell, V(0, 0.32, z), [0.32 * k, 0.16 * k, 0.2], body);
-    for (const s of [-1, 1]) leg(legM, V(s * 0.25 * k, 0.3, z), [V(s * 0.35, 0.05, -0.05), V(s * 0.55, -0.3, -0.1)], 0.034, body, legs, (i % 2) * Math.PI + (s > 0 ? Math.PI / 2 : 0));
+    const g = new THREE.Group();
+    g.position.set(0, 0, z);
+    body.add(g);
+    blob(i % 2 ? band : shell, V(0, 0.32, 0), [0.32 * k, 0.16 * k, 0.2], g);
+    for (const s of [-1, 1]) leg(legM, V(s * 0.25 * k, 0.3, 0), [V(s * 0.35, 0.05, -0.05), V(s * 0.55, -0.3, -0.1)], 0.034, g, legs, (i % 2) * Math.PI + (s > 0 ? Math.PI / 2 : 0));
+    segments.push({ g, z, back: 0.3 + i * 0.32 });
   }
-  // cabeça com garras venenosas e antenas
-  blob(shell, V(0, 0.34, -1.0), [0.3, 0.15, 0.22], body);
+  // cabeça com garras venenosas e antenas (guia o corpo)
+  const head = new THREE.Group();
+  head.position.set(0, 0, -1.0);
+  body.add(head);
+  blob(shell, V(0, 0.34, 0), [0.3, 0.15, 0.22], head);
   const arms = [], antennae = [];
   for (const s of [-1, 1]) {
     const f = new THREE.Group();
-    f.position.set(s * 0.16, 0.26, -1.15);
+    f.position.set(s * 0.16, 0.26, -0.15);
     chain(mat(0x1a0804, { roughness: 0.2 }), [V(0, 0, 0), V(s * 0.12, 0, -0.18), V(-s * 0.06, 0, -0.32)], 0.04, f, true);
-    body.add(f);
+    head.add(f);
     arms.push(f);
-    antenna(legM, [V(s * 0.08, 0.42, -1.15), V(s * 0.3, 0.72, -1.5), V(s * 0.52, 0.62, -2.0)], 0.015, body, antennae, s);
-    blob(mat(0x000000, { emissive: 0x401000 }), V(s * 0.17, 0.42, -1.12), [0.04, 0.04, 0.04], body);
+    antenna(legM, [V(s * 0.08, 0.42, -0.15), V(s * 0.3, 0.72, -0.5), V(s * 0.52, 0.62, -1.0)], 0.015, head, antennae, s);
+    blob(mat(0xff2812, { emissive: 0xff1806, emissiveIntensity: 2.4 }), V(s * 0.17, 0.42, -0.12), [0.045, 0.045, 0.045], head);
   }
-  return finish(root, body, legs, { arms, antennae, shadow: 0.55, shadowZ: 2.6 });
+  segments.unshift({ g: head, z: -1.0, back: 0, head: true });
+  return finish(root, body, legs, { arms, antennae, head, segments, kind: 'lacraia', shadow: 0.55, shadowZ: 2.6 });
 }
 
 // ---------- VESPA ----------
@@ -355,7 +447,7 @@ function makeWasp() {
   seg(black, V(0, 1.06, 1.0), V(0, 0.98, 1.3), 0.05, body, true);
   blob(black, V(0, 1.25, -0.15), [0.24, 0.22, 0.3], body);
   blob(yellow, V(0, 1.3, -0.62), [0.22, 0.24, 0.18], body);
-  const eye = mat(0x301008, { emissive: 0x501000, emissiveIntensity: 0.8, roughness: 0.1 });
+  const eye = mat(0xff2812, { emissive: 0xff1806, emissiveIntensity: 2.4, roughness: 0.1 }); // v1.3.0: olho vermelho
   const legs = [], wings = [], antennae = [];
   const wingM = mat(0xd8e8ff, { transparent: true, opacity: 0.35, roughness: 0.1, side: THREE.DoubleSide });
   for (const s of [-1, 1]) {
@@ -370,7 +462,7 @@ function makeWasp() {
     wings.push(w);
     [-0.3, -0.1, 0.1].forEach((k, i) => leg(black, V(s * 0.12, 1.05, k), [V(s * 0.25, -0.3, -0.05), V(s * 0.3, -0.7, 0.15)], 0.028, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI));
   }
-  return finish(root, body, legs, { wings, antennae, hover: true, shadow: 0.5, shadowZ: 1.4 });
+  return finish(root, body, legs, { wings, antennae, hover: true, kind: 'vespa', shadow: 0.5, shadowZ: 1.4 });
 }
 
 // ---------- ESCORPIÃO ----------
@@ -403,7 +495,7 @@ function makeScorpion() {
     arms.push(a);
     for (let i = 0; i < 4; i++) leg(dark, V(s * 0.35, 0.4, -0.3 + i * 0.22), [V(s * 0.45, 0.15, -0.1 + i * 0.05), V(s * 0.75, -0.4, -0.2 + i * 0.12)], 0.047, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
   }
-  return finish(root, body, legs, { arms, tail, shadow: 0.7, shadowZ: 1.5 });
+  return finish(root, body, legs, { arms, tail, kind: 'escorpiao', shadow: 0.7, shadowZ: 1.5 });
 }
 
 export const builders = { aranha: makeSpider, louva: makeMantis, sapo: makeFrog, grilo: makeCricket, lacraia: makeCentipede, vespa: makeWasp, escorpiao: makeScorpion };
@@ -502,27 +594,34 @@ export function makeViewmodel(kind) {
 }
 
 // animação de ataque da primeira pessoa (t de 0 a 1)
-export function animateViewmodel(vm, t, bob) {
+export function animateViewmodel(vm, t, bob, side = -1, reduceFx = false, combo = 0) {
   const k = vm.userData.kind;
-  // prepara (puxa p/ trás, strike negativo) e só depois golpeia: dá p/ ler o ataque
-  const strike = t <= 0 ? 0 : t < 0.35 ? -Math.sin((t / 0.35) * Math.PI * 0.5) * 0.55 : Math.sin(((t - 0.35) / 0.65) * Math.PI);
-  vm.position.y = bob;
+  const { wind, strike: hit } = attackCurve(t <= 0 ? -1 : t);
+  const strike = hit - wind * 0.55;
+  const finisher = combo >= 2;
+  const ampFx = (reduceFx ? 0.45 : 1) * (finisher ? 1.35 : 1);
+  vm.position.y = bob - wind * 0.02 * ampFx;
+  vm.position.x = side * hit * 0.03 * ampFx;
+  vm.rotation.z = side * strike * 0.05 * ampFx;
+  vm.rotation.y = side * hit * 0.06 * ampFx;
   vm.userData.parts.forEach((p, i) => {
     const s = i % 2 ? 1 : -1;
+    const active = vm.userData.parts.length < 2 || s === side;
+    const kSide = finisher ? 1 : active ? 1 : 0.3; // contrapeso; finalizador usa os dois lados
     if (k === 'louva') {
-      p.rotation.x = strike * 1.1;
-      p.position.z = -0.3 - strike * 0.35;
+      p.rotation.x = strike * 1.25 * kSide * ampFx;
+      p.position.z = -0.3 - strike * 0.38 * kSide;
     } else if (k === 'aranha') {
-      p.rotation.x = -strike * 0.9;
-      p.position.z = -0.34 - strike * 0.25;
+      p.rotation.x = -strike * 1.0 * kSide * ampFx;
+      p.position.z = -0.34 - strike * 0.28 * kSide;
     } else if (k === 'lacraia' || k === 'vespa' || k === 'escorpiao') {
-      p.rotation.y = s * strike * 0.6;
-      p.position.z = -0.34 - strike * 0.25;
+      p.rotation.y = s * strike * 0.7 * kSide * ampFx;
+      p.position.z = -0.34 - strike * 0.28 * kSide;
     } else if (k === 'grilo') {
-      p.rotation.x = strike * 0.8;
-      p.position.z = -0.36 - strike * 0.3;
+      p.rotation.x = strike * 0.9 * kSide * ampFx;
+      p.position.z = -0.36 - strike * 0.33 * kSide;
     } else if (k === 'sapo') {
-      p.position.y = -0.62 - strike * 0.12;
+      p.position.y = -0.62 - strike * (finisher ? 0.2 : 0.12) * ampFx; p.rotation.z = side * strike * 0.08 * ampFx;
     } else if (k === 'ant') {
       p.rotation.y = s * strike * 0.5;
     }

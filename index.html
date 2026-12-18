@@ -217,13 +217,25 @@ body.shake canvas#c{animation:shake .5s linear}
 #abil.ready{color:var(--egg)}
 #joy{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:2px solid rgba(255,255,255,.25);background:rgba(0,0,0,.2)}
 #joy i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(241,230,212,.45)}
-#btns{position:absolute;right:calc(16px + var(--sr));bottom:calc(20px + var(--sb));display:grid;grid-template-columns:auto auto;gap:12px;align-items:end;pointer-events:none;transform:scale(var(--btn-scale));transform-origin:bottom right}
+/* v1.3.0: slots FIXOS — atacar/deslizar sempre no canto inferior direito
+   (mais à direita e mais embaixo); habilidade/bote/contextual/item têm
+   lugar próprio e nunca empurram os outros (hidden reserva o espaço). */
+#btns{position:absolute;right:calc(16px + var(--sr));bottom:calc(20px + var(--sb));display:grid;gap:12px;align-items:end;justify-items:end;pointer-events:none;transform:scale(var(--btn-scale));transform-origin:bottom right;
+grid-template-areas:"use sprint ability2" ". ability collect" ". . primary"}
+#btns #bUse{grid-area:use}#btns #bSprint{grid-area:sprint}#btns #bAbility2{grid-area:ability2}
+#btns #bAbility{grid-area:ability}#btns #bCollect{grid-area:collect}
+#btns #bAttack,#btns #bSlide{grid-area:primary}
+#btns button[hidden]{display:block;visibility:hidden;pointer-events:none}
+body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect ability ." "primary . .";justify-items:start}
+
 #btns button{pointer-events:auto;width:78px;height:78px;border-radius:50%;background:rgba(20,10,5,.6);border:2px solid rgba(241,230,212,.45);font-size:16px;line-height:1.05;padding:6px;touch-action:none;opacity:var(--btn-opacity)}
 #btns button.on{background:rgba(241,230,212,.85);color:#1c1005}
 #btns #bAttack{width:100px;height:100px;border-color:var(--red);background:rgba(120,20,10,.55);font-size:18px}
 #btns #bCollect{border-color:var(--egg);color:var(--egg)}
 #btns #bCollect.on{background:var(--egg);color:#1c1005}
 #btns #bAbility[disabled],#btns #bAbility2[disabled]{opacity:.45}
+@media (orientation:portrait){#btns{gap:9px}#btns button{width:68px;height:68px}#btns #bAttack{width:88px;height:88px}#btns #bUse{width:64px;height:64px}}
+@media (max-height:500px){#btns{gap:9px}#btns button{width:70px;height:70px}#btns #bAttack{width:90px;height:90px}}
 #bPause{position:absolute;top:calc(10px + var(--st));right:calc(12px + var(--sr));width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.45);pointer-events:auto;font-size:18px}
 #hint{position:absolute;left:calc(14px + var(--sl));bottom:calc(14px + var(--sb));max-width:min(300px,30vw);color:var(--dim);font-size:15px;text-align:left;background:rgba(0,0,0,.4);padding:6px 10px;border-radius:8px;font-weight:500}
 
@@ -312,7 +324,7 @@ body.shake canvas#c{animation:shake .5s linear}
       <p class="bots-note">Partidas contra bots — online ainda não disponível.</p>
     </div>
   </div>
-  <div class="version" aria-label="Versão do jogo">v1.2.0</div>
+  <div class="version" aria-label="Versão do jogo">v1.3.0</div>
 </section>
 
 <section id="settings" class="screen" hidden aria-labelledby="settingsTitle">

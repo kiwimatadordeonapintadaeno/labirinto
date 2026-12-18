@@ -26,10 +26,10 @@ import { Ambience } from './themes.js';
 import { Juice, Burst } from './juice.js';
 
 // deslizar (sem invulnerabilidade: só sai do cone), ovo na mão e ovo dourado pesado
-const SLIDE = { time: 0.5, cd: 3, mult: 1.55, cost: 1.0 };
+const SLIDE = { time: 0.55, cd: 2.4, mult: 1.65, cost: 0.8 }; // v1.3.0: slide de fuga melhor (era 0.5/3/1.55/1.0)
 const EGG_SLOW = 0.85;
 const HEAVY_EGG_SLOW = 0.68;
-const BOT_PROGRESS = 0.55; // bots progridem objetivos/resgates mais devagar que um humano
+const BOT_PROGRESS = 0.5; // v1.3.0: frestas/fôlego ajudaram as formigas; bot no objetivo mais devagar // bots progridem objetivos/resgates mais devagar que um humano
 const BOT_OBJECTIVE_MAX = 2; // no máx. 2 bots formiga em objetivo ao mesmo tempo
 const MONSTER_WAKE = 6; // predador acorda 6 s depois do início (anunciado)
 const STEP = 1 / 60;
@@ -733,7 +733,7 @@ export class Game {
   // monstro vasculha o monte: se tiver formiga, puxa ela para fora com um golpe
   searchHide(m, h) {
     h.shake = 0.8;
-    m.atkT = 0;
+    this.swingAnim(m);
     this.near(m) && this.sfx.swing();
     const a = h.ant;
     if (!a) {
@@ -888,7 +888,7 @@ export class Game {
     b.nextHit = this.now + BREAK_CD;
     m.atkReady = Math.max(m.atkReady, this.now + BREAK_CD);
     b.hp -= m.type === 'lacraia' ? 2 : 1; // passiva Muitas patas
-    m.atkT = 0;
+    this.swingAnim(m);
     this.near(b) && (b.kind === 'leaf' ? this.sfx.web() : this.sfx.swing());
     if (b.mesh) b.mesh.scale.set(1, 0.4 + 0.6 * (b.hp / LEAF_HP), 1);
     if (b.stick) b.stick.rotation.y = (this.R() - 0.5) * 0.3;
@@ -1082,6 +1082,16 @@ export class Game {
   }
 
   // ---------- combate ----------
+  // combo de animação (v1.3.0): golpes seguidos alternam o lado
+  // (braço esquerdo -> direito -> ...); parar por 2,2 s reinicia o combo.
+  swingAnim(m) {
+    // combo de 3: esquerda -> direita -> finalizador com os dois lados
+    m.atkCombo = this.now < (m.atkComboUntil || 0) ? ((m.atkCombo || 0) + 1) % 3 : 0;
+    m.atkSide = m.atkCombo === 1 ? 1 : -1;
+    m.atkComboUntil = this.now + 2.2;
+    m.atkT = 0;
+  }
+
   attack(m) {
     if (this.now < m.stunUntil || this.now < (m.sleepUntil || 0)) return;
     if (m.windupT > 0 || m.lungeT > 0) return;
@@ -1090,7 +1100,7 @@ export class Game {
     if (blk) return this.hitBlocker(m, blk);
     // carregando: atacar solta a formiga no chão (para se livrar de quem está mordendo)
     if (m.carrying) return this.dropCarried(m);
-    m.atkT = 0;
+    this.swingAnim(m);
     this.near(m) && this.sfx.swing();
     const range = this.reach(m);
     // golpe normal: só acerta quem já está no cone à frente (sem girar para o alvo)
@@ -1492,12 +1502,12 @@ export class Game {
     } else if (m.type === 'vespa') {
       this.near(m) && this.sfx.sting2();
       const t = this.lineTarget(m, 7, 0.6);
-      m.atkT = 0;
+      this.swingAnim(m);
       if (t) { this.damage(t, m); m.recoverUntil = this.now + 0.8; }
       m.abilityReady = this.now + cd;
     } else if (m.type === 'escorpiao') {
       this.near(m) && this.sfx.swing();
-      m.atkT = 0;
+      this.swingAnim(m);
       const t = this.lineTarget(m, 2.8, 0.9);
       if (t) {
         this.damage(t, m);
@@ -1627,21 +1637,27 @@ export class Game {
   }
 
   // ---------- simulação ----------
-  // anda no chão 3D: sobe/desce rampas, desliza nas paredes, cai de bordas
+  // anda no chão 3D: sobe/desce rampas, desliza nas paredes, cai de bordas.
+  // v1.3.0 (playtest: "trava em quinas/polígonos"): substeps pequenos,
+  // raio efetivo menor que o visual, projeção tangencial pelo gradiente do
+  // campo de distância (a velocidade vira deslize ao longo da parede em vez
+  // de zerar), empurrão suave para fora da parede e funil na boca da fresta.
   move(e, dx, dz) {
-    const map = this.map, mon = e.kind === 'monster', r = mon ? 0.5 : e.radius;
-    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / 0.15));
+    const map = this.map, mon = e.kind === 'monster';
+    const r = mon ? 0.46 : e.radius * 0.86; // folga: quina não pode virar parede invisível
+    const want0 = Math.hypot(dx, dz);
+    const steps = Math.min(28, Math.max(1, Math.ceil(want0 / 0.045)));
     const sx = e.x, sz = e.z;
     const tryAt = (x, z) => {
       if (this.blockedAt(x, e.y, z, r, !mon)) return null;
       if (e.air) return map.field(x, e.y + 0.45, z) >= r * 0.8 ? e.y : null;
-      // formiga escala degraus maiores que o monstro (sai de buracos do terreno);
-      // descendo, o snap é maior: boca de rampa/degrau não pode virar parede
       const f = map.floorNear(x, z, e.y, mon ? 0.85 : 0.9, mon ? 1.15 : 0.9);
-      // descendo, os túneis afunilam um pouco: aceita mais aperto para não travar na descida
-      if (f !== null) return map.walkable(x, f, z, r, mon, f < e.y - 0.08 ? 0.55 : 0.82) ? f : null;
-      // borda: dá para cair se houver espaço à frente e chão lá embaixo
-      if (map.field(x, e.y + 0.5, z) >= r * 0.65 && map.floorNear(x, z, e.y, 0, 25) !== null) {
+      if (f !== null) {
+        // fresta é só da formiga: nem descendo com folga o monstro entra
+        if (mon && map.field(x, f + 0.45, z) < 0.3 && map.antOnlyAt(x, f, z)) return null;
+        return map.walkable(x, f, z, r, mon, f < e.y - 0.08 ? 0.5 : 0.72) ? f : null;
+      }
+      if (map.field(x, e.y + 0.5, z) >= r * 0.6 && map.floorNear(x, z, e.y, 0, 25) !== null) {
         e.air = true;
         e.vy = 0;
         return e.y;
@@ -1654,36 +1670,72 @@ export class Game {
       e.x += mx; e.z += mz; e.y = f;
       return true;
     };
+    // gradiente horizontal normalizado (aponta para longe da parede)
+    const gradXZ = () => {
+      const g = map.grad(e.x, e.y + 0.5, e.z);
+      const l = Math.hypot(g.x, g.z);
+      return l > 0.05 ? { x: g.x / l, z: g.z / l, raw: l } : null;
+    };
     for (let i = 0; i < steps; i++) {
-      const mx = dx / steps, mz = dz / steps;
-      if (tryMove(mx, mz)) continue;
-      if (tryMove(mx, 0) || tryMove(0, mz)) continue;
-      // deslize na parede curva: sem isto, andar na diagonal contra a parede
-      // do túnel trava e o jogador precisa girar para "encaixar" (playtest).
-      // Tenta direções giradas e, por último, escorregar para o centro do
-      // túnel (gradiente do campo) mantendo parte do avanço — walkable()
-      // continua barrando parede e fresta só de formiga.
-      let slid = false;
-      for (const [ang, k] of [[0.45, 0.9], [-0.45, 0.9], [0.9, 0.75], [-0.9, 0.75]]) {
-        const c = Math.cos(ang), s = Math.sin(ang);
-        if (tryMove((mx * c - mz * s) * k, (mx * s + mz * c) * k)) { slid = true; break; }
-      }
-      if (!slid && !e.air) {
-        const g = map.grad(e.x, e.y + 0.6, e.z);
-        const gl = Math.hypot(g.x, g.z);
-        const wl = Math.hypot(mx, mz) || 1;
-        if (gl > 0.15) {
-          let vx = (mx / wl) * 0.45 + (g.x / gl) * 0.75;
-          let vz = (mz / wl) * 0.45 + (g.z / gl) * 0.75;
-          const vl = Math.hypot(vx, vz) || 1;
-          tryMove((vx / vl) * wl * 0.9, (vz / vl) * wl * 0.9);
+      let mx = dx / steps, mz = dz / steps;
+      const wl = Math.hypot(mx, mz);
+      if (wl < 1e-6) break;
+      // despenetração suave: se entrou na parede (quina/fresta), escorrega para fora
+      if (!e.air) {
+        const clear = map.field(e.x, e.y + 0.45, e.z);
+        const target = mon ? 0.2 : 0.13;
+        if (clear < target) {
+          const g = gradXZ();
+          if (g && !tryMove(g.x * Math.min(0.05, target - clear), g.z * Math.min(0.05, target - clear))) {
+            // bolso apertado (posição atual já inválida): aceita qualquer
+            // passo que aumente a folga, senão nada passa no walkable
+            const nx = e.x + g.x * 0.06, nz = e.z + g.z * 0.06;
+            const f = map.floorNear(nx, nz, e.y, 0.9, 1.15);
+            if (f !== null && !(mon && map.antOnlyAt(nx, f, nz)) && map.field(nx, f + 0.45, nz) > clear) { e.x = nx; e.z = nz; e.y = f; }
+          }
+        }
+        // funil de fresta/túnel estreito: perto da parede, mistura a direção
+        // desejada com o centro do vão — entrar fora do centro alinha sozinho
+        if (!mon && clear < 0.8) {
+          const g = gradXZ();
+          if (g) {
+            const k = 0.45 * (1 - Math.max(clear, 0) / 0.8);
+            let vx = mx / wl + g.x * k, vz = mz / wl + g.z * k;
+            const vl = Math.hypot(vx, vz) || 1;
+            mx = (vx / vl) * wl; mz = (vz / vl) * wl;
+          }
         }
       }
+      if (tryMove(mx, mz)) continue;
+      // projeção tangencial: tira só a componente que entra na parede;
+      // o resto vira deslize ao longo dela (quina não zera o movimento)
+      const g = gradXZ();
+      let slid = false;
+      if (g) {
+        const vn = mx * g.x + mz * g.z;
+        let tx = mx - g.x * Math.min(vn, 0), tz = mz - g.z * Math.min(vn, 0);
+        let tl = Math.hypot(tx, tz);
+        if (tl < wl * 0.3) {
+          // de frente para a parede: desliza para o lado que o jogador já inclinava
+          const side = (mx * g.z - mz * g.x) >= 0 ? 1 : -1;
+          tx = -g.z * side * wl * 0.85; tz = g.x * side * wl * 0.85; tl = wl * 0.85;
+        }
+        // tangente pura, tangente + empurrão para o centro, tangente reforçada
+        for (const [ax, az] of [[tx, tz], [tx + g.x * wl * 0.4, tz + g.z * wl * 0.4], [tx * 1.2, tz * 1.2]]) {
+          if (tryMove(ax, az)) { slid = true; break; }
+        }
+      }
+      if (!slid && (tryMove(mx, 0) || tryMove(0, mz))) continue;
+      if (!slid) {
+        for (const [ang, k] of [[0.4, 0.95], [-0.4, 0.95], [0.8, 0.85], [-0.8, 0.85], [1.2, 0.7], [-1.2, 0.7]]) {
+          const c = Math.cos(ang), s2 = Math.sin(ang);
+          if (tryMove((mx * c - mz * s2) * k, (mx * s2 + mz * c) * k)) { slid = true; break; }
+        }
+      }
+      if (!slid && !e.air && g) tryMove(g.x * wl * 0.9, g.z * wl * 0.9);
     }
     const moved = Math.hypot(e.x - sx, e.z - sz);
-    // travou numa parede com um degrau/abertura logo acima: escala
-    const want = Math.hypot(dx, dz);
-    if (!e.air && !e.climb && want > 0.01 && moved < want * 0.3) this.tryClimb(e, dx / want, dz / want, r, mon);
+    if (!e.air && !e.climb && want0 > 0.01 && moved < want0 * 0.3) this.tryClimb(e, dx / want0, dz / want0, r, mon);
     return moved;
   }
 
@@ -1933,7 +1985,7 @@ export class Game {
       }
       if (!asleep && inp.interact && !stunned) this.monsterAct(e);
       if (e.camo && this.now > e.camoUntil) this.endCamo(e);
-      if (e.atkT >= 0) { e.atkT += dt / 0.3; if (e.atkT >= 1) e.atkT = -1; }
+      if (e.atkT >= 0) { e.atkT += dt / 0.38; if (e.atkT >= 1) e.atkT = -1; }
       if (e.tongueT >= 0) { e.tongueT += dt / 0.4; if (e.tongueT >= 1) e.tongueT = -1; }
       e.prevInteract = !!inp.interact;
     }
@@ -2392,13 +2444,26 @@ export class Game {
         ? e.windupT > 0 ? (1 - e.windupT / LUNGE_WINDUP) * 0.35
         : e.atkT >= 0 ? 0.35 + Math.min(e.atkT, 1) * 0.65 : -1
         : -1;
-      mdl.animate(dt, e.speedNow, e.kind === 'ant' ? 9 : 3.5, e.kind === 'ant' ? 0.45 : 0.35, atkPhase);
+      mdl.animate(dt, e.speedNow, e.kind === 'ant' ? 9 : 3.5, e.kind === 'ant' ? 0.45 : 0.35, atkPhase, e.atkSide || -1, this.reduceFx(), e.atkCombo || 0);
       if (e.kind === 'ant') {
         setXray(mdl, monsterLocal && ((this.now < e.revealUntil && hyp(e, v) < 18) || (e.state === 'down' && hyp(e, v) < 14) || (e.alive && !e.hidden && this.senses(v, e))));
         mdl.root.rotation.z = e.state === 'down' ? 1.3 : e.state === 'carried' ? 1.6 + Math.sin(this.now * 14) * 0.25 : e.collecting || e.action ? Math.sin(this.now * 18) * 0.05 : 0;
         if (e.state === 'carried') mdl.root.rotation.y = this.monster.yaw + Math.PI / 2;
       } else {
         setAlpha(mdl, !monsterLocal && e.camo ? 0.06 : 1);
+        // olhos vermelhos: tamanho aparente mínimo — o glow cresce com a
+        // distância (até 4x) para os dois pontinhos se lerem no fim do túnel,
+        // sempre com oclusão (depthTest). Pulsa leve; perseguição/bote acende mais.
+        if (mdl.eyeSprites) {
+          const dEye = hyp(e, v);
+          const chase = e.windupT > 0 || e.lungeT > 0 || e.speedNow > 3.4;
+          const pulse = this.reduceFx() ? 1 : 0.88 + 0.12 * Math.sin(this.now * (chase ? 7 : 2.4));
+          const kEye = Math.min(Math.max(dEye / 12, 1), 4) * (chase ? 1.25 : 1);
+          for (const sp of mdl.eyeSprites) {
+            sp.scale.setScalar(sp.userData.eyeBase * kEye);
+            sp.material.opacity = Math.min(1, sp.userData.eyeOpacity * pulse * (chase ? 1.15 : 1)) * (!monsterLocal && e.camo ? 0.25 : 1);
+          }
+        }
         mdl.root.rotation.z = this.now < e.stunUntil ? Math.sin(this.now * 22) * 0.12 : 0;
         // braços/corpo/cauda do ataque vêm de mdl.animate(..., atkPhase)
         if (mdl.tongue) mdl.tongue.userData.set(e.tongueT >= 0 ? Math.sin(e.tongueT * Math.PI) * e.tongueLen : 0);
@@ -2460,7 +2525,8 @@ export class Game {
     }
     cam.rotation.y = v.yaw;
     cam.rotation.x = v === this.local ? v.pitch : 0;
-    cam.rotation.z = 0;
+    cam.rotation.z = !this.reduceFx() && v === this.local && v.kind === 'monster' && v.atkT >= 0
+      ? (v.atkSide || -1) * Math.sin(Math.min(v.atkT, 1) * Math.PI) * 0.03 : 0;
     // velocidade: o campo de visão abre correndo e deslizando; impacto treme
     if (this.baseFov === undefined) this.baseFov = cam.fov;
     const fast = !this.reduceFx() && v === this.local && v.inGame ? (v.slideT > 0 ? 8 : v.running && v.speedNow > 2 ? 4 : 0) : 0;
@@ -2488,7 +2554,7 @@ export class Game {
     if (showVm) {
       if (v.kind === 'ant') animateViewmodel(this.viewmodel, v.collecting || v.action ? (this.now * 3) % 1 : v.biteReady > this.now ? (v.biteReady - this.now) / BITE_CD : 0, bob * 0.5);
       else {
-        animateViewmodel(this.viewmodel, v.windupT > 0 ? (1 - v.windupT / LUNGE_WINDUP) * 0.35 : v.atkT >= 0 ? 0.35 + Math.min(v.atkT, 1) * 0.65 : 0, bob * 0.5);
+        animateViewmodel(this.viewmodel, v.windupT > 0 ? (1 - v.windupT / LUNGE_WINDUP) * 0.32 : v.atkT >= 0 ? 0.32 + Math.min(v.atkT, 1) * 0.68 : 0, bob * 0.5, v.atkSide || -1, this.reduceFx(), v.atkCombo || 0);
         if (this.viewmodel.userData.tongue) this.viewmodel.userData.tongue.userData.set(v.tongueT >= 0 ? Math.sin(v.tongueT * Math.PI) * v.tongueLen : 0);
       }
     }
