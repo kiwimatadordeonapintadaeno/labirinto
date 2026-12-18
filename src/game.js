@@ -234,6 +234,7 @@ export class Game {
   }
 
   introDone() {
+    this.ui.lastAnt?.(false);
     this.pendingInp = null;
     this.acc = 0;
     this.controls.reset?.();
@@ -1611,7 +1612,7 @@ export class Game {
     else this.sfx.sting();
     this.pts(this.monster, 'sac', 700, 'Eliminada!');
     const standing = this.ants.filter((x) => x.inGame).length;
-    if (standing === 1) this.juice.banner('ÚLTIMA FORMIGA!', settings.colorblind ? '#ff8c1a' : '#ff5a4a', 'a escotilha vai abrir');
+    if (standing === 1 && !(this.role === 'ant' && this.local.inGame)) this.juice.banner('ÚLTIMA FORMIGA!', settings.colorblind ? '#ff8c1a' : '#ff5a4a', 'a escotilha vai abrir');
     this.releaseObjective(a);
     this.ui.toast(msg || (a === this.local ? 'Você foi eliminada. Assistindo as outras...' : `${a.name} foi eliminada!`), this.role === 'monster' ? 'good' : 'bad', 4);
   }
@@ -2366,6 +2367,15 @@ export class Game {
     this.ambience.update(dt, this.map, this.viewer(), this.now);
     this.tut && this.tut.update(dt);
     this.chasePoints(dt);
+    // formiga do jogador é a última de pé (as outras caídas, carregadas, enterradas ou fora)
+    if (this.role === 'ant') {
+      const last = this.local.alive && this.ants.every((a) => a === this.local || !a.alive);
+      if (last !== !!this.lastAnt) {
+        this.lastAnt = last;
+        this.ui.lastAnt?.(last);
+        if (last) { this.sfx.lungeWarn?.(); this.caption('[você é a última formiga viva]'); }
+      }
+    }
     if (!this.local.inGame && this.local.kind === 'ant' && inpL.next) {
       const list = this.ants.filter((a) => a.inGame);
       if (list.length) this.spectate = list[(list.indexOf(this.spectate) + 1) % list.length];

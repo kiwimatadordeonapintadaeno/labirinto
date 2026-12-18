@@ -330,6 +330,13 @@ const ui = {
     setTimeout(() => d.remove(), dur * 1000);
   },
   // nome do lugar (câmara marcante ou andar) no alto da tela
+  lastAnt(on) {
+    const el = $('lastAnt');
+    if (!el) return;
+    el.hidden = !on;
+    el.classList.remove('pop');
+    if (on) { void el.offsetWidth; el.classList.add('pop'); }
+  },
   place(text) {
     const el = $('place');
     el.textContent = text;
