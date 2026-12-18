@@ -290,7 +290,9 @@ export class AntMap {
     if (lost.length) throw new Error('desconectado');
     // os grandes (louva-a-deus, sapo) também precisam chegar em todas as câmaras,
     // mas podem ficar de fora de alguns túneis
-    for (let round = 0; round < 8; round++) {
+    // (antes desistia na primeira rampa que falhava: metade do mapa ficava fora do
+    // alcance do sapo/louva, que via a formiga e não tinha caminho até ela)
+    for (let round = 0; round < 16; round++) {
       this.monCls = 3;
       this.finalize();
       this.buildNav();
@@ -298,14 +300,15 @@ export class AntMap {
       const ok = (o) => this.roomNodes(o).some((n) => reach[n.i]);
       const far = rooms.filter((o) => !ok(o));
       if (!far.length) break;
-      const o = far[0];
       const done = rooms.filter(ok);
-      const best = done.filter((p) => p.level === o.level).sort((a, b) => d2(a, o) - d2(b, o))[0];
-      if (best) this.carveTunnel(o, best, R, true, 0.25);
-      else {
+      let fixed = false;
+      for (const o of far) {
+        const best = done.filter((p) => p.level === o.level).sort((a, b) => d2(a, o) - d2(b, o))[0];
+        if (best) { this.carveTunnel(o, best, R, true, 0.25); fixed = true; break; }
         const adj = done.filter((p) => Math.abs(p.level - o.level) === 1).sort((a, b) => d2(a, o) - d2(b, o));
-        if (!adj.some((p) => this.tryRamp(o, p, R, true))) break;
+        if (adj.some((p) => this.tryRamp(o, p, R, true))) { fixed = true; break; }
       }
+      if (!fixed) break;
     }
     this.monCls = 2;
     this.finalize();
@@ -1042,6 +1045,23 @@ export class AntMap {
     this.monsterSpawn = { x: ms.x, y: my ?? ms.f, z: ms.z };
     this.spawn = { ants: pts, monster: this.monsterSpawn };
     return pts;
+  }
+
+  // o ponto que o monstro em `from` alcança mais perto de `to` (quando `to` está
+  // onde ele não cabe). Resultado guardado por nó de origem/destino.
+  closestReachable(from, to) {
+    const s = this.nearestNode(from.x, from.y, from.z, 'mon');
+    if (!s) return null;
+    if (!this._comps || this._comps.cls !== this.monCls) this._comps = { cls: this.monCls, list: [] };
+    let seen = this._comps.list.find((c) => c[s.i]);
+    if (!seen) { seen = this.flood(s, true); this._comps.list.push(seen); }
+    let best = null, bd = Infinity;
+    for (const n of this.nodes) {
+      if (!seen[n.i]) continue;
+      const d = (n.x - to.x) ** 2 + (n.z - to.z) ** 2 + ((n.y - to.y) * 1.6) ** 2;
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best && { x: best.x, y: best.y, z: best.z };
   }
 
   randomPoint(R = this.R) {

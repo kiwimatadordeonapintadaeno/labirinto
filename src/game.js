@@ -2890,11 +2890,7 @@ export class Game {
     this.sfx.chase(dt, clamp(chase, 0, 1));
     this.sfx.ambient(dt);
     this.sfx.listen(cam);
-    // música tensa: sempre tocando, mais alta quanto mais perto
-    let dm = 99;
-    if (monsterLocal) for (const a of this.ants) { if (a.alive) dm = Math.min(dm, hyp(a, v)); }
-    else if (v.inGame) dm = hyp(v, this.monster);
-    this.sfx.tension(dt, Math.max(clamp(1 - dm / 45, 0, 1) ** 1.3, this.now < this.events.frenzyUntil ? 0.85 : 0));
+    // (a trilha de fundo que tocava sempre foi tirada a pedido; sobra o drone de perseguição)
     if (!monsterLocal) this.monsterSounds(dt, v);
     // heartbeat direcional: ângulo relativo do monstro + intensidade (UI pode desenhar seta/pulso)
     const dAng = Math.atan2(this.monster.x - v.x, this.monster.z - v.z) - v.yaw;

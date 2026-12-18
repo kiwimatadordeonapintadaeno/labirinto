@@ -20,9 +20,40 @@ function face(e, inp, p, dt) {
   inp.dyaw = angDiff(e.yaw, yawTo(p.x - e.x, p.z - e.z)) * Math.min(1, dt * 8);
 }
 
+// comprimento do caminho a partir de e
+function pathLen(e, P) {
+  let L = 0, a = e;
+  for (const b of P) { L += hyp(a, b); a = b; }
+  return L;
+}
+// direção para onde o caminho leva (primeiro ponto a mais de 1,2 m)
+function pathDir(e, P) {
+  for (const p of P) {
+    const dx = p.x - e.x, dz = p.z - e.z, L = Math.hypot(dx, dz);
+    if (L > 1.2) return { x: dx / L, z: dz / L };
+  }
+  return null;
+}
+
 class PathFollower {
   constructor() { this.path = null; }
-  set(g, e, p) {
+  // sticky: recalculando atrás de um alvo que se mexe. Duas rotas quase iguais (uma
+  // de cada lado de um bloco, ou rampas diferentes até outro andar) se alternavam a
+  // cada recálculo e o monstro ficava indo e voltando. Agora ele só dá meia-volta se
+  // a rota nova for claramente mais curta.
+  set(g, e, p, sticky = false) {
+    // só vale contra uma rota recente da mesma perseguição
+    const old = sticky && !this.failed && this.path && this.path.length && g.now - (this.at || -9) < 1 ? this.path : null;
+    const raw = g.now < (this.rawUntil || 0);
+    this.at = g.now;
+    this.setPath(g, e, p);
+    if (!old || raw || this.failed) return;
+    const dn = pathDir(e, this.path), d0 = pathDir(e, old);
+    if (!dn || !d0 || dn.x * d0.x + dn.z * d0.z > 0) return;
+    const oldLen = pathLen(e, old) + hyp(old[old.length - 1], p);
+    if (pathLen(e, this.path) > oldLen - 4) this.path = old;
+  }
+  setPath(g, e, p) {
     // travado há pouco: segue os nós um a um em vez de cortar caminho
     this.path = g.map.findPath(e, p, e.kind === 'ant', g.now < (this.rawUntil || 0));
     this.failed = !this.path;
@@ -408,6 +439,14 @@ export class MonsterBot {
   }
 
   update(m, g, dt) {
+    const inp = this.think(m, g, dt);
+    // parado de propósito (mordendo, pegando, colado na presa) não é "travado": senão
+    // entrava no modo de nó-em-nó por 5 s e podia voltar para um nó que ficou para trás
+    if (inp.attack || inp.interact || (this.target && (hyp(this.target, m) < 2.5 || this.edge))) { this.stuck.t = 0; this.stuck.last = null; }
+    return inp;
+  }
+
+  think(m, g, dt) {
     const inp = emptyInput();
     const def = m.def;
     this.repath -= dt;
@@ -497,12 +536,22 @@ export class MonsterBot {
       if (d < 6 && clear) steer(m, inp, best.x, best.z, dt, 6);
       else {
         if (this.mode !== 'chase' || this.repath <= 0) {
+          const again = this.mode === 'chase';
           this.mode = 'chase';
           this.repath = 0.35;
-          this.pf.set(g, m, best);
-          if (this.pf.failed) this.ignore.set(best, g.now + 4);
+          this.edge = null;
+          this.pf.set(g, m, best, again);
+          if (this.pf.failed) {
+            // vê a formiga mas não cabe até ela: vai até o ponto alcançável mais perto
+            // e fica encarando. Antes desistia dela por 4 s e saía andando, depois
+            // via de novo e voltava: o vai-e-volta na frente do jogador.
+            this.edge = g.map.closestReachable(m, best);
+            if (this.edge) this.pf.set(g, m, this.edge);
+            if (!this.edge || this.pf.failed) this.ignore.set(best, g.now + 4);
+          }
         }
-        this.pf.follow(m, inp, dt, 6);
+        if (this.edge && hyp2(this.edge, m) < 1.2) face(m, inp, best, dt);
+        else this.pf.follow(m, inp, dt, 6);
       }
       const fa = Math.abs(angDiff(m.yaw, yawTo(best.x - m.x, best.z - m.z)));
       const canAct = g.now >= this.reactUntil;
