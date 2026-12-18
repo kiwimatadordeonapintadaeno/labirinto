@@ -47,7 +47,7 @@ export const LEAF_HP = 4;           // golpes do monstro (com cooldown) para ras
 export const TWIGS = 8;
 export const TWIG_HP = 3;           // golpes (com cooldown) para quebrar um graveto derrubado
 export const TWIG_STUN = 2.5;       // monstro atingido pelo graveto fica tonto
-export const BREAK_CD = 0.65;       // intervalo mínimo entre golpes quebrando (spam não acelera)
+export const BREAK_CD = 0.4;        // v1.4.0: combo rápido também quebra (era 0.65)       // intervalo mínimo entre golpes quebrando (spam não acelera)
 // Esconderijos: montes de folhas secas
 export const HIDES = 14;
 export const HIDE_REACH = 1.7;
@@ -67,8 +67,20 @@ export const SPORE_STUN = 2.2;
 export const EGG_REACH = 2.3;       // distância máxima para mirar num ovo
 export const TERROR_RADIUS = 15;    // coração acelera quando o monstro está perto
 export const ESCAPE_RADIUS = 1.8;
-export const HIT_CD = 1.4;           // tempo do monstro se recuperar depois de acertar
-export const MISS_CD = 0.9;          // golpe no vazio
+export const HIT_CD = 0.42;          // v1.4.0: intervalo entre golpes que acertam (era 1.4)
+export const MISS_CD = 0.34;         // v1.4.0: golpe no vazio (era 0.9) — combo contínuo ~2,4-2,9 golpes/s
+export const ATK_ANIM = 0.28;        // v1.4.0: duração da animação do golpe (era 0.38)
+export const ATK_BUFFER = 0.3;       // v1.4.0: apertar durante o golpe enfileira o próximo
+export const HIT_SAFE = 0.55;        // v1.4.0: proteção da formiga pós-golpe (era 1) — sem stunlock, mas o 2º golpe vem rápido
+export const HIT_KNOCKBACK = 3.4;    // v1.4.0: empurrão do golpe (finalizador 4.4) p/ formiga ter chance de sair do cone
+// v1.4.0: monstro longe no escuro some — só os olhos vermelhos (sem x-ray)
+export const DARK_START = 9;         // começa a escurecer a partir daqui (m)
+export const DARK_FULL = 17;         // daqui em diante: praticamente invisível
+export const DARK_ALPHA = 0.03;      // opacidade residual do corpo longe
+// v1.4.0: formiga caída se levanta nos cogumelos/fungos segurando a interação
+export const FUNGUS_REVIVE_TIME = 7; // segundos canalizando caída no cogumelo
+export const FUNGUS_REACH = 2.4;     // alcance p/ usar o cogumelo
+export const FUNGUS_COOLDOWN = 40;   // depois de levantar alguém, aquele tufo descansa (não consome p/ sempre)
 export const LUNGE_RANGE = 3.2;      // alcance extra do bote (com telegraph antes)
 export const LUNGE_SPEED = 11;
 export const LUNGE_WINDUP = 0.35; // telegraph do bote: dá para sair da linha      // velocidade no começo do bote (vai desacelerando)

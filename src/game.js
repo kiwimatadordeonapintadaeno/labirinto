@@ -16,6 +16,8 @@ import {
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
   ITEMS, ITEM_COUNT, SAP_SLOW, SAP_TIME, SPORE_STUN, HIDES, HIDE_REACH, SEARCH_MISS_CD, LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN,
   EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, HATCH_REACH,
+  ATK_ANIM, ATK_BUFFER, HIT_SAFE, HIT_KNOCKBACK, DARK_START, DARK_FULL, DARK_ALPHA,
+  FUNGUS_REVIVE_TIME, FUNGUS_REACH, FUNGUS_COOLDOWN,
 } from './config.js';
 import { AntBot, MonsterBot } from './ai.js';
 import { Look } from './look.js';
@@ -41,6 +43,43 @@ export const distLabel = (d) => (d < 8 ? 'perto' : d < 20 ? 'longe' : 'muito lon
 
 const hyp = (a, b) => Math.hypot(a.x - b.x, (a.y || 0) - (b.y || 0), a.z - b.z);
 const hyp2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+// v1.4.0: opacidade do corpo do monstro vista pela formiga — perto = 1,
+// longe no escuro = só os olhos vermelhos. Transição suave, sem pop.
+export function monsterDarkAlpha(d) {
+  if (d <= DARK_START) return 1;
+  if (d >= DARK_FULL) return DARK_ALPHA;
+  const u = (d - DARK_START) / (DARK_FULL - DARK_START);
+  return 1 - (1 - DARK_ALPHA) * (u * u * (3 - 2 * u)); // smoothstep
+}
+
+// v1.4.0: migalhas de cogumelo ao longo de um caminho transitável (path do
+// A* da formiga). Poucas no começo, cada vez mais juntas perto do cogumelo:
+// espaçamento cai de ~2,2 m para ~0,35 m conforme o restante do caminho some.
+export function crumbPoints(path, cap = 240) {
+  if (!path || path.length < 2) return [];
+  const segLen = [];
+  let total = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    const d = Math.hypot(path[i + 1].x - path[i].x, path[i + 1].y - path[i].y, path[i + 1].z - path[i].z);
+    segLen.push(d); total += d;
+  }
+  if (total < 0.5) return [];
+  const scale = Math.max(1, total / 90); // caminho enorme: espaça tudo, teto de instâncias
+  const pts = [];
+  let done = 0, next = 0.6; // primeira migalha um passo à frente da formiga
+  for (let i = 0; i < segLen.length && pts.length < cap; i++) {
+    const a = path[i], b = path[i + 1], d = segLen[i];
+    while (next <= done + d && pts.length < cap) {
+      const u = d > 0 ? (next - done) / d : 0;
+      const remain = Math.max(0, total - next) / total; // 1 = longe do cogumelo, 0 = nele
+      pts.push({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u + 0.05, z: a.z + (b.z - a.z) * u, remain });
+      next += (0.35 + 1.85 * remain) * scale;
+    }
+    done += d;
+  }
+  return pts;
+}
 
 export class Game {
   constructor({ renderer, ui, sfx, controls, role, monsterType, seed, onEnd, tutorial = false, balance = 0, coarse = false, themeId = null }) {
@@ -391,8 +430,29 @@ export class Game {
     return null;
   }
 
+  // tufo de cogumelos utilizável agora (v1.4.0: descansa FUNGUS_COOLDOWN
+  // depois de levantar uma caída; não some para sempre)
+  fungusSpotNear(e) {
+    return (this.map.fungusSpots || []).find((s) => hyp(s, e) < FUNGUS_REACH && this.now >= (s.cooldownUntil || 0)) || null;
+  }
+
   nearFungus(e) {
-    return (this.map.fungusSpots || []).some((s) => hyp(s, e) < 2.2);
+    return !!this.fungusSpotNear(e);
+  }
+
+  // cogumelo utilizável mais próximo por caminho de formiga (p/ migalhas e
+  // bots caídos). Tenta os tufos em ordem de distância reta e fica com o
+  // primeiro que tem caminho transitável (fresta de formiga vale: caída
+  // rasteja pelo mesmo corpo; parede nunca).
+  fungusTarget(e) {
+    const spots = (this.map.fungusSpots || []).filter((s) => this.now >= (s.cooldownUntil || 0))
+      .sort((a, b) => hyp(a, e) - hyp(b, e));
+    for (const spot of spots) {
+      if (hyp(spot, e) < FUNGUS_REACH) return { spot, path: [{ x: e.x, y: e.y, z: e.z }, { x: spot.x, y: spot.y, z: spot.z }] };
+      const path = this.map.findPath(e, spot, true);
+      if (path && path.length > 1) return { spot, path };
+    }
+    return null;
   }
 
   // pegar o ovo: a formiga carrega (mais lenta) até a Câmara da Rainha
@@ -1085,17 +1145,21 @@ export class Game {
   // combo de animação (v1.3.0): golpes seguidos alternam o lado
   // (braço esquerdo -> direito -> ...); parar por 2,2 s reinicia o combo.
   swingAnim(m) {
-    // combo de 3: esquerda -> direita -> finalizador com os dois lados
+    // v1.4.0 combo contínuo: esquerda -> direita -> finalizador -> esquerda...
+    // Apertando/segurando sem parar o ciclo não quebra (janela de 1,2 s).
     m.atkCombo = this.now < (m.atkComboUntil || 0) ? ((m.atkCombo || 0) + 1) % 3 : 0;
     m.atkSide = m.atkCombo === 1 ? 1 : -1;
-    m.atkComboUntil = this.now + 2.2;
+    m.atkComboUntil = this.now + 1.2;
     m.atkT = 0;
   }
 
-  attack(m) {
+  attack(m, buffered = false) {
     if (this.now < m.stunUntil || this.now < (m.sleepUntil || 0)) return;
-    if (m.windupT > 0 || m.lungeT > 0) return;
-    if (this.now < m.atkReady) return;
+    if (m.windupT > 0 || m.lungeT > 0) { if (!buffered) m.atkBufferUntil = this.now + ATK_BUFFER; return; }
+    // v1.4.0 buffer de input: apertar durante o golpe/cooldown enfileira o
+    // próximo (segurar o botão também repete — inp.attack fica true).
+    if (this.now < m.atkReady) { if (!buffered) m.atkBufferUntil = this.now + ATK_BUFFER; return; }
+    m.atkBufferUntil = 0;
     const blk = this.blockerAhead(m);
     if (blk) return this.hitBlocker(m, blk);
     // carregando: atacar solta a formiga no chão (para se livrar de quem está mordendo)
@@ -1107,8 +1171,8 @@ export class Game {
     const best = this.swingTarget(m, range, 0.35);
     if (best) {
       this.finishSwing(m, best);
-      m.slideVX = fwdX(m.yaw) * 2.5;
-      m.slideVZ = fwdZ(m.yaw) * 2.5;
+      m.slideVX = fwdX(m.yaw) * 3.2; // v1.4.0: o corpo avança junto com o golpe
+      m.slideVZ = fwdZ(m.yaw) * 3.2;
     } else {
       // bote: telegraph de 0,35 s, depois trajetória reta na direção inicial
       const far = this.swingTarget(m, range + LUNGE_RANGE, 0.55, true);
@@ -1122,7 +1186,9 @@ export class Game {
         if (this.role === 'ant' && this.local.alive && hyp(this.local, m) < 8)
           this.caption('[monstro preparando o bote]', Math.atan2(m.x - this.local.x, m.z - this.local.z) - this.local.yaw);
       } else {
-        this.finishSwing(m, null); // golpe no vazio: cooldown de erro
+        this.finishSwing(m, null); // golpe no vazio: cooldown curto, combo continua
+        m.slideVX = fwdX(m.yaw) * 2.6; // avança varrendo o ar (tacar o terror andando)
+        m.slideVZ = fwdZ(m.yaw) * 2.6;
       }
     }
     if (m.camo) this.endCamo(m);
@@ -1154,11 +1220,11 @@ export class Game {
     if (a) {
       this.damage(a, m);
       m.atkReady = this.now + HIT_CD;
-      m.recoverUntil = this.now + 0.7;
     } else {
-      m.atkReady = this.now + MISS_CD; // errar custa mais: dá janela para a formiga
-      m.recoverUntil = this.now + 0.45;
+      m.atkReady = this.now + MISS_CD;
     }
+    // v1.4.0: sem recoverUntil travando o monstro a 0,4x — atacar andando/
+    // correndo continua possível (leve redução só durante a animação).
   }
 
   // pegadas vermelhas (só o monstro jogador vê)
@@ -1209,9 +1275,12 @@ export class Game {
       // senão o golpe pega mesmo deslizando
     }
     if (a === this.local) this.ui.hitFrom(Math.atan2(m.x - a.x, m.z - a.z) - a.yaw);
-    a.safeUntil = this.now + 1; // proteção pós-golpe curta
-    m.atkReady = Math.max(m.atkReady, this.now + 1.4);
-    m.recoverUntil = Math.max(m.recoverUntil || 0, this.now + 0.9);
+    a.safeUntil = this.now + HIT_SAFE; // v1.4.0: 0,55 s (era 1) — sem stunlock
+    // v1.4.0: empurrão p/ fora do cone; finalizador empurra mais. É a janela
+    // de fuga que compensa o combo rápido.
+    const kb = (m.atkCombo >= 2 ? HIT_KNOCKBACK + 1 : HIT_KNOCKBACK) / Math.max(hyp2(a, m), 0.01);
+    a.slideVX = (a.x - m.x) * kb;
+    a.slideVZ = (a.z - m.z) * kb;
     if (this.now < a.shieldUntil) {
       a.shieldUntil = 0;
       this.pts(a, 'sob', 150, 'Escudo segurou');
@@ -1284,11 +1353,12 @@ export class Game {
     this.releaseObjective(a);
     a.rescue = 0;
     a.heal = 0;
+    a.fungusProg = 0;
     for (const egg of this.eggs) if (egg.claim === a) egg.claim = null;
     if (a === this.local) {
       this.jumpscare();
       this.controls.stopSprint();
-      this.ui.toast('Você caiu! Rasteje até uma colega: só ela pode te levantar (segurando E).', 'bad', 4);
+      this.ui.toast('Você caiu! Siga as migalhas até os cogumelos e segure para levantar — ou rasteje até uma colega.', 'bad', 4.5);
     } else {
       if (this.role === 'monster') this.sfx.sting();
       else this.soundAt(a, () => this.sfx.antScream());
@@ -1364,7 +1434,7 @@ export class Game {
     if (a === this.local) this.ui.toast(`Escudo pós-resgate: aguenta 1 golpe por ${SHIELD_TIME} s`, 'good', 3);
   }
 
-  standUp(a, by) {
+  standUp(a, by, msg = null) {
     a.state = 'hurt';
     a.hp = 1;
     a.rescue = 0;
@@ -1378,7 +1448,16 @@ export class Game {
     if (by === this.local) this.sfx.collect();
     if (by && by !== a) this.pts(by, 'alt', 400, `Salvou ${a.name}`);
     this.burst.emit(a.x, a.y + 0.4, a.z, 0x58ffc8, 40, 3, 4);
-    this.ui.toast(by ? `${by.name === 'Você' ? 'Você salvou' : by.name + ' salvou'} ${a === this.local ? 'você' : a.name}!` : `${a === this.local ? 'Você se soltou' : a.name + ' se soltou'}!`, this.role === 'monster' ? 'bad' : 'good');
+    this.ui.toast(msg || (by ? `${by.name === 'Você' ? 'Você salvou' : by.name + ' salvou'} ${a === this.local ? 'você' : a.name}!` : `${a === this.local ? 'Você se soltou' : a.name + ' se soltou'}!`), this.role === 'monster' ? 'bad' : 'good');
+  }
+
+  // v1.4.0: caída canalizou nos cogumelos e levanta sozinha (ferida, vigor
+  // cheio, mesmo escudo pós-resgate). O tufo descansa FUNGUS_COOLDOWN.
+  reviveFungus(a, spot) {
+    spot.cooldownUntil = this.now + FUNGUS_COOLDOWN;
+    a.fungusProg = 0;
+    this.standUp(a, null, a === this.local ? 'Os cogumelos te levantaram! Corre!' : `${a.name} se levantou nos cogumelos!`);
+    if (a === this.local) this.sfx.collect();
   }
 
   heal(a, by) {
@@ -1849,10 +1928,25 @@ export class Game {
       e.action = null;
       const botFactor = e.ctrl ? BOT_PROGRESS : 1;
       if (e.state === 'down') {
-        // caída NÃO levanta sozinha: rasteja até uma colega levantar (bots resgatam)
+        // v1.4.0: caída rasteja até uma colega OU até os cogumelos — segurando
+        // a interação no tufo, canaliza FUNGUS_REVIVE_TIME e levanta sozinha.
+        // Barulhento (revela de perto) e interrompe se for agarrada/sair.
         sp = ANT.crawl;
         e.running = false;
         e.downT = (e.downT || 0) + dt;
+        const spot = inp.interact && this.now >= e.poisonUntil ? this.fungusSpotNear(e) : null;
+        if (spot) {
+          e.action = { kind: 'fungusrevive', target: spot };
+          mx = mz = 0;
+          e.fungusProg = (e.fungusProg || 0) + (dt / FUNGUS_REVIVE_TIME) * Math.max(botFactor, 0.75);
+          if (this.now >= (e.selfHealNoiseAt || 0)) {
+            e.selfHealNoiseAt = this.now + 2;
+            this.eggEvent = { t: this.now, x: e.x, y: e.y, z: e.z, noise: true };
+            if (hyp(e, this.monster) < 12) this.reveal(e, 1, 'barulho nos cogumelos');
+            this.near(e) && this.sfx.collectTick();
+          }
+          if (e.fungusProg >= 1) this.reviveFungus(e, spot);
+        } else e.fungusProg = Math.max(0, (e.fungusProg || 0) - dt * 0.25);
       } else {
         // tudo segurando E: apertar repetido não acelera nem dispara nada
         if (inp.interact) {
@@ -1965,6 +2059,7 @@ export class Game {
       }
       e.running = run;
       if (this.now < e.recoverUntil) sp *= 0.4;
+      if (e.atkT >= 0) sp *= 0.82; // v1.4.0: ataca andando/correndo, só um leve freio
       if (e.camo) sp *= 0.92;
       if (this.now < e.slowUntil) sp *= SAP_SLOW;
       const stunned = this.now < e.stunUntil;
@@ -1972,6 +2067,7 @@ export class Game {
       if (asleep) sp = 0;
       if (e.windupT > 0) sp *= 0.15; // telegraph: quase parado, dá para ler
       if (!asleep && inp.attack) this.attack(e);
+      else if (!asleep && this.now < (e.atkBufferUntil || 0)) this.attack(e, true); // golpe enfileirado
       if (!asleep && inp.ability && !stunned) this.ability(e);
       if (!asleep && inp.ability2 && !stunned) this.ability2(e);
       if (this.now < e.sprintUntil) sp *= 1.3;
@@ -1985,7 +2081,7 @@ export class Game {
       }
       if (!asleep && inp.interact && !stunned) this.monsterAct(e);
       if (e.camo && this.now > e.camoUntil) this.endCamo(e);
-      if (e.atkT >= 0) { e.atkT += dt / 0.38; if (e.atkT >= 1) e.atkT = -1; }
+      if (e.atkT >= 0) { e.atkT += dt / ATK_ANIM; if (e.atkT >= 1) e.atkT = -1; }
       if (e.tongueT >= 0) { e.tongueT += dt / 0.4; if (e.tongueT >= 1) e.tongueT = -1; }
       e.prevInteract = !!inp.interact;
     }
@@ -2237,9 +2333,11 @@ export class Game {
       const eg = this.escapeGoal();
       const decided = eg.escaped >= eg.need || eg.caught >= eg.need;
       const nobodyLeft = !this.ants.some((a) => a.alive || a.state === 'down' || a.state === 'carried' || a.state === 'buried');
-      if (decided || nobodyLeft) {
+      const allDown = this.allAntsDown();
+      if (decided || nobodyLeft || allDown) {
         this.over = true;
-        this.juice.banner(eg.escaped >= eg.need ? 'MAIORIA ESCAPOU!' : 'O PREDADOR VENCEU', settings.colorblind ? '#2a7fff' : eg.escaped >= eg.need ? '#58ffc8' : '#ff5a4a', `${eg.escaped} escaparam · ${eg.caught} capturadas`);
+        const allFallen = allDown && this.ants.filter((a) => a.inGame).every((a) => a.state === 'down');
+        this.juice.banner(eg.escaped >= eg.need ? 'MAIORIA ESCAPOU!' : allFallen ? 'TODAS AS FORMIGAS CAÍRAM' : allDown ? 'NINGUÉM DE PÉ PARA RESGATAR' : 'O PREDADOR VENCEU', settings.colorblind ? '#2a7fff' : eg.escaped >= eg.need ? '#58ffc8' : '#ff5a4a', `${eg.escaped} escaparam · ${eg.caught} capturadas`);
         setTimeout(() => this.onEnd(this.results()), 2200);
       }
     }
@@ -2259,6 +2357,13 @@ export class Game {
     if (first) return;
     const text = lm ? LANDMARKS[lm.landmark].name : LEVEL_NAMES[lv][0].toUpperCase() + LEVEL_NAMES[lv].slice(1);
     this.ui.place(text);
+  }
+
+  // v1.4.0: ninguém de pé = ninguém resgata. Todas as restantes caídas
+  // (ou carregadas/enterradas) encerra na hora, sem esperar timer/enterro.
+  allAntsDown() {
+    const inGame = this.ants.filter((a) => a.inGame);
+    return inGame.length > 0 && inGame.every((a) => a.state === 'down' || a.state === 'carried' || a.state === 'buried');
   }
 
   // vitória das formigas: maioria escapada (3 de 5). Maioria capturada = monstro vence.
@@ -2428,10 +2533,53 @@ export class Game {
     lamp.intensity = lamp.userData.base * (now < this.blackUntil ? 0.03 : k > 0 ? fl(lamp, k) : 1);
   }
 
+  // v1.4.0: trilha de migalhas de cogumelo — só a formiga caída do jogador
+  // vê, pelo caminho transitável até o tufo utilizável mais próximo, com
+  // migalhas cada vez mais juntas (e maiores) perto do cogumelo. Instanciada
+  // com teto, sem luz nova; recalcula no máx. 1x/s ou ao andar 2,5 m.
+  updateCrumbs() {
+    const L = this.local;
+    const show = this.role === 'ant' && L.state === 'down';
+    if (!show) { if (this.crumbMesh) this.crumbMesh.visible = false; this.crumbSpot = null; return; }
+    const moved = !this.crumbFrom || Math.hypot(L.x - this.crumbFrom.x, L.z - this.crumbFrom.z) > 2.5;
+    const stale = this.now - (this.crumbAt || -9) > 1 || moved ||
+      (this.crumbSpot && this.now < (this.crumbSpot.cooldownUntil || 0));
+    if (!stale && this.crumbMesh) { this.crumbMesh.visible = this.crumbMesh.count > 0; return; }
+    this.crumbAt = this.now;
+    this.crumbFrom = { x: L.x, z: L.z };
+    const target = this.fungusTarget(L);
+    this.crumbSpot = target?.spot || null;
+    if (!this.crumbMesh) {
+      const geo = new THREE.SphereGeometry(0.055, 7, 5);
+      geo.scale(1, 0.55, 1);
+      this.crumbMesh = new THREE.InstancedMesh(geo,
+        new THREE.MeshBasicMaterial({ color: 0xa8ffd0, transparent: true, opacity: 0.92, depthWrite: false }), 240);
+      this.crumbMesh.frustumCulled = false;
+      this.crumbMesh.renderOrder = 4;
+      this.crumbMesh.userData.noLook = true;
+      this.scene.add(this.crumbMesh);
+      this._crumbDummy = new THREE.Object3D();
+    }
+    const pts = target ? crumbPoints(target.path) : [];
+    const dummy = this._crumbDummy;
+    pts.forEach((pt, i) => {
+      dummy.position.set(pt.x, pt.y, pt.z);
+      dummy.rotation.set(0, i * 2.399, 0); // giro áureo: migalha não é grade
+      const sc = 0.65 + (1 - pt.remain) * 1.15; // cresce chegando no cogumelo
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      this.crumbMesh.setMatrixAt(i, dummy.matrix);
+    });
+    this.crumbMesh.count = pts.length;
+    this.crumbMesh.instanceMatrix.needsUpdate = true;
+    this.crumbMesh.visible = pts.length > 0;
+  }
+
   render(dt) {
     const v = this.viewer();
     this.stepDirt(dt);
     this.flicker(dt, v);
+    this.updateCrumbs();
     const monsterLocal = this.role === 'monster';
     for (const e of this.entities) {
       const mdl = e.model;
@@ -2441,8 +2589,8 @@ export class Game {
       mdl.root.rotation.y = e.yaw;
       // fase do ataque p/ pose legível: windup do bote (0..0.35) -> golpe (0.35..1)
       const atkPhase = e.kind === 'monster'
-        ? e.windupT > 0 ? (1 - e.windupT / LUNGE_WINDUP) * 0.35
-        : e.atkT >= 0 ? 0.35 + Math.min(e.atkT, 1) * 0.65 : -1
+        ? e.windupT > 0 ? (1 - e.windupT / LUNGE_WINDUP) * 0.18
+        : e.atkT >= 0 ? Math.min(e.atkT, 1) : -1
         : -1;
       mdl.animate(dt, e.speedNow, e.kind === 'ant' ? 9 : 3.5, e.kind === 'ant' ? 0.45 : 0.35, atkPhase, e.atkSide || -1, this.reduceFx(), e.atkCombo || 0);
       if (e.kind === 'ant') {
@@ -2450,7 +2598,12 @@ export class Game {
         mdl.root.rotation.z = e.state === 'down' ? 1.3 : e.state === 'carried' ? 1.6 + Math.sin(this.now * 14) * 0.25 : e.collecting || e.action ? Math.sin(this.now * 18) * 0.05 : 0;
         if (e.state === 'carried') mdl.root.rotation.y = this.monster.yaw + Math.PI / 2;
       } else {
-        setAlpha(mdl, !monsterLocal && e.camo ? 0.06 : 1);
+        // v1.4.0: longe no escuro o corpo some (só olhos vermelhos, com
+        // oclusão); perto, corpo inteiro. Camuflagem continua valendo perto.
+        const darkA = monsterLocal ? 1 : monsterDarkAlpha(hyp(e, v));
+        const bodyA = !monsterLocal && e.camo ? Math.min(0.06, darkA) : darkA;
+        setAlpha(mdl, Math.round(bodyA * 50) / 50); // quantiza: sem traverse à toa
+        if (mdl.shadow) mdl.shadow.visible = bodyA > 0.25;
         // olhos vermelhos: tamanho aparente mínimo — o glow cresce com a
         // distância (até 4x) para os dois pontinhos se lerem no fim do túnel,
         // sempre com oclusão (depthTest). Pulsa leve; perseguição/bote acende mais.
@@ -2526,7 +2679,7 @@ export class Game {
     cam.rotation.y = v.yaw;
     cam.rotation.x = v === this.local ? v.pitch : 0;
     cam.rotation.z = !this.reduceFx() && v === this.local && v.kind === 'monster' && v.atkT >= 0
-      ? (v.atkSide || -1) * Math.sin(Math.min(v.atkT, 1) * Math.PI) * 0.03 : 0;
+      ? (v.atkSide || -1) * Math.sin(Math.min(v.atkT, 1) * Math.PI) * 0.055 : 0;
     // velocidade: o campo de visão abre correndo e deslizando; impacto treme
     if (this.baseFov === undefined) this.baseFov = cam.fov;
     const fast = !this.reduceFx() && v === this.local && v.inGame ? (v.slideT > 0 ? 8 : v.running && v.speedNow > 2 ? 4 : 0) : 0;
@@ -2554,7 +2707,7 @@ export class Game {
     if (showVm) {
       if (v.kind === 'ant') animateViewmodel(this.viewmodel, v.collecting || v.action ? (this.now * 3) % 1 : v.biteReady > this.now ? (v.biteReady - this.now) / BITE_CD : 0, bob * 0.5);
       else {
-        animateViewmodel(this.viewmodel, v.windupT > 0 ? (1 - v.windupT / LUNGE_WINDUP) * 0.32 : v.atkT >= 0 ? 0.32 + Math.min(v.atkT, 1) * 0.68 : 0, bob * 0.5, v.atkSide || -1, this.reduceFx(), v.atkCombo || 0);
+        animateViewmodel(this.viewmodel, v.windupT > 0 ? (1 - v.windupT / LUNGE_WINDUP) * 0.18 : v.atkT >= 0 ? Math.min(v.atkT, 1) : 0, bob * 0.5, v.atkSide || -1, this.reduceFx(), v.atkCombo || 0);
         if (this.viewmodel.userData.tongue) this.viewmodel.userData.tongue.userData.set(v.tongueT >= 0 ? Math.sin(v.tongueT * Math.PI) * v.tongueLen : 0);
       }
     }

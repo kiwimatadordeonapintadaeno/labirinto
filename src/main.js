@@ -161,8 +161,10 @@ const ui = {
     const key = (txt, b) => { btn = b; return coarse ? `Segure ${b.toUpperCase()} para ${txt}` : `Segure E para ${txt}`; };
     if (g.role === 'ant') {
       if (L.state === 'down') {
-        prompt = 'Você caiu! Rasteje até as outras para te levantarem';
-        ring = L.rescue;
+        // v1.4.0: migalhas levam aos cogumelos; segurar lá levanta sozinha
+        if (L.action?.kind === 'fungusrevive') { prompt = 'Os cogumelos estão te levantando… segure!'; ring = L.fungusProg || 0; btn = 'Curar'; }
+        else if (g.fungusSpotNear(L) && g.now >= L.poisonUntil) { prompt = key('se levantar nos cogumelos', 'Curar'); ring = L.fungusProg || 0; }
+        else { prompt = 'Você caiu! Siga as migalhas até os cogumelos — ou rasteje até uma colega'; ring = Math.max(L.rescue, L.fungusProg || 0); }
       } else if (L.state === 'carried') {
         const m = g.monster;
         prompt = `Você está sendo carregada! Uma colega segurando para morder o monstro te solta (${m.bites}/${g.bitesToDrop()})`;

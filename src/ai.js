@@ -116,10 +116,27 @@ export class AntBot {
       return inp;
     }
     if (e.state === 'down') {
-      // rasteja na direção da colega de pé mais próxima
+      // v1.4.0: rasteja p/ a colega de pé mais próxima OU p/ os cogumelos
+      // (levanta sozinha segurando lá). Prioridade: o mais perto, com o
+      // cogumelo valendo um pouco mais; monstro colado no tufo = colega.
+      // Sem colega de pé, cogumelo é a única chance.
       let mate = null, md = 1e9;
       for (const a of g.ants) if (a !== e && a.alive && hyp(a, e) < md) { md = hyp(a, e); mate = a; }
-      if (mate && md > 1) this.go(e, g, mate, 'crawl', 1.5, inp, dt);
+      const spot = g.fungusSpotNear(e);
+      if (spot && g.now >= e.poisonUntil) { inp.interact = true; return inp; } // canalizando
+      const target = this.fungusGoal && g.now < (this.fungusGoal.cooldownUntil || 0) ? null : this.fungusGoal;
+      if (!target || this.repath <= 0) {
+        const ft = g.fungusTarget(e);
+        this.fungusGoal = ft?.spot || null;
+        this.repath = Math.max(this.repath, 2);
+      }
+      const fg = this.fungusGoal;
+      const fd = fg ? hyp(fg, e) : 1e9;
+      const monsterOnFungus = fg && hyp(fg, g.monster) < 6;
+      if (fg && g.now >= e.poisonUntil && !monsterOnFungus && (!mate || fd < md * 1.15)) {
+        this.go(e, g, fg, 'crawl-fungus', 1.5, inp, dt);
+      } else if (mate && md > 1) this.go(e, g, mate, 'crawl', 1.5, inp, dt);
+      else if (fg && g.now >= e.poisonUntil) this.go(e, g, fg, 'crawl-fungus', 1.5, inp, dt);
       return inp;
     }
     const dm = hyp(e, m);

@@ -40,13 +40,14 @@ export class Tutorial {
         { text: 'Ovo pesado: leve até a Câmara da Rainha (siga o marcador). São 4 ovos no total', ok: () => g.eggsTaken > 0, mark: () => { const h = g.map.hall; return { x: h.x, y: h.f + 2, z: h.z, text: 'rainha' }; } },
         { text: c ? 'Olhos vermelhos no escuro = monstro vindo. Ouça o coração, fuja pelas frestas violeta (só formiga passa, sempre têm saída) e se esconda nas folhas (ESCONDER)' : 'Olhos vermelhos no escuro = monstro vindo. Ouça o coração, fuja pelas frestas violeta (só formiga passa, sempre têm saída) e se esconda nas folhas (E)', ok: () => !!L.hidden, init: () => this.wakeMonster(), mark: () => this.nearestHide() },
         { text: c ? 'Uma colega caiu! Saia do esconderijo, chegue perto e SEGURE AJUDAR para levantar' : 'Uma colega caiu! Saia do esconderijo (E), chegue perto e SEGURE E para levantar', ok: () => !this.rescuee || this.rescuee.state !== 'down', init: () => this.stageRescue(), mark: () => this.rescuee && this.rescuee.state === 'down' && { x: this.rescuee.x, y: this.rescuee.y + 0.9, z: this.rescuee.z, text: 'colega caída' } },
+        { text: c ? 'E se VOCÊ cair: siga as migalhas brilhantes no chão (cada vez mais juntas) até os cogumelos e SEGURE CURAR para levantar sozinha' : 'E se VOCÊ cair: siga as migalhas brilhantes no chão (cada vez mais juntas) até os cogumelos e SEGURE E para levantar sozinha', ok: () => this.t > 5 },
       ];
     } else {
       const prey = g.ants[1];
       this.prey = prey;
       this.steps = [
         { text: c ? 'Arraste o joystick para andar e o outro lado da tela para olhar' : 'Ande com W A S D e olhe com o mouse', ok: () => hyp(L, this.start) > 3.5 },
-        { text: c ? 'Vá até a formiga marcada e SEGURE ATACAR: 2 golpes derrubam' : 'Vá até a formiga marcada e segure o clique para atacar: 2 golpes derrubam', ok: () => prey.state === 'down', init: () => this.placePrey(), mark: () => prey.state !== 'down' && { x: prey.x, y: prey.y + 0.9, z: prey.z, text: 'formiga' } },
+        { text: c ? 'Vá até a formiga marcada e aperte ATACAR sem parar (ou segure): combo rápido, 2 golpes derrubam' : 'Vá até a formiga marcada e clique sem parar (ou segure o clique): combo rápido, 2 golpes derrubam', ok: () => prey.state === 'down', init: () => this.placePrey(), mark: () => prey.state !== 'down' && { x: prey.x, y: prey.y + 0.9, z: prey.z, text: 'formiga' } },
         { text: c ? 'Toque CARREGAR perto dela (carregando, você não corre)' : 'Aperte E perto dela para carregar (carregando, você não corre)', ok: () => !!L.carrying },
         { text: c ? 'Siga até uma parede marcada e toque ENTERRAR' : 'Siga até uma parede marcada e aperte E para enterrar', ok: () => prey.state === 'buried', mark: () => this.nearestSpot() },
         { text: 'Enterrada! Agora defenda: as colegas vão tentar desenterrar. Fique por perto e espante quem chegar', ok: () => this.t > 6, init: () => this.stageDefense(), mark: () => prey.spot && { x: prey.spot.x, y: prey.spot.y + 1.4, z: prey.spot.z, text: 'defenda aqui' } },

@@ -63,10 +63,11 @@ export const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
 export const easeInQuad = (t) => t * t;
 export function attackCurve(t) {
   if (t < 0 || t > 1) return { wind: 0, strike: 0 };
-  if (t < 0.32) return { wind: easeOutCubic(t / 0.32), strike: 0 };
-  const u = (t - 0.32) / 0.68;
+  // v1.4.0: antecipação curta (0,18) e varredura rápida — golpe, não aceno
+  if (t < 0.18) return { wind: easeOutCubic(t / 0.18), strike: 0 };
+  const u = (t - 0.18) / 0.82;
   // sobe acelerando até ~45% e volta desacelerando (sem seno linear)
-  const strike = u < 0.45 ? easeInQuad(u / 0.45) : 1 - easeOutCubic((u - 0.45) / 0.55);
+  const strike = u < 0.38 ? easeInQuad(u / 0.38) : 1 - easeOutCubic((u - 0.38) / 0.62);
   return { wind: 1 - easeOutCubic(Math.min(u / 0.3, 1)), strike };
 }
 
@@ -84,7 +85,7 @@ function finish(root, body, legs, extra = {}) {
   });
   const antennae = extra.antennae || [];
   return {
-    root, body, legs, antennae, shadow, walk: 0, time: 0, attackT: -1, ...extra,
+    root, body, legs, antennae, walk: 0, time: 0, attackT: -1, ...extra, shadow, // v1.4.0: extra.shadow é o raio; o mesh tem que vencer
     // pose de ataque legível: t 0..1 (prepara puxando p/ trás, golpeia, volta)
     setAttack(t) { this.attackT = t; },
     animate(dt, speed, stride = 7, amp = 0.4, attackT, attackSide = -1, reduceFx = false, combo = 0) {
@@ -117,28 +118,30 @@ function finish(root, body, legs, extra = {}) {
       const finisher = combo >= 2; // 3º golpe do combo: os dois lados juntos
       const ampFx = (reduceFx ? 0.45 : 1) * (finisher ? 1.35 : 1);
       const pose = strike - wind * 0.55;
-      body.rotation.x = -pose * 0.16 * ampFx;
-      body.rotation.y = side * (strike * 0.2 - wind * 0.1) * ampFx;
-      body.rotation.z = side * pose * 0.1 * ampFx;
-      body.position.z = -pose * 0.09;
-      body.position.x = side * strike * 0.05 * ampFx;
+      // v1.4.0: amplitude MUITO maior — o corpo inteiro varre junto
+      body.rotation.x = -pose * 0.3 * ampFx;
+      body.rotation.y = side * (strike * 0.38 - wind * 0.16) * ampFx;
+      body.rotation.z = side * pose * 0.18 * ampFx;
+      body.position.z = -pose * 0.22;
+      body.position.x = side * strike * 0.12 * ampFx;
       if (extra.arms) extra.arms.forEach((a, i) => {
         const armSide = i ? 1 : -1;
         const active = armSide === side;
         const k = finisher ? 1 : active ? 1 : 0.32; // contrapeso; no finalizador os dois golpeiam
-        a.rotation.x = (-wind * 0.8 + strike * (active || finisher ? 1.3 : 0.45)) * ampFx;
-        a.rotation.y = armSide * (wind * 0.22 - strike * (finisher ? 0.55 : active ? 0.4 : 0.08)) * ampFx; // finalizador cruza para dentro
-        a.rotation.z = armSide * strike * 0.18 * k * ampFx;
+        // pinça/foice/garra varre de verdade (escorpião: era quase parado)
+        a.rotation.x = (-wind * 1.0 + strike * (active || finisher ? 2.05 : 0.7)) * ampFx;
+        a.rotation.y = armSide * (wind * 0.35 - strike * (finisher ? 0.95 : active ? 0.8 : 0.15)) * ampFx; // cruza para dentro
+        a.rotation.z = armSide * strike * 0.35 * k * ampFx;
       });
-      if (extra.tail) { extra.tail.rotation.x = wind * 0.4 - strike * 0.55; extra.tail.rotation.y = side * strike * 0.3 * ampFx; }
-      if (extra.hind) extra.hind.forEach((h, i) => { const k = (i ? 1 : -1) === side ? 1 : 0.5; h.rotation.x = wind * 0.35 - strike * 0.7 * k; });
-      if (extra.head) { extra.head.rotation.x += wind * 0.22 - strike * 0.3; extra.head.rotation.y += side * strike * 0.16 * ampFx; }
+      if (extra.tail) { extra.tail.rotation.x = wind * 0.5 - strike * 0.85; extra.tail.rotation.y = side * strike * 0.45 * ampFx; }
+      if (extra.hind) extra.hind.forEach((h, i) => { const k = (i ? 1 : -1) === side ? 1 : 0.5; h.rotation.x = wind * 0.45 - strike * 1.25 * k * ampFx; });
+      if (extra.head) { extra.head.rotation.x += wind * 0.3 - strike * 0.5; extra.head.rotation.y += side * strike * 0.3 * ampFx; }
       // tempero por espécie (combo próprio de cada monstro)
-      if (extra.kind === 'sapo') { body.position.y -= strike * (finisher ? 0.16 : 0.09) * ampFx; body.rotation.z += side * strike * 0.06 * ampFx; }
-      else if (extra.kind === 'vespa') { body.position.y -= strike * (finisher ? 0.3 : 0.18) * ampFx; body.rotation.x -= strike * 0.12 * ampFx; }
-      else if (extra.kind === 'grilo' && finisher && extra.hind) extra.hind.forEach((h) => { h.rotation.x -= strike * 0.5 * ampFx; });
-      else if (extra.kind === 'escorpiao' && finisher && extra.tail) extra.tail.rotation.x -= strike * 0.45 * ampFx;
-      else if (extra.kind === 'aranha') { body.position.y -= strike * 0.07 * ampFx; }
+      if (extra.kind === 'sapo') { body.position.y -= strike * (finisher ? 0.3 : 0.18) * ampFx; body.rotation.z += side * strike * 0.14 * ampFx; body.position.z -= strike * 0.15 * ampFx; }
+      else if (extra.kind === 'vespa') { body.position.y -= strike * (finisher ? 0.5 : 0.32) * ampFx; body.rotation.x -= strike * 0.25 * ampFx; }
+      else if (extra.kind === 'grilo' && finisher && extra.hind) extra.hind.forEach((h) => { h.rotation.x -= strike * 0.7 * ampFx; });
+      else if (extra.kind === 'escorpiao' && finisher && extra.tail) extra.tail.rotation.x -= strike * 0.8 * ampFx; // ferrão desce junto
+      else if (extra.kind === 'aranha') { body.position.y -= strike * 0.16 * ampFx; }
       // lacraia: follow-the-leader — segmentos seguem o caminho da cabeça
       if (extra.segments) {
         const px = root.position.x, pz = root.position.z, yaw = root.rotation.y;
@@ -161,8 +164,8 @@ function finish(root, body, legs, extra = {}) {
         for (let si = 0; si < extra.segments.length; si++) {
           const seg = extra.segments[si];
           if (seg.head) {
-            seg.g.position.x = side * strike * 0.14 * ampFx; // varredura da cabeça no golpe
-            seg.g.rotation.y = side * strike * 0.35 * ampFx;
+            seg.g.position.x = side * strike * 0.26 * ampFx; // varredura da cabeça no golpe
+            seg.g.rotation.y = side * strike * 0.6 * ampFx;
             continue;
           }
           // ponto do rastro a `back` metros atrás da cabeça
@@ -181,7 +184,7 @@ function finish(root, body, legs, extra = {}) {
           const dx = ax - px, dz = az - pz;
           const lx = dx * cy - dz * sy, lz = -dx * sy + dz * cy;
           const wave = Math.sin(this.walk * 1.6 - si * 0.95) * 0.045 * moving * (reduceFx ? 0.4 : 1);
-          seg.g.position.x = (found || this.trailN > 2 ? lx : 0) + wave + side * strike * 0.05 * Math.sin(si * 0.7) * ampFx;
+          seg.g.position.x = (found || this.trailN > 2 ? lx : 0) + wave + side * strike * 0.1 * Math.sin(si * 0.7) * ampFx;
           seg.g.position.z = found || this.trailN > 2 ? lz : seg.z;
           let dy = ayaw - yaw;
           while (dy > Math.PI) dy -= Math.PI * 2;
@@ -600,28 +603,33 @@ export function animateViewmodel(vm, t, bob, side = -1, reduceFx = false, combo 
   const strike = hit - wind * 0.55;
   const finisher = combo >= 2;
   const ampFx = (reduceFx ? 0.45 : 1) * (finisher ? 1.35 : 1);
-  vm.position.y = bob - wind * 0.02 * ampFx;
-  vm.position.x = side * hit * 0.03 * ampFx;
-  vm.rotation.z = side * strike * 0.05 * ampFx;
-  vm.rotation.y = side * hit * 0.06 * ampFx;
+  vm.position.y = bob - wind * 0.04 * ampFx;
+  vm.position.x = side * hit * 0.07 * ampFx;
+  vm.rotation.z = side * strike * 0.1 * ampFx;
+  vm.rotation.y = side * hit * 0.13 * ampFx;
   vm.userData.parts.forEach((p, i) => {
     const s = i % 2 ? 1 : -1;
     const active = vm.userData.parts.length < 2 || s === side;
     const kSide = finisher ? 1 : active ? 1 : 0.3; // contrapeso; finalizador usa os dois lados
+    // v1.4.0: membros varrem a tela — golpe grande em primeira pessoa também
     if (k === 'louva') {
-      p.rotation.x = strike * 1.25 * kSide * ampFx;
-      p.position.z = -0.3 - strike * 0.38 * kSide;
+      p.rotation.x = strike * 2.0 * kSide * ampFx;
+      p.rotation.y = -s * strike * 0.6 * kSide * ampFx;
+      p.position.z = -0.3 - strike * 0.55 * kSide;
+      p.position.x = (s * 0.3) - side * hit * 0.12 * kSide;
     } else if (k === 'aranha') {
-      p.rotation.x = -strike * 1.0 * kSide * ampFx;
-      p.position.z = -0.34 - strike * 0.28 * kSide;
+      p.rotation.x = -strike * 1.7 * kSide * ampFx;
+      p.position.z = -0.34 - strike * 0.45 * kSide;
     } else if (k === 'lacraia' || k === 'vespa' || k === 'escorpiao') {
-      p.rotation.y = s * strike * 0.7 * kSide * ampFx;
-      p.position.z = -0.34 - strike * 0.28 * kSide;
+      p.rotation.y = s * strike * 1.25 * kSide * ampFx;
+      p.rotation.x = strike * 0.7 * kSide * ampFx;
+      p.position.z = -0.34 - strike * 0.5 * kSide;
+      if (k === 'escorpiao') p.position.x = (s * 0.36) - side * hit * 0.16 * kSide; // pinça cruza a tela
     } else if (k === 'grilo') {
-      p.rotation.x = strike * 0.9 * kSide * ampFx;
-      p.position.z = -0.36 - strike * 0.33 * kSide;
+      p.rotation.x = strike * 1.5 * kSide * ampFx;
+      p.position.z = -0.36 - strike * 0.5 * kSide;
     } else if (k === 'sapo') {
-      p.position.y = -0.62 - strike * (finisher ? 0.2 : 0.12) * ampFx; p.rotation.z = side * strike * 0.08 * ampFx;
+      p.position.y = -0.62 - strike * (finisher ? 0.34 : 0.22) * ampFx; p.rotation.z = side * strike * 0.16 * ampFx;
     } else if (k === 'ant') {
       p.rotation.y = s * strike * 0.5;
     }
