@@ -198,13 +198,16 @@ export class Sfx {
     this.tone(64, 0.9, 'sawtooth', 0.2, -18);
     this.noise(0.6, 420, 0.16, 4, 0.5);
   }
-  // antecipação audível do bote: dá tempo de deslizar/fugir
-  lungeWarn() {
-    this.caption('[o monstro vai dar o bote]');
-    this.noise(0.35, 500, 0.3, 1.2);
-    this.tone(180, 0.35, 'sawtooth', 0.16, 320);
-    this.noise(0.2, 1600, 0.14, 3, 0.18);
+  // v1.5.0: investida é pulo imediato (sem antecipação) — whoosh + pouso
+  lungeJump() {
+    this.caption('[o monstro pulou]');
+    this.noise(0.28, 700, 0.35, 0.9);
+    this.tone(140, 0.25, 'sawtooth', 0.14, 260);
   }
+  landThud() { this.noise(0.16, 220, 0.4, 0.8); this.tone(70, 0.16, 'sine', 0.25, -25); }
+  // folha rasgando / galho lascando a cada golpe
+  tearLeaf() { this.noise(0.14, 2600, 0.3, 2.5); this.noise(0.1, 1400, 0.2, 2, 0.04); }
+  crackWood() { this.noise(0.08, 1100, 0.35, 4); this.noise(0.07, 700, 0.3, 4, 0.05); }
   // arranhando a terra do outro lado da parede
   scratch() {
     this.caption('[arranhões]');

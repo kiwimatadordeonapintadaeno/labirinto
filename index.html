@@ -213,27 +213,28 @@ body.shake canvas#c{animation:shake .5s linear}
 #meter{position:absolute;left:50%;bottom:calc(16px + var(--sb));transform:translateX(-50%);width:min(240px,40vw);height:8px;border-radius:9px;background:rgba(0,0,0,.5);overflow:hidden}
 #meter i{display:block;height:100%;width:100%;background:var(--ink);border-radius:9px}
 #meter.low i{background:#ff8a70}
-#abil{position:absolute;left:50%;bottom:calc(14px + var(--sb));transform:translateX(-50%);background:rgba(0,0,0,.55);padding:5px 14px;border-radius:999px;font-size:18px}
+#abil{position:absolute;left:50%;bottom:calc(14px + var(--sb));transform:translateX(-50%);max-width:92vw;text-align:center;background:rgba(0,0,0,.55);padding:5px 14px;border-radius:999px;font-size:18px}
 #abil.ready{color:var(--egg)}
 #joy{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:2px solid rgba(255,255,255,.25);background:rgba(0,0,0,.2)}
 #joy i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(241,230,212,.45)}
 /* v1.3.0: slots FIXOS — atacar/deslizar sempre no canto inferior direito
-   (mais à direita e mais embaixo); habilidade/bote/contextual/item têm
+   (mais à direita e mais embaixo); habilidade/investida/contextual/item têm
    lugar próprio e nunca empurram os outros (hidden reserva o espaço). */
 #btns{position:absolute;right:calc(16px + var(--sr));bottom:calc(20px + var(--sb));display:grid;gap:12px;align-items:end;justify-items:end;pointer-events:none;transform:scale(var(--btn-scale));transform-origin:bottom right;
-grid-template-areas:"use sprint ability2" ". ability collect" ". . primary"}
+grid-template-areas:"use sprint ability2" "lunge ability collect" ". . primary"}
 #btns #bUse{grid-area:use}#btns #bSprint{grid-area:sprint}#btns #bAbility2{grid-area:ability2}
-#btns #bAbility{grid-area:ability}#btns #bCollect{grid-area:collect}
+#btns #bAbility{grid-area:ability}#btns #bCollect{grid-area:collect}#btns #bLunge{grid-area:lunge}
 #btns #bAttack,#btns #bSlide{grid-area:primary}
 #btns button[hidden]{display:block;visibility:hidden;pointer-events:none}
-body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect ability ." "primary . .";justify-items:start}
+body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect ability lunge" "primary . .";justify-items:start}
 
 #btns button{pointer-events:auto;width:78px;height:78px;border-radius:50%;background:rgba(20,10,5,.6);border:2px solid rgba(241,230,212,.45);font-size:16px;line-height:1.05;padding:6px;touch-action:none;opacity:var(--btn-opacity)}
 #btns button.on{background:rgba(241,230,212,.85);color:#1c1005}
 #btns #bAttack{width:100px;height:100px;border-color:var(--red);background:rgba(120,20,10,.55);font-size:18px}
 #btns #bCollect{border-color:var(--egg);color:var(--egg)}
 #btns #bCollect.on{background:var(--egg);color:#1c1005}
-#btns #bAbility[disabled],#btns #bAbility2[disabled]{opacity:.45}
+#btns #bAbility[disabled],#btns #bAbility2[disabled],#btns #bLunge[disabled]{opacity:.45}
+#btns #bLunge{border-color:#ff8a5a;color:#ffb59a}
 @media (orientation:portrait){#btns{gap:9px}#btns button{width:68px;height:68px}#btns #bAttack{width:88px;height:88px}#btns #bUse{width:64px;height:64px}}
 @media (max-height:500px){#btns{gap:9px}#btns button{width:70px;height:70px}#btns #bAttack{width:90px;height:90px}}
 #bPause{position:absolute;top:calc(10px + var(--st));right:calc(12px + var(--sr));width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.45);pointer-events:auto;font-size:18px}
@@ -324,7 +325,7 @@ body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect abilit
       <p class="bots-note">Partidas contra bots — online ainda não disponível.</p>
     </div>
   </div>
-  <div class="version" aria-label="Versão do jogo">v1.4.0</div>
+  <div class="version" aria-label="Versão do jogo">v1.5.0</div>
 </section>
 
 <section id="settings" class="screen" hidden aria-labelledby="settingsTitle">
@@ -457,6 +458,7 @@ body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect abilit
     <button id="bSlide" hidden aria-label="Deslizar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5c6 1 11 5 13 11M13 16h5v-5M3 20h13"/></svg><span>deslizar</span></button>
     <button id="bAbility2" hidden aria-label="Habilidade 2"></button>
     <button id="bAbility" hidden aria-label="Habilidade"></button>
+    <button id="bLunge" hidden aria-label="Investida: pulo imediato, recarga de 8 segundos"></button>
     <button id="bAttack" hidden aria-label="Segure para atacar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3c1 6 0 11-3 16 5-2 8-6 9-12M13 3c1 6 0 11-3 16 5-2 8-6 9-12M20 4c.5 5-.5 9-3 13"/></svg><span>atacar</span></button>
   </div>
   <div id="hint" hidden></div>

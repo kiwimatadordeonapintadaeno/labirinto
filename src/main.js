@@ -54,7 +54,7 @@ Object.assign(IC, {
   shield: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>',
   item: '<path d="M9 3h6M10 3v5l-4 9a3 3 0 0 0 3 4h6a3 3 0 0 0 3-4l-4-9V3M8 15h8"/>',
 });
-const ABIL_ICON = { Teia: 'web', Camuflagem: 'eyeOff', 'Língua': 'tongue', Salto: 'jump', Investida: 'bolt', Ferroada: 'sting', 'Ferrão': 'sting', 'Vibração': 'wave', Bote: 'claw', Coaxar: 'sound', Disparada: 'wind', Veneno: 'drop', Zumbido: 'sound', 'Couraça': 'shield' };
+const ABIL_ICON = { Teia: 'web', Camuflagem: 'eyeOff', 'Língua': 'tongue', Salto: 'jump', Atropelo: 'bolt', Ferroada: 'sting', 'Ferrão': 'sting', 'Vibração': 'wave', Emboscada: 'eyeOff', Coaxar: 'sound', Disparada: 'wind', Veneno: 'drop', Zumbido: 'sound', 'Couraça': 'shield' };
 const svgIcon = (k) => (k ? `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>` : '');
 // botão mobile: ícone grande + rótulo pequeno; só reescreve quando muda
 function setBtn(id, icon, label, aria) {
@@ -86,12 +86,14 @@ const ui = {
     setBtn('bAbility', ABIL_ICON[g.monster.def.ability.name] || 'bolt', g.monster.def.ability.name.toLowerCase(), 'Habilidade: ' + g.monster.def.ability.name);
     $('bAbility2').hidden = ant || !coarse;
     setBtn('bAbility2', ABIL_ICON[g.monster.def.ability2.name] || 'wave', g.monster.def.ability2.name.toLowerCase(), 'Habilidade 2: ' + g.monster.def.ability2.name);
+    $('bLunge').hidden = ant || !coarse;
+    setBtn('bLunge', 'jump', 'investida', 'Investida: pulo imediato, recarga de 8 segundos');
     $('bCollect').hidden = true;
     $('bSprint').classList.remove('on');
     $('hint').hidden = coarse;
     $('hint').innerHTML = ant
       ? 'WASD mover · mouse olhar · Shift correr · C/Espaço deslizar · segure E coletar / ajudar / morder · F usar item · M mapa · Esc pausa'
-      : 'WASD mover · mouse olhar · segure clique atacar · Q ou clique direito: ' + esc(g.monster.def.ability.name) + ' · R: ' + esc(g.monster.def.ability2.name) + ' · Shift correr · E carregar / enterrar · M mapa · Esc pausa';
+      : 'WASD mover · mouse olhar · segure clique atacar (corpo a corpo) · Espaço/C investida (pulo a cada 8 s) · Q ou clique direito: ' + esc(g.monster.def.ability.name) + ' · R: ' + esc(g.monster.def.ability2.name) + ' · Shift correr · E carregar / enterrar · M mapa · Esc pausa';
     clearTimeout(this.hintT);
     this.hintT = setTimeout(() => ($('hint').hidden = true), 6000);
     $('carryEgg').hidden = true;
@@ -151,7 +153,10 @@ const ui = {
       $('bAbility').disabled = (left > 0 && !m.camo) || !!m.carrying;
       setBtn('bAbility', ABIL_ICON[m.def.ability.name] || 'bolt', left > 0 && !m.camo ? Math.ceil(left) + 's' : m.def.ability.name.toLowerCase());
       const l2 = m.ability2Ready - g.now, n2 = m.def.ability2.name;
-      $('abil').textContent = t + ` · ${l2 > 0 ? `${n2} ${Math.ceil(l2)}s` : `${n2} pronta`}`;
+      const ll = (m.lungeReady || 0) - g.now;
+      $('abil').textContent = t + ` · ${l2 > 0 ? `${n2} ${Math.ceil(l2)}s` : `${n2} pronta`} · ${ll > 0 ? `investida ${Math.ceil(ll)}s` : 'investida pronta'}`;
+      $('bLunge').disabled = ll > 0 || !!m.carrying;
+      setBtn('bLunge', 'jump', ll > 0 ? Math.ceil(ll) + 's' : 'investida');
       $('bAbility2').disabled = l2 > 0 || !!m.carrying;
       setBtn('bAbility2', ABIL_ICON[n2] || 'wave', l2 > 0 ? Math.ceil(l2) + 's' : n2.toLowerCase());
     }
@@ -424,6 +429,7 @@ controls.bindTap($('bUse'), 'use');
 controls.bindTap($('bSlide'), 'slide');
 controls.bindTap($('bAbility'), 'ability');
 controls.bindTap($('bAbility2'), 'ability2');
+controls.bindTap($('bLunge'), 'lunge'); // v1.5.0 pulo imediato, recarga 8 s
 
 // ---------- menu ----------
 let game = null, running = false, paused = false, last = performance.now();

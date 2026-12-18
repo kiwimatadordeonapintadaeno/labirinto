@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { AntMap, TOP, LANDMARKS, LEVEL_NAMES, glowTexture } from './map.js';
 import { makeAnt, makeCocoon, makeWallMound, builders, makeViewmodel, animateViewmodel, setXray, setAlpha } from './models.js';
 import {
-  MON_SPRINT, MISS_CD, LUNGE_RANGE, LUNGE_SPEED, LUNGE_WINDUP, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME, BREAK_CD,
+  MON_SPRINT, MISS_CD, LUNGE_CD, LUNGE_SPEED, LUNGE_TIME, LUNGE_LIFT, LUNGE_RECOVER, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME, BREAK_CD,
   ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, ANT_COUNT, MONSTERS,
   BURY_TIME, MAX_BURIALS, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
@@ -25,7 +25,7 @@ import { MatchEvents } from './events.js';
 import { Tutorial } from './tutorial.js';
 import { BurialTrails } from './trails.js';
 import { Ambience } from './themes.js';
-import { Juice, Burst } from './juice.js';
+import { Juice, Burst, Debris } from './juice.js';
 
 // deslizar (sem invulnerabilidade: só sai do cone), ovo na mão e ovo dourado pesado
 const SLIDE = { time: 0.55, cd: 2.4, mult: 1.65, cost: 0.8 }; // v1.3.0: slide de fuga melhor (era 0.5/3/1.55/1.0)
@@ -51,6 +51,14 @@ export function monsterDarkAlpha(d) {
   if (d >= DARK_FULL) return DARK_ALPHA;
   const u = (d - DARK_START) / (DARK_FULL - DARK_START);
   return 1 - (1 - DARK_ALPHA) * (u * u * (3 - 2 * u)); // smoothstep
+}
+
+// v1.5.0: estágio visual de desgaste de folha/galho/pedra pelo HP restante
+// (0 = inteiro, 1 = arranhado/rachado, 2 = buracos/rachaduras, 3 = quase caindo)
+export function blockerWearStage(b) {
+  const max = b.maxHp || (b.kind === 'leaf' ? LEAF_HP : b.kind === 'twig' ? TWIG_HP : 3);
+  const frac = Math.max(0, b.hp) / max;
+  return frac > 0.75 ? 0 : frac > 0.5 ? 1 : frac > 0.25 ? 2 : 3;
 }
 
 // v1.4.0: migalhas de cogumelo ao longo de um caminho transitável (path do
@@ -216,6 +224,7 @@ export class Game {
     this.trails = new BurialTrails(this);
     this.juice = new Juice(role);
     this.burst = new Burst(this.scene, glowTexture());
+    this.debris = new Debris(this.scene); // v1.5.0 fragmentos de folha/galho (pool, teto 120)
     const burstEmit = this.burst.emit.bind(this.burst);
     this.burst.emit = (x, y, z, color, n = 30, speed, up) => burstEmit(x, y, z, color, Math.max(4, Math.round(n * (settings.quality === 'low' ? 0.5 : settings.quality === 'retro' ? 0.35 : 1))), speed, up);
     this.downs = [];
@@ -231,7 +240,7 @@ export class Game {
       stamina: ANT.stamina, exhausted: false, boostUntil: -1e9, safeUntil: -1e9, stuckUntil: -1e9, revealUntil: -1e9, shieldUntil: -1e9,
       atkReady: 0, recoverUntil: 0, atkT: -1, abilityReady: 3, camo: false, camoUntil: 0,
       dashT: 0, dashDur: 0.55, dashLift: 0.9, ability2Ready: 8, sprintUntil: -1e9, chargeUntil: -1e9, venomUntil: -1e9, armorUntil: -1e9, poisonUntil: -1e9, dazeUntil: -1e9, pullT: 0, stunUntil: -1e9, slowUntil: -1e9, item: null, tongueT: -1, tongueLen: 0, stepT: 0, speedNow: 0,
-      rescue: 0, heal: 0, hidden: null, buryT: 0, burials: 0, spot: null, action: null, biteReady: 0, slideT: 0, slideReady: 0, heavyEgg: false, prevInteract: false, windupT: 0, lungeT: 0, collecting: null,
+      rescue: 0, heal: 0, hidden: null, buryT: 0, burials: 0, spot: null, action: null, biteReady: 0, slideT: 0, slideReady: 0, heavyEgg: false, prevInteract: false, lungeT: 0, lungeDur: LUNGE_TIME, lungeReady: 0, lungeDX: 0, lungeDZ: 0, collecting: null,
       // de pé e jogando (pode andar, coletar, ser atacada)
       get alive() { return this.state === 'ok' || this.state === 'hurt'; },
       // ainda na partida (pode ser salva)
@@ -820,7 +829,7 @@ export class Game {
       const j = (R() * (i + 1)) | 0;
       [mids[i], mids[j]] = [mids[j], mids[i]];
     }
-    const leafTex = leafTexture();
+    this.leafTexStages = [0, 1, 2, 3].map((st) => leafTexture('#3f7a24', '#a6d46a', st)); // v1.5.0 desgaste
     this.blockers = [];
     const used = [];
     const free = (p) => used.every((u) => hyp(u, p) > 7) && this.eggs.every((e) => hyp(e, p) > 3) && this.spots.every((s) => hyp(s, p) > 3);
@@ -840,12 +849,12 @@ export class Game {
         w = Math.max(w, d);
       }
       const kind = leaf < LEAF_DOORS && (twig >= TWIGS || R() < 0.45) ? 'leaf' : 'twig';
-      const b = { kind, ...p, dx: t.dx, dz: t.dz, half: w + 0.4, hp: kind === 'leaf' ? LEAF_HP : TWIG_HP, up: kind === 'twig', broken: false, nextHit: 0 };
+      const b = { kind, ...p, dx: t.dx, dz: t.dz, half: w + 0.4, hp: kind === 'leaf' ? LEAF_HP : TWIG_HP, maxHp: kind === 'leaf' ? LEAF_HP : TWIG_HP, up: kind === 'twig', broken: false, nextHit: 0, wearStage: 0, shakeT: 0 };
       const g = new THREE.Group();
       g.position.set(p.x, p.y, p.z);
       g.rotation.y = Math.atan2(t.dx, t.dz);
       if (kind === 'leaf') {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(w * 2 + 0.6, 2.6), new THREE.MeshStandardMaterial({ map: leafTex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.8, emissive: 0x0c2a08 }));
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w * 2 + 0.6, 2.6), new THREE.MeshStandardMaterial({ map: this.leafTexStages[0], transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.8, emissive: 0x0c2a08 }));
         m.position.y = 1.1;
         g.add(m);
         b.mesh = m;
@@ -854,6 +863,18 @@ export class Game {
         const stick = new THREE.Group();
         const main = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, w * 2 + 0.8, 7), wood);
         stick.add(main);
+        b.woodMat = wood;
+        // v1.5.0 rachaduras de desgaste (aparecem por estágio, sem esticar)
+        b.cracks = [];
+        const crackMat = new THREE.MeshBasicMaterial({ color: 0x2a1a0c });
+        for (let ci = 0; ci < 3; ci++) {
+          const crack = new THREE.Mesh(new THREE.BoxGeometry(0.025, (w * 2 + 0.8) * (0.35 + ci * 0.18), 0.025), crackMat);
+          crack.position.set(0.075, (ci - 1) * w * 0.45, 0.03 - ci * 0.03);
+          crack.rotation.z = 0.06 * (ci - 1);
+          crack.visible = false;
+          stick.add(crack);
+          b.cracks.push(crack);
+        }
         for (const k of [-0.6, 0.4]) {
           const br = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.6, 5), wood);
           br.position.set(0.15, k * w, 0);
@@ -942,6 +963,61 @@ export class Game {
     else if (this.role === 'monster' && hyp(b, m) < 20) this.ui.toast('Um graveto caiu bloqueando o túnel', 'bad', 2);
   }
 
+  // v1.5.0: desgaste visível por estágio + tremida curta (nada de esticar)
+  applyBlockerWear(b) {
+    const stage = blockerWearStage(b);
+    b.wearStage = stage;
+    if (b.kind === 'leaf' && b.mesh && this.leafTexStages) {
+      b.mesh.material.map = this.leafTexStages[stage];
+      b.mesh.material.needsUpdate = true;
+      b.mesh.scale.set(1, 1, 1); // folha nunca estica/encolhe com o dano
+    } else if (b.kind === 'twig') {
+      if (b.cracks) b.cracks.forEach((c, i) => (c.visible = stage > i));
+      if (b.woodMat) b.woodMat.color.setHex([0x6b4a2a, 0x5d3f24, 0x4e331d, 0x3f2817][stage]);
+    } else if (b.kind === 'rubble' && b.group) {
+      const k = 1 - stage * 0.12; // pedras vão caindo, não esticando
+      b.group.scale.set(k, k, k);
+    }
+    return stage;
+  }
+
+  // fragmentos do material no ponto do golpe (pool com teto, sem luz nova)
+  blockerDebris(b, n, from = null) {
+    if (!this.debris) return;
+    const side = from ? Math.sign((from.x - b.x) * b.dx + (from.z - b.z) * b.dz) || 1 : 1;
+    const lat = (this.R() - 0.5) * Math.min(b.half, 1.6);
+    const x = b.x + b.dx * side * 0.25 + b.dz * lat;
+    const z = b.z + b.dz * side * 0.25 - b.dx * lat;
+    const y = b.y + (b.kind === 'leaf' ? 0.8 + this.R() * 0.9 : b.kind === 'twig' ? 0.45 : 0.7);
+    if (b.kind === 'leaf') {
+      this.debris.emit(x, y, z, 0x4d8a2a, Math.ceil(n * 0.6), 2.3, 1.7);
+      this.debris.emit(x, y, z, 0x86b84a, Math.floor(n * 0.4), 2.0, 1.5);
+    } else if (b.kind === 'twig') {
+      this.debris.emit(x, y, z, 0x7a5636, Math.ceil(n * 0.6), 2.4, 1.8);
+      this.debris.emit(x, y, z, 0xa87c4c, Math.floor(n * 0.4), 2.1, 1.6);
+    } else {
+      this.debris.emit(x, y, z, 0x8a6a4a, n, 2.2, 1.6);
+    }
+  }
+
+  // tremida das barreiras atingidas (decai; qualidade baixa mantém o feedback)
+  updateBlockerFx(dt) {
+    if (!this.blockers) return;
+    for (const b of this.blockers) {
+      if (!b.group) continue;
+      if (b.baseRotZ === undefined) { b.baseRotZ = b.group.rotation.z; b.baseX = b.group.position.x; b.baseZ = b.group.position.z; }
+      if (b.shakeT > 0) {
+        b.shakeT = Math.max(0, b.shakeT - dt);
+        const k = (b.shakeT / 0.28) * (this.reduceFx() ? 0.35 : 1);
+        b.group.rotation.z = b.baseRotZ + Math.sin(this.now * 68) * 0.055 * k;
+        const off = Math.sin(this.now * 57) * 0.035 * k;
+        b.group.position.x = b.baseX + b.dx * off;
+        b.group.position.z = b.baseZ + b.dz * off;
+        if (b.shakeT <= 0) { b.group.rotation.z = b.baseRotZ; b.group.position.x = b.baseX; b.group.position.z = b.baseZ; }
+      }
+    }
+  }
+
   // monstro bate na barreira
   hitBlocker(m, b) {
     if (this.now < b.nextHit) return;
@@ -949,9 +1025,14 @@ export class Game {
     m.atkReady = Math.max(m.atkReady, this.now + BREAK_CD);
     b.hp -= m.type === 'lacraia' ? 2 : 1; // passiva Muitas patas
     this.swingAnim(m);
-    this.near(b) && (b.kind === 'leaf' ? this.sfx.web() : this.sfx.swing());
-    if (b.mesh) b.mesh.scale.set(1, 0.4 + 0.6 * (b.hp / LEAF_HP), 1);
-    if (b.stick) b.stick.rotation.y = (this.R() - 0.5) * 0.3;
+    b.shakeT = 0.28;
+    this.applyBlockerWear(b);
+    this.blockerDebris(b, b.hp > 0 ? 16 : 44, m); // pedacinhos a cada golpe; explosão ao quebrar
+    if (this.near(b)) {
+      if (b.kind === 'leaf') this.sfx.tearLeaf?.();
+      else if (b.kind === 'twig') this.sfx.crackWood?.();
+      else this.sfx.hit();
+    }
     if (b.hp > 0) return;
     b.broken = true;
     b.group.visible = false;
@@ -1155,7 +1236,7 @@ export class Game {
 
   attack(m, buffered = false) {
     if (this.now < m.stunUntil || this.now < (m.sleepUntil || 0)) return;
-    if (m.windupT > 0 || m.lungeT > 0) { if (!buffered) m.atkBufferUntil = this.now + ATK_BUFFER; return; }
+    if (m.lungeT > 0) { if (!buffered) m.atkBufferUntil = this.now + ATK_BUFFER; return; }
     // v1.4.0 buffer de input: apertar durante o golpe/cooldown enfileira o
     // próximo (segurar o botão também repete — inp.attack fica true).
     if (this.now < m.atkReady) { if (!buffered) m.atkBufferUntil = this.now + ATK_BUFFER; return; }
@@ -1167,30 +1248,14 @@ export class Game {
     this.swingAnim(m);
     this.near(m) && this.sfx.swing();
     const range = this.reach(m);
-    // golpe normal: só acerta quem já está no cone à frente (sem girar para o alvo)
+    // v1.5.0: atacar é SEMPRE corpo a corpo imediato — formiga meio longe
+    // não arma antecipação nenhuma; o golpe sai na hora (acerto ou vazio).
+    // Quem fecha distância é a investida (startLunge, recarga de 8 s).
     const best = this.swingTarget(m, range, 0.35);
-    if (best) {
-      this.finishSwing(m, best);
-      m.slideVX = fwdX(m.yaw) * 3.2; // v1.4.0: o corpo avança junto com o golpe
-      m.slideVZ = fwdZ(m.yaw) * 3.2;
-    } else {
-      // bote: telegraph de 0,35 s, depois trajetória reta na direção inicial
-      const far = this.swingTarget(m, range + LUNGE_RANGE, 0.55, true);
-      if (far) {
-        m.windupT = LUNGE_WINDUP;
-        m.lungeTarget = far;
-        m.lungeDX = fwdX(m.yaw);
-        m.lungeDZ = fwdZ(m.yaw);
-        m.atkReady = this.now + 10; // resolvido quando o bote terminar
-        this.near(m) && this.sfx.lungeWarn?.();
-        if (this.role === 'ant' && this.local.alive && hyp(this.local, m) < 8)
-          this.caption('[monstro preparando o bote]', Math.atan2(m.x - this.local.x, m.z - this.local.z) - this.local.yaw);
-      } else {
-        this.finishSwing(m, null); // golpe no vazio: cooldown curto, combo continua
-        m.slideVX = fwdX(m.yaw) * 2.6; // avança varrendo o ar (tacar o terror andando)
-        m.slideVZ = fwdZ(m.yaw) * 2.6;
-      }
-    }
+    this.finishSwing(m, best);
+    const push = best ? 3.2 : 2.6; // o corpo avança junto com o golpe
+    m.slideVX = fwdX(m.yaw) * push;
+    m.slideVZ = fwdZ(m.yaw) * push;
     if (m.camo) this.endCamo(m);
   }
 
@@ -1198,12 +1263,11 @@ export class Game {
     return m.def.range + (m.camo ? 0.4 : 0);
   }
 
-  swingTarget(m, range, cone, lunge = false) {
+  swingTarget(m, range, cone) {
     const fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
     let best = null, bd = 1e9;
     for (const a of this.ants) {
       if (!a.alive || a.hidden) continue;
-      if (lunge && (a.state === 'down' || a.state === 'carried' || Math.abs(a.y - m.y) > 1.6)) continue;
       const d = hyp(a, m);
       if (d > range + a.radius) continue;
       const dot = ((a.x - m.x) * fx + (a.z - m.z) * fz) / Math.max(hyp2(a, m), 0.01);
@@ -1215,8 +1279,6 @@ export class Game {
 
   finishSwing(m, a) {
     m.lungeT = 0;
-    m.windupT = 0;
-    m.lungeTarget = null;
     if (a) {
       this.damage(a, m);
       m.atkReady = this.now + HIT_CD;
@@ -1225,6 +1287,52 @@ export class Game {
     }
     // v1.4.0: sem recoverUntil travando o monstro a 0,4x — atacar andando/
     // correndo continua possível (leve redução só durante a animação).
+  }
+
+  // v1.5.0 investida: pulo IMEDIATO na direção da mira, recarga de 8 s.
+  // Sem windup e sem parar: apertou, voou. A direção inicial dobra no máximo
+  // ~15° para uma formiga visível num cone estreito (não é auto-mira: a
+  // trajetória é reta e deslizar/mudar de direção desvia). aimError é o erro
+  // humano do bot monstro. Dano = 1 golpe normal, no máximo uma formiga.
+  startLunge(m, aimError = 0) {
+    if (this.now < m.stunUntil || this.now < (m.sleepUntil || 0) || m.carrying) return false;
+    if (m.lungeT > 0 || this.now < (m.lungeReady || 0)) return false;
+    let yaw = m.yaw;
+    let bestDiff = 0.38; // cone estreito (~22°) p/ ajuda de mira inicial
+    for (const a of this.ants) {
+      if (!a.alive || a.hidden || Math.abs(a.y - m.y) > 1.6) continue;
+      const d = hyp(a, m);
+      if (d > 7.5 || !this.map.sees(m, a)) continue;
+      const diff = angDiff(m.yaw, yawTo(a.x - m.x, a.z - m.z));
+      if (Math.abs(diff) < bestDiff) { bestDiff = Math.abs(diff); yaw = m.yaw + diff * 0.65; }
+    }
+    yaw += aimError;
+    m.lungeDX = fwdX(yaw);
+    m.lungeDZ = fwdZ(yaw);
+    m.lungeT = m.lungeDur = LUNGE_TIME;
+    m.lungeReady = this.now + LUNGE_CD;
+    m.dashT = 0; // investida manda no corpo (não mistura com salto da espécie)
+    m.atkReady = Math.max(m.atkReady, this.now + LUNGE_TIME); // comba ao pousar
+    this.swingAnim(m);
+    if (m.camo) this.endCamo(m);
+    if (this.near(m)) this.sfx.lungeJump?.();
+    if (this.role === 'ant' && this.local.alive && hyp(this.local, m) < 10)
+      this.caption('[monstro pulou]', Math.atan2(m.x - this.local.x, m.z - this.local.z) - this.local.yaw);
+    return true;
+  }
+
+  // fim da investida (pouso, acerto ou parede): freio curto, sem ficar plantado
+  endLunge(m, hit = null) {
+    if (m.lungeT <= 0 && !hit) return;
+    m.lungeT = 0;
+    m.lift = 0;
+    m.slideVX = m.lungeDX * LUNGE_SPEED * 0.22;
+    m.slideVZ = m.lungeDZ * LUNGE_SPEED * 0.22;
+    m.recoverUntil = Math.max(m.recoverUntil, this.now + LUNGE_RECOVER);
+    m.atkReady = Math.max(m.atkReady, this.now + 0.22);
+    if (hit) this.damage(hit, m);
+    if (this.near(m)) this.sfx.landThud?.();
+    if (m === this.local && !this.reduceFx()) this.shakeUntil = this.now + 0.16;
   }
 
   // pegadas vermelhas (só o monstro jogador vê)
@@ -1528,7 +1636,7 @@ export class Game {
   }
 
   ability(m) {
-    if (m.carrying) return;
+    if (m.carrying || m.lungeT > 0) return;
     if (this.now < m.abilityReady) {
       if (m.type === 'louva' && m.camo) this.endCamo(m);
       return;
@@ -1551,7 +1659,7 @@ export class Game {
       m.camo = true;
       m.camoUntil = this.now + 12;
       m.abilityReady = this.now + 0.6;
-      if (m === this.local) { this.sfx.camo(); this.ui.toast('Camuflado: o bote alcança mais longe'); }
+      if (m === this.local) { this.sfx.camo(); this.ui.toast('Camuflado: some e pula em cima dela'); }
     } else if (m.type === 'sapo') {
       m.tongueT = 0;
       this.near(m) && this.sfx.tongue();
@@ -1639,7 +1747,7 @@ export class Game {
 
   // segunda habilidade (R / botão Hab. 2)
   ability2(m) {
-    if (this.now < m.ability2Ready || (m.carrying && m.type !== 'escorpiao')) return;
+    if (this.now < m.ability2Ready || m.lungeT > 0 || (m.carrying && m.type !== 'escorpiao')) return;
     const d = m.def.ability2;
     m.ability2Ready = this.now + d.cd;
     const fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
@@ -1650,12 +1758,13 @@ export class Game {
       this.sfx.vibrate();
       if (m === this.local) this.ui.toast(n ? `Sentiu ${n} formiga${n > 1 ? 's' : ''} pelos fios` : 'Nada nos fios...', n ? 'good' : '', 2);
     } else if (m.type === 'louva') {
-      if (m.camo) this.endCamo(m);
-      m.dashT = m.dashDur = 0.3;
-      m.dashLift = 0.15;
-      m.dashVX = fx * 11;
-      m.dashVZ = fz * 11;
-      this.near(m) && this.sfx.swing();
+      // Emboscada (v1.5.0): o antigo "Bote" virou a investida de todos;
+      // a habilidade 2 do louva some com ele e recarrega o pulo na hora.
+      m.camo = true;
+      m.camoUntil = this.now + 8;
+      m.lungeReady = this.now;
+      this.near(m) && this.sfx.camo();
+      if (m === this.local) this.ui.toast('Emboscada: invisível e investida pronta', 'good', 2);
     } else if (m.type === 'sapo') {
       this.sfx.croak();
       for (const a of this.ants) {
@@ -2036,9 +2145,12 @@ export class Game {
             t.dropAt = this.now;
             if (t.dropProg >= 1 && t.up) { t.dropProg = 0; this.dropTwig(t, e); }
           } else if (kind === 'break') {
-            // quebrar pedras de desabamento segurando
+            // quebrar pedras de desabamento segurando (fragmentos + tremida)
             t.hp -= dt * botFactor;
-            if (t.hp <= 0 && !t.broken) { t.broken = true; t.group.visible = false; this.near(t) && this.sfx.hit(); }
+            t.shakeT = Math.max(t.shakeT || 0, 0.12);
+            this.applyBlockerWear(t);
+            if (this.now >= (t.debrisAt || 0)) { t.debrisAt = this.now + 0.28; this.blockerDebris(t, 7, e); }
+            if (t.hp <= 0 && !t.broken) { t.broken = true; t.group.visible = false; this.blockerDebris(t, 36, e); this.near(t) && this.sfx.hit(); }
           }
         }
       }
@@ -2063,9 +2175,10 @@ export class Game {
       if (e.camo) sp *= 0.92;
       if (this.now < e.slowUntil) sp *= SAP_SLOW;
       const stunned = this.now < e.stunUntil;
-      if (stunned) { sp = 0; if (e.lungeT > 0 || e.windupT > 0) this.finishSwing(e, null); }
+      if (stunned) { sp = 0; if (e.lungeT > 0) { e.lungeT = 0; e.lift = 0; } }
       if (asleep) sp = 0;
-      if (e.windupT > 0) sp *= 0.15; // telegraph: quase parado, dá para ler
+      // v1.5.0: botão INVESTIDA / C / Espaço = pulo imediato (recarga 8 s)
+      if (!asleep && !stunned && (inp.lunge || inp.slide)) this.startLunge(e, inp.lungeAim || 0);
       if (!asleep && inp.attack) this.attack(e);
       else if (!asleep && this.now < (e.atkBufferUntil || 0)) this.attack(e, true); // golpe enfileirado
       if (!asleep && inp.ability && !stunned) this.ability(e);
@@ -2102,53 +2215,26 @@ export class Game {
       e.lift = Math.sin(Math.PI * (1 - Math.max(e.dashT, 0) / e.dashDur)) * e.dashLift;
       if (e.dashT <= 0) this.land(e);
     }
-    if (e.windupT > 0) {
-      e.windupT -= dt;
-      vx = vz = 0;
-      if (e.windupT <= 0) {
-        e.lungeT = e.lungeDur = LUNGE_RANGE / LUNGE_SPEED;
-        this.near(e) && this.sfx.swing();
-      }
-    }
     if (e.lungeT > 0) {
-      // bote reto na direção inicial; curva mínima (0,3 rad/s) e hitbox menor
+      // v1.5.0 investida: voo reto e imediato, arco legível, sem curva —
+      // quem desliza ou muda de direção sai da linha.
       e.lungeT -= dt;
-      const t = e.lungeTarget;
-      if (t && t.alive) {
-        const want = yawTo(t.x - e.x, t.z - e.z);
-        const cur = yawTo(e.lungeDX, e.lungeDZ);
-        const turn = clamp(angDiff(cur, want), -0.3 * dt, 0.3 * dt);
-        const na = cur + turn;
-        e.lungeDX = fwdX(na);
-        e.lungeDZ = fwdZ(na);
-      }
+      const prog = 1 - Math.max(e.lungeT, 0) / e.lungeDur;
+      e.lift = Math.sin(Math.PI * Math.min(prog, 1)) * LUNGE_LIFT;
       vx = e.lungeDX * LUNGE_SPEED;
       vz = e.lungeDZ * LUNGE_SPEED;
       const range = this.reach(e);
-      const lungeHit = () => {
-        let best = null, bd = 1e9;
-        for (const a of this.ants) {
-          if (!a.alive || a.hidden || Math.abs(a.y - e.y) > 1.6) continue;
-          const d = hyp(a, e);
-          if (d > range * 0.85 + a.radius) continue;
-          const dot = ((a.x - e.x) * e.lungeDX + (a.z - e.z) * e.lungeDZ) / Math.max(hyp2(a, e), 0.01);
-          if (dot < 0.45 || !this.map.sees(e, a)) continue;
-          if (d < bd) { bd = d; best = a; }
-        }
-        return best;
-      };
-      const hit = lungeHit();
-      if (hit) {
-        e.slideVX = vx * 0.25;
-        e.slideVZ = vz * 0.25;
-        this.finishSwing(e, hit);
-        vx = vz = 0;
-      } else if (e.lungeT <= 0) {
-        e.slideVX = vx * 0.3;
-        e.slideVZ = vz * 0.3;
-        vx = vz = 0;
-        this.finishSwing(e, lungeHit());
+      let hit = null, bd = 1e9;
+      for (const a of this.ants) {
+        if (!a.alive || a.hidden || Math.abs(a.y - e.y) > 1.6) continue;
+        const d = hyp(a, e);
+        if (d > range * 0.9 + a.radius) continue;
+        const dot = ((a.x - e.x) * e.lungeDX + (a.z - e.z) * e.lungeDZ) / Math.max(hyp2(a, e), 0.01);
+        if (dot < 0.25 || !this.map.sees(e, a)) continue;
+        if (d < bd) { bd = d; hit = a; }
       }
+      if (hit) { this.endLunge(e, hit); vx = vz = 0; }
+      else if (e.lungeT <= 0) { this.endLunge(e); vx = vz = 0; }
     }
     if (e.slideVX || e.slideVZ) {
       vx += e.slideVX;
@@ -2162,7 +2248,15 @@ export class Game {
       e.pullT -= dt;
       vx = e.pullVX; vz = e.pullVZ;
     }
+    const lunging = e.lungeT > 0, wantMove = Math.hypot(vx, vz) * dt;
     const moved = this.move(e, vx * dt, vz * dt);
+    if (lunging && e.lungeT > 0 && wantMove > 0.05 && moved < wantMove * 0.3) {
+      // bateu na parede/fresta/folha: investida acaba aqui (sem travar na quina)
+      const blk = e.kind === 'monster' ? this.blockerAhead(e, 0.9) : null;
+      this.endLunge(e);
+      if (blk) { blk.nextHit = Math.min(blk.nextHit, this.now); this.hitBlocker(e, blk); }
+      else if (this.near(e)) this.debris?.emit(e.x + e.lungeDX * 0.5, e.y + 0.7, e.z + e.lungeDZ * 0.5, 0x8a6a4a, 10, 1.8, 1.4);
+    }
     this.gravity(e, dt);
     { const vl = Math.hypot(vx, vz) || 1; e.pushX = vx / vl; e.pushZ = vz / vl; }
     this.unstick(e, Math.hypot(vx, vz) * dt, moved, dt);
@@ -2228,17 +2322,17 @@ export class Game {
     this.acc += Math.min(Math.max(frameDt, 0), 0.25);
     const raw = this.controls.read();
     // acumula bordas/giro até o próximo passo fixo (telas >60 Hz não perdem clique)
-    const pend = this.pendingInp || (this.pendingInp = { ...raw, dyaw: 0, dpitch: 0, attack: false, ability: false, ability2: false, use: false, slide: false, next: false });
+    const pend = this.pendingInp || (this.pendingInp = { ...raw, dyaw: 0, dpitch: 0, attack: false, ability: false, ability2: false, use: false, slide: false, lunge: false, next: false });
     Object.assign(pend, raw, {
       dyaw: pend.dyaw + (raw.dyaw || 0), dpitch: pend.dpitch + (raw.dpitch || 0),
       attack: pend.attack || raw.attack, ability: pend.ability || raw.ability,
       ability2: pend.ability2 || raw.ability2, use: pend.use || raw.use,
-      slide: pend.slide || raw.slide, next: pend.next || raw.next,
+      slide: pend.slide || raw.slide, lunge: pend.lunge || raw.lunge, next: pend.next || raw.next,
     });
     let steps = 0;
     while (this.acc >= STEP && steps < 5) {
-      const inp = steps === 0 ? { ...pend } : { ...pend, attack: false, ability: false, ability2: false, use: false, slide: false, next: false, presses: 0, dyaw: 0, dpitch: 0 };
-      if (steps === 0) { pend.dyaw = pend.dpitch = 0; pend.attack = pend.ability = pend.ability2 = pend.use = pend.slide = pend.next = false; }
+      const inp = steps === 0 ? { ...pend } : { ...pend, attack: false, ability: false, ability2: false, use: false, slide: false, lunge: false, next: false, presses: 0, dyaw: 0, dpitch: 0 };
+      if (steps === 0) { pend.dyaw = pend.dpitch = 0; pend.attack = pend.ability = pend.ability2 = pend.use = pend.slide = pend.lunge = pend.next = false; }
       this.sim(STEP, inp);
       this.acc -= STEP;
       steps++;
@@ -2253,6 +2347,8 @@ export class Game {
     this.events.update(dt);
     this.trails.update(dt);
     this.burst.update(dt);
+    this.debris?.update(dt);
+    this.updateBlockerFx(dt);
     this.ambience.update(dt, this.map, this.viewer(), this.now);
     this.tut && this.tut.update(dt);
     this.chasePoints(dt);
@@ -2587,10 +2683,9 @@ export class Game {
       mdl.root.visible = e !== v && !e.hidden;
       mdl.root.position.set(e.x, e.y + (e.lift || 0), e.z);
       mdl.root.rotation.y = e.yaw;
-      // fase do ataque p/ pose legível: windup do bote (0..0.35) -> golpe (0.35..1)
+      // fase do ataque p/ pose legível; na investida o corpo fica no golpe
       const atkPhase = e.kind === 'monster'
-        ? e.windupT > 0 ? (1 - e.windupT / LUNGE_WINDUP) * 0.18
-        : e.atkT >= 0 ? Math.min(e.atkT, 1) : -1
+        ? e.lungeT > 0 ? 0.55 : e.atkT >= 0 ? Math.min(e.atkT, 1) : -1
         : -1;
       mdl.animate(dt, e.speedNow, e.kind === 'ant' ? 9 : 3.5, e.kind === 'ant' ? 0.45 : 0.35, atkPhase, e.atkSide || -1, this.reduceFx(), e.atkCombo || 0);
       if (e.kind === 'ant') {
@@ -2606,10 +2701,10 @@ export class Game {
         if (mdl.shadow) mdl.shadow.visible = bodyA > 0.25;
         // olhos vermelhos: tamanho aparente mínimo — o glow cresce com a
         // distância (até 4x) para os dois pontinhos se lerem no fim do túnel,
-        // sempre com oclusão (depthTest). Pulsa leve; perseguição/bote acende mais.
+        // sempre com oclusão (depthTest). Pulsa leve; perseguição/investida acende mais.
         if (mdl.eyeSprites) {
           const dEye = hyp(e, v);
-          const chase = e.windupT > 0 || e.lungeT > 0 || e.speedNow > 3.4;
+          const chase = e.lungeT > 0 || e.speedNow > 3.4;
           const pulse = this.reduceFx() ? 1 : 0.88 + 0.12 * Math.sin(this.now * (chase ? 7 : 2.4));
           const kEye = Math.min(Math.max(dEye / 12, 1), 4) * (chase ? 1.25 : 1);
           for (const sp of mdl.eyeSprites) {
@@ -2620,7 +2715,7 @@ export class Game {
         mdl.root.rotation.z = this.now < e.stunUntil ? Math.sin(this.now * 22) * 0.12 : 0;
         // braços/corpo/cauda do ataque vêm de mdl.animate(..., atkPhase)
         if (mdl.tongue) mdl.tongue.userData.set(e.tongueT >= 0 ? Math.sin(e.tongueT * Math.PI) * e.tongueLen : 0);
-        if (mdl.hind && atkPhase < 0) mdl.hind.forEach((h) => (h.rotation.x = e.dashT > 0 ? -0.8 : 0));
+        if (mdl.hind && atkPhase < 0) mdl.hind.forEach((h) => (h.rotation.x = e.dashT > 0 || e.lungeT > 0 ? -0.8 : 0));
         if (mdl.wings) mdl.wings.forEach((w, i) => (w.rotation.z = Math.sin(this.now * 60 + i * Math.PI) * 0.35));
       }
     }
@@ -2707,7 +2802,7 @@ export class Game {
     if (showVm) {
       if (v.kind === 'ant') animateViewmodel(this.viewmodel, v.collecting || v.action ? (this.now * 3) % 1 : v.biteReady > this.now ? (v.biteReady - this.now) / BITE_CD : 0, bob * 0.5);
       else {
-        animateViewmodel(this.viewmodel, v.windupT > 0 ? (1 - v.windupT / LUNGE_WINDUP) * 0.18 : v.atkT >= 0 ? Math.min(v.atkT, 1) : 0, bob * 0.5, v.atkSide || -1, this.reduceFx(), v.atkCombo || 0);
+        animateViewmodel(this.viewmodel, v.lungeT > 0 ? 0.55 : v.atkT >= 0 ? Math.min(v.atkT, 1) : 0, bob * 0.5, v.atkSide || -1, this.reduceFx(), v.atkCombo || 0);
         if (this.viewmodel.userData.tongue) this.viewmodel.userData.tongue.userData.set(v.tongueT >= 0 ? Math.sin(v.tongueT * Math.PI) * v.tongueLen : 0);
       }
     }
@@ -2787,7 +2882,7 @@ export class Game {
   }
 }
 
-function leafTexture(fill = '#3f7a24', vein = '#a6d46a') {
+function leafTexture(fill = '#3f7a24', vein = '#a6d46a', stage = 0) {
   const c = canvas(256, 256, (g, w) => {
     g.translate(w / 2, w / 2);
     g.fillStyle = fill;
@@ -2812,6 +2907,35 @@ function leafTexture(fill = '#3f7a24', vein = '#a6d46a') {
       }
     g.fillStyle = 'rgba(20,40,10,.35)';
     for (let i = 0; i < 40; i++) g.fillRect((Math.random() - 0.5) * 160, (Math.random() - 0.5) * 200, 5, 5);
+    // v1.5.0 desgaste por estágio (determinístico p/ ler dos dois lados):
+    // 1 = marcas de arranhão, 2 = buracos, 3 = buracos maiores + bordas rasgadas
+    if (stage >= 1) {
+      for (const [x, y, len, ang] of [[-46, -58, 74, 0.7], [-28, -66, 82, 0.7], [22, 6, 78, 0.65], [42, -2, 70, 0.65], [-58, 42, 62, 0.75]]) {
+        g.strokeStyle = 'rgba(230,245,190,.85)';
+        g.lineWidth = 5;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); g.stroke();
+        g.strokeStyle = 'rgba(24,44,12,.8)';
+        g.lineWidth = 2;
+        g.beginPath(); g.moveTo(x + 3, y + 3); g.lineTo(x + 3 + Math.cos(ang) * len, y + 3 + Math.sin(ang) * len); g.stroke();
+      }
+    }
+    if (stage >= 2) {
+      g.globalCompositeOperation = 'destination-out';
+      const holes = stage >= 3
+        ? [[-34, -34, 26, 17], [38, 22, 30, 20], [-8, 66, 24, 16], [52, -64, 20, 14], [-62, 30, 18, 13]]
+        : [[-30, -28, 17, 12], [34, 28, 19, 13], [4, 72, 14, 10]];
+      for (const [x, y, rx, ry] of holes) {
+        g.beginPath(); g.ellipse(x, y, rx, ry, 0.5, 0, 6.29); g.fill();
+      }
+      if (stage >= 3) {
+        // rasgos nas bordas
+        for (const [x, y, dx, dy] of [[-104, -30, 44, 16], [102, 18, -48, 20], [-70, 104, 30, -42], [66, -108, -26, 44]]) {
+          g.beginPath(); g.moveTo(x, y); g.lineTo(x + dx, y + dy); g.lineTo(x + dx * 0.4, y + dy + 26); g.closePath(); g.fill();
+        }
+      }
+      g.globalCompositeOperation = 'source-over';
+    }
+    if (stage >= 3) { g.fillStyle = 'rgba(30,34,10,.28)'; g.fillRect(-128, -128, 256, 256); }
   });
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;

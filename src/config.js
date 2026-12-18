@@ -81,9 +81,13 @@ export const DARK_ALPHA = 0.03;      // opacidade residual do corpo longe
 export const FUNGUS_REVIVE_TIME = 7; // segundos canalizando caída no cogumelo
 export const FUNGUS_REACH = 2.4;     // alcance p/ usar o cogumelo
 export const FUNGUS_COOLDOWN = 40;   // depois de levantar alguém, aquele tufo descansa (não consome p/ sempre)
-export const LUNGE_RANGE = 3.2;      // alcance extra do bote (com telegraph antes)
-export const LUNGE_SPEED = 11;
-export const LUNGE_WINDUP = 0.35; // telegraph do bote: dá para sair da linha      // velocidade no começo do bote (vai desacelerando)
+// v1.5.0: atacar é sempre corpo a corpo imediato (sem antecipação parada).
+// A investida é ação separada: pulo instantâneo na direção da mira, recarga 8 s.
+export const LUNGE_CD = 8;           // recarga da investida
+export const LUNGE_SPEED = 12.5;     // velocidade horizontal do pulo
+export const LUNGE_TIME = 0.38;      // duração do voo (~4,75 m)
+export const LUNGE_LIFT = 0.85;      // altura do arco do pulo
+export const LUNGE_RECOVER = 0.3;    // freio curto ao pousar/bater (já pode combar)
 export const MON_SPRINT = { mult: 1.22, stamina: 3.5, regen: 0.4 } // v1.3.0: era 1.3/4; // monstro correndo (Shift)
 export const PLAYER_MONSTER_SPEED = 1;   // sem bônus escondido para o monstro jogador
 export const TRACK_RANGE = 10;     // v1.3.0: era 12       // monstro vê pegadas das formigas até essa distância
@@ -108,10 +112,10 @@ export const MONSTERS = {
   louva: {
     size: 3,
     name: 'Louva-a-deus',
-    tagline: 'Some na escuridão e dá o bote.',
+    tagline: 'Some na escuridão e pula em cima da presa.',
     speed: 3.7, eye: 1.5, radius: 0.45, range: 1.9,
     ability: { name: 'Camuflagem', cd: 14, desc: 'Fica quase invisível e silencioso por um tempo.' },
-    ability2: { name: 'Bote', cd: 12, desc: 'Avança rápido uns 3 m em linha reta; quem estiver na frente no fim leva o golpe.' },
+    ability2: { name: 'Emboscada', cd: 24, desc: 'Some na hora e a investida (pulo) fica pronta de novo imediatamente.' },
     passive: { name: 'Silencioso', desc: 'As formigas só ouvem o coração quando ele já está bem perto.' },
     color: '#8bc34a',
   },
@@ -140,7 +144,7 @@ export const MONSTERS = {
     name: 'Lacraia',
     tagline: 'Comprida e cheia de patas, atropela tudo pelo túnel.',
     speed: 3.8, eye: 0.85, radius: 0.5, range: 1.9,
-    ability: { name: 'Investida', cd: 11, desc: 'Dispara reto por 2 s, rasgando barreiras na hora e acertando quem estiver no caminho.' },
+    ability: { name: 'Atropelo', cd: 11, desc: 'Dispara reto por 2 s, rasgando barreiras na hora e acertando quem estiver no caminho.' },
     ability2: { name: 'Veneno', cd: 30, desc: 'Por 8 s, quem ela ferir fica envenenada: revelada de vez em quando e sem cura por 20 s.' },
     passive: { name: 'Muitas patas', desc: 'Quebra portas de folha e gravetos com metade dos golpes.' },
     color: '#d0502a',

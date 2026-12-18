@@ -56,7 +56,7 @@ const three = new Proxy({}, {
 export default three;
 
 // Nomes usados pelo jogo (import * as THREE): todos apontam para o stub.
-const NAMES = ['ACESFilmicToneMapping','AdditiveBlending','BackSide','BoxGeometry','BufferAttribute','BufferGeometry','CanvasTexture','CircleGeometry','Color','ConeGeometry','CylinderGeometry','DataTexture','DepthTexture','DirectionalLight','DodecahedronGeometry','DoubleSide','FogExp2','Group','HalfFloatType','HemisphereLight','IcosahedronGeometry','InstancedMesh','LinearFilter','Matrix4','Mesh','MeshBasicMaterial','MeshLambertMaterial','MeshPhongMaterial','MeshPhysicalMaterial','MeshStandardMaterial','MeshToonMaterial','NearestFilter','NoToneMapping','Object3D','OctahedronGeometry','OrthographicCamera','PerspectiveCamera','PlaneGeometry','PointLight','Points','PointsMaterial','Quaternion','RedFormat','RepeatWrapping','RingGeometry','SRGBColorSpace','Scene','ShaderMaterial','SphereGeometry','SpotLight','Sprite','SpriteMaterial','TorusGeometry','Vector2','Vector3','WebGLRenderTarget','WebGLRenderer'];
+const NAMES = ['ACESFilmicToneMapping','AdditiveBlending','BackSide','BoxGeometry','BufferAttribute','BufferGeometry','CanvasTexture','CircleGeometry','Color','ConeGeometry','CylinderGeometry','DataTexture','DepthTexture','DirectionalLight','DodecahedronGeometry','DoubleSide','FogExp2','Group','HalfFloatType','HemisphereLight','IcosahedronGeometry','InstancedMesh','LinearFilter','Matrix4','Mesh','MeshBasicMaterial','MeshLambertMaterial','MeshPhongMaterial','MeshPhysicalMaterial','MeshStandardMaterial','MeshToonMaterial','NearestFilter','NoToneMapping','Object3D','OctahedronGeometry','OrthographicCamera','PerspectiveCamera','PlaneGeometry','PointLight','Points','PointsMaterial','Quaternion','RedFormat','RepeatWrapping','RingGeometry','SRGBColorSpace','Scene','ShaderMaterial','SphereGeometry','SpotLight','Sprite','SpriteMaterial','TetrahedronGeometry','TorusGeometry','Vector2','Vector3','WebGLRenderTarget','WebGLRenderer'];
 const named = {};
 for (const n of NAMES) named[n] = class extends Stub {};
 export const {
@@ -67,6 +67,6 @@ export const {
   MeshPhongMaterial, MeshPhysicalMaterial, MeshStandardMaterial, MeshToonMaterial, NearestFilter,
   NoToneMapping, Object3D, OctahedronGeometry, OrthographicCamera, PerspectiveCamera, PlaneGeometry,
   PointLight, Points, PointsMaterial, Quaternion, RedFormat, RepeatWrapping, RingGeometry, SRGBColorSpace,
-  Scene, ShaderMaterial, SphereGeometry, SpotLight, Sprite, SpriteMaterial, TorusGeometry, Vector2, Vector3,
+  Scene, ShaderMaterial, SphereGeometry, SpotLight, Sprite, SpriteMaterial, TetrahedronGeometry, TorusGeometry, Vector2, Vector3,
   WebGLRenderTarget, WebGLRenderer,
 } = named;

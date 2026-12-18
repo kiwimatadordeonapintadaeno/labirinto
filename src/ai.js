@@ -7,7 +7,7 @@ import { emptyInput } from './controls.js';
 const hyp = (a, b) => Math.hypot(a.x - b.x, (a.y || 0) - (b.y || 0), a.z - b.z);
 const hyp2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const pt = (p) => ({ x: p.x, y: p.y, z: p.z });
-const LUNGE_BOT = 2.6; // bot só tenta bote bem alinhado e perto
+const MELEE_BOT = 0.55; // v1.5.0: bot só ataca corpo a corpo; distância fecha com a investida
 
 function steer(e, inp, tx, tz, dt, turn = 7) {
   const want = yawTo(tx - e.x, tz - e.z);
@@ -230,7 +230,7 @@ export class AntBot {
       if (!this.pf.follow(e, inp, dt, 9)) this.repath = 0;
       inp.sprint = dm < 9 || e.state === 'hurt';
       // monstro colado e armando o golpe: desliza
-      if (dm < 2.6 && Math.abs(m.y - e.y) < 1.2 && (m.windupT > 0 || m.lungeT > 0) && this.R() < 0.6) inp.slide = true;
+      if (dm < 3.6 && Math.abs(m.y - e.y) < 1.2 && m.lungeT > 0 && this.R() < 0.65) inp.slide = true; // pula vindo: desliza p/ sair da linha
       return inp;
     }
 
@@ -506,7 +506,12 @@ export class MonsterBot {
       }
       const fa = Math.abs(angDiff(m.yaw, yawTo(best.x - m.x, best.z - m.z)));
       const canAct = g.now >= this.reactUntil;
-      if (canAct && d < def.range + LUNGE_BOT && fa < 0.35) inp.attack = true;
+      if (canAct && d < def.range + MELEE_BOT && fa < 0.4) inp.attack = true;
+      // v1.5.0 investida do bot: mesma recarga de 8 s, reação e erro de mira humanos
+      if (canAct && g.now >= (m.lungeReady || 0) && !m.carrying && clear && d > 2.4 && d < 6.4 && fa < 0.3 && this.R() < 0.8) {
+        inp.lunge = true;
+        inp.lungeAim = (this.R() - 0.5) * 0.24; // ±~7° de erro
+      }
       const los = d < 10 && Math.abs(best.y - m.y) < 1.2 && g.map.sees(m, best);
       if (canAct && m.type === 'sapo' && los && d > 3 && d < 8.5 && fa < 0.1) inp.ability = true;
       if (canAct && m.type === 'grilo' && clear && d > 4.5 && d < 9.5 && fa < 0.15) inp.ability = true;
@@ -518,7 +523,7 @@ export class MonsterBot {
       }
       // segunda habilidade
       if (canAct && g.now >= m.ability2Ready) {
-        if (m.type === 'louva' && clear && d > 2.6 && d < 5 && fa < 0.15) inp.ability2 = true;
+        if (m.type === 'louva' && clear && d > 3 && d < 8 && g.now < (m.lungeReady || 0)) inp.ability2 = true; // Emboscada recarrega o pulo
         if (m.type === 'sapo' && d < 7 && Math.abs(best.y - m.y) < 2) inp.ability2 = true;
         if (m.type === 'grilo' && d > 5) inp.ability2 = true;
         if (m.type === 'lacraia' && d < 6) inp.ability2 = true;
