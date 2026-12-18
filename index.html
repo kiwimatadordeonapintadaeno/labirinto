@@ -25,7 +25,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-v
 #menu{background:var(--earth);place-items:stretch}
 #menu .art{position:absolute;inset:0;width:100%;height:100%}
 #menu .wrap{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:center;max-width:1100px;margin:auto;width:100%;padding-block:8px}
-h1{font:400 clamp(30px,5.4vw,72px)/1.02 "Bungee",sans-serif;margin:0;color:var(--egg);text-shadow:0 0 24px rgba(255,180,40,.35),0 4px 0 #000;overflow-wrap:anywhere}
+h1{font:400 clamp(26px,4.4vw,56px)/1.02 "Bungee",sans-serif;margin:0;color:var(--egg);text-shadow:0 0 24px rgba(255,180,40,.35),0 4px 0 #000;white-space:nowrap;letter-spacing:.01em}
 .lede{font-size:19px;color:var(--dim);margin:10px 0 0;max-width:34ch;font-weight:500}
 .panel{background:rgba(11,6,4,.82);border:1px solid #5a3a22;border-radius:14px;padding:18px;backdrop-filter:blur(4px)}
 .panel h2{margin:0 0 8px;font-size:15px;color:var(--dim);font-weight:600}
@@ -223,7 +223,7 @@ body.shake canvas#c{animation:shake .5s linear}
 #bPause{position:absolute;top:calc(10px + var(--st));right:calc(12px + var(--sr));width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.45);pointer-events:auto;font-size:18px}
 #hint{position:absolute;left:calc(14px + var(--sl));bottom:calc(14px + var(--sb));max-width:min(300px,30vw);color:var(--dim);font-size:15px;text-align:left;background:rgba(0,0,0,.4);padding:6px 10px;border-radius:8px;font-weight:500}
 
-@media (max-width:760px){#menu .wrap{grid-template-columns:minmax(0,1fr)}h1{font-size:clamp(36px,10vw,64px)}}
+@media (max-width:760px){#menu .wrap{grid-template-columns:minmax(0,1fr)}h1{font-size:clamp(30px,9.2vw,56px)}}
 @media (max-height:500px){#menu .wrap{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:start}.silhouettes{display:none}.objective{font-size:15px;margin-top:8px}.card .who{font-size:40px;margin:2px 0}.card p{font-size:16px}.card .abil{margin-top:8px;padding:8px 12px;font-size:15px}.card .go{margin-top:12px;min-height:48px}.card .k{font-size:19px}#menu .wrap{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}h1{font-size:38px}.lede{font-size:16px}.big{min-height:46px;font-size:19px}.panel{padding:12px}}
 @media (prefers-reduced-motion:reduce){#flash.on,#toasts div{animation:none}}
 </style>

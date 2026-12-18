@@ -128,9 +128,9 @@ export class Minimap {
       ctx.textAlign = 'center';
       const tw = ctx.measureText(LEVEL_NAMES[L]).width;
       ctx.fillStyle = 'rgba(0,0,0,.7)';
-      ctx.fillRect(cx - tw / 2 - 4, W - 21, tw + 8, 14);
+      ctx.fillRect(cx - tw / 2 - 4, W - 30, tw + 8, 14);
       ctx.fillStyle = '#f1e6d4';
-      ctx.fillText(LEVEL_NAMES[L], cx, W - 10);
+      ctx.fillText(LEVEL_NAMES[L], cx, W - 19);
     }
     if (!this.open) return;
     // ---- mapa grande: os 3 andares lado a lado, norte para cima ----

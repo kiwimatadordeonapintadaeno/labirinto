@@ -56,7 +56,7 @@ function leg(m, hip, pts, r, parent, list, phase) {
 // sombra de contato barata: disco translúcido compartilhado sob o personagem
 const SHADOW_GEO = new THREE.CircleGeometry(1, 20);
 SHADOW_GEO.rotateX(-Math.PI / 2);
-const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 
 function finish(root, body, legs, extra = {}) {
   const shadow = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT);
