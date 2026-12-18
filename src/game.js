@@ -26,6 +26,7 @@ import { Tutorial } from './tutorial.js';
 import { BurialTrails } from './trails.js';
 import { Ambience } from './themes.js';
 import { Juice, Burst, Debris } from './juice.js';
+import { Intro } from './intro.js';
 
 // deslizar (sem invulnerabilidade: só sai do cone), ovo na mão e ovo dourado pesado
 const SLIDE = { time: 0.55, cd: 2.4, mult: 1.65, cost: 0.8 }; // v1.3.0: slide de fuga melhor (era 0.5/3/1.55/1.0)
@@ -90,7 +91,7 @@ export function crumbPoints(path, cap = 240) {
 }
 
 export class Game {
-  constructor({ renderer, ui, sfx, controls, role, monsterType, seed, onEnd, tutorial = false, balance = 0, coarse = false, themeId = null }) {
+  constructor({ renderer, ui, sfx, controls, role, monsterType, seed, onEnd, tutorial = false, balance = 0, coarse = false, themeId = null, intro = false }) {
     Object.assign(this, { renderer, ui, sfx, controls, role, onEnd });
     this.seed = seed;
     this.now = 0;
@@ -228,9 +229,18 @@ export class Game {
     const burstEmit = this.burst.emit.bind(this.burst);
     this.burst.emit = (x, y, z, color, n = 30, speed, up) => burstEmit(x, y, z, color, Math.max(4, Math.round(n * (settings.quality === 'low' ? 0.5 : settings.quality === 'retro' ? 0.35 : 1))), speed, up);
     this.downs = [];
-    setTimeout(() => ui.place(this.theme.name), 600);
     if (!tutorial) document.getElementById('tut').hidden = true;
-    ui.toast(role === 'monster' ? `Você acorda em ${MONSTER_WAKE} s. São 5 formigas e 4 ovos.` : `O predador acorda em ${MONSTER_WAKE} s. Levem 4 ovos à rainha!`, '', 4);
+    // abertura cinematográfica (não no tutorial); o jogo começa quando ela acaba
+    this.intro = intro && !tutorial && settings.intro !== false ? new Intro(this) : null;
+    if (!this.intro) this.introDone();
+  }
+
+  introDone() {
+    this.pendingInp = null;
+    this.acc = 0;
+    this.controls.reset?.();
+    setTimeout(() => this.ui.place(this.theme.name), 300);
+    this.ui.toast(this.role === 'monster' ? `Você acorda em ${MONSTER_WAKE} s. São 5 formigas e 4 ovos.` : `O predador acorda em ${MONSTER_WAKE} s. Levem 4 ovos à rainha!`, '', 4);
   }
 
   makeEntity(kind, o) {
@@ -2319,6 +2329,11 @@ export class Game {
 
   // passo fixo com acumulador (máx. 5 passos; excesso é descartado, sem espiral)
   update(frameDt) {
+    if (this.intro && !this.intro.done) {
+      this.controls.read();
+      this.intro.tick(Math.min(Math.max(frameDt, 0), 0.05));
+      return this.danger;
+    }
     this.acc += Math.min(Math.max(frameDt, 0), 0.25);
     const raw = this.controls.read();
     // acumula bordas/giro até o próximo passo fixo (telas >60 Hz não perdem clique)
@@ -2864,6 +2879,7 @@ export class Game {
       hatchReopenIn: !this.hatch.open && this.hatch.reopenAt > this.now ? this.hatch.reopenAt - this.now : null,
       escapeGoal: this.escapeGoal(),
     });
+    if (this.intro && !this.intro.done) this.intro.frame(cam);
     this.look.render(this.scene, cam, dt, this.now);
   }
 
@@ -2874,6 +2890,7 @@ export class Game {
   }
 
   dispose() {
+    this.intro?.dispose();
     this.scene.traverse((o) => {
       o.geometry && o.geometry.dispose();
       if (o.material) [].concat(o.material).forEach((m) => m.dispose());

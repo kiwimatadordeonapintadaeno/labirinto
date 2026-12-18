@@ -130,6 +130,17 @@ body.left-handed #team{left:auto;right:calc(64px + var(--sr))}
 
 /* ---------- HUD ---------- */
 #hud{position:fixed;inset:0;pointer-events:none;z-index:10}
+body.intro #hud{visibility:hidden}
+#cine{position:fixed;inset:0;pointer-events:none;z-index:12}
+#cine i{position:absolute;left:0;right:0;height:13vh;background:#000;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;animation:cineIn .6s ease-out both}
+#cine .top{top:0}
+#cine .bot{bottom:0}
+#cine b{font-family:Bungee,system-ui,sans-serif;font-weight:400;color:#ffd34d;letter-spacing:.08em;font-size:clamp(14px,3.2vh,26px);text-shadow:0 0 12px rgba(255,120,40,.5)}
+#cine .bot b{color:#ff5a3a;animation:cinePop .35s ease-out}
+#cine .bot b:empty{display:none}
+#cine span{font-size:clamp(10px,1.8vh,13px);color:rgba(241,230,212,.55);letter-spacing:.04em}
+@keyframes cineIn{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes cinePop{from{transform:scale(1.6);opacity:0}to{transform:scale(1);opacity:1}}
 #vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(160,0,0,.85) 100%);opacity:0}
 #hidev{position:absolute;inset:0;background:radial-gradient(ellipse 55% 50% at 50% 55%,transparent 30%,rgba(30,16,4,.95) 100%)}
 #flashW{position:absolute;inset:0;background:#fffbe8;opacity:0}
@@ -465,6 +476,8 @@ body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect abilit
   <button id="bPause" aria-label="Pausar">II</button>
 </div>
 
+
+<div id="cine" hidden aria-live="polite"><i class="top"><b id="cineT"></b></i><i class="bot"><b id="cineB"></b><span>toque ou aperte qualquer tecla para pular</span></i></div>
 
 <div id="loading" role="status"><div><div class="spin" aria-hidden="true"></div><p>Carregando o formigueiro…</p></div></div>
 <div id="loadError" hidden role="alert"><div>

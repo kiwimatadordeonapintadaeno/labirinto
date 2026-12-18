@@ -619,7 +619,7 @@ function start(role, type, tutorial = false, themeId = null) {
   if (!coarse) {
     try { $('c').requestPointerLock()?.catch?.(() => {}); } catch {}
   }
-  game = new Game({ renderer, ui, sfx, controls, role, monsterType: type, seed: currentSeed, onEnd: end, tutorial, coarse, themeId, settings });
+  game = new Game({ renderer, ui, sfx, controls, role, monsterType: type, seed: currentSeed, onEnd: end, tutorial, coarse, themeId, settings, intro: true });
   if (game.camera) { game.camera.fov = settings.fov; game.camera.updateProjectionMatrix(); }
   minimap.build(game.map);
   minimap.toggle(false);
