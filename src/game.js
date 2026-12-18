@@ -1635,26 +1635,50 @@ export class Game {
     const tryAt = (x, z) => {
       if (this.blockedAt(x, e.y, z, r, !mon)) return null;
       if (e.air) return map.field(x, e.y + 0.45, z) >= r * 0.8 ? e.y : null;
-      // formiga escala degraus maiores que o monstro (sai de buracos do terreno)
-      const f = map.floorNear(x, z, e.y, mon ? 0.85 : 0.9);
+      // formiga escala degraus maiores que o monstro (sai de buracos do terreno);
+      // descendo, o snap é maior: boca de rampa/degrau não pode virar parede
+      const f = map.floorNear(x, z, e.y, mon ? 0.85 : 0.9, mon ? 1.15 : 0.9);
       // descendo, os túneis afunilam um pouco: aceita mais aperto para não travar na descida
       if (f !== null) return map.walkable(x, f, z, r, mon, f < e.y - 0.08 ? 0.55 : 0.82) ? f : null;
       // borda: dá para cair se houver espaço à frente e chão lá embaixo
-      if (map.field(x, e.y + 0.5, z) >= r && map.floorNear(x, z, e.y, 0, 25) !== null) {
+      if (map.field(x, e.y + 0.5, z) >= r * 0.65 && map.floorNear(x, z, e.y, 0, 25) !== null) {
         e.air = true;
         e.vy = 0;
         return e.y;
       }
       return null;
     };
+    const tryMove = (mx, mz) => {
+      const f = tryAt(e.x + mx, e.z + mz);
+      if (f === null) return false;
+      e.x += mx; e.z += mz; e.y = f;
+      return true;
+    };
     for (let i = 0; i < steps; i++) {
-      const nx = e.x + dx / steps, nz = e.z + dz / steps;
-      let f = tryAt(nx, nz);
-      if (f !== null) { e.x = nx; e.z = nz; e.y = f; continue; }
-      f = tryAt(nx, e.z);
-      if (f !== null) { e.x = nx; e.y = f; }
-      f = tryAt(e.x, nz);
-      if (f !== null) { e.z = nz; e.y = f; }
+      const mx = dx / steps, mz = dz / steps;
+      if (tryMove(mx, mz)) continue;
+      if (tryMove(mx, 0) || tryMove(0, mz)) continue;
+      // deslize na parede curva: sem isto, andar na diagonal contra a parede
+      // do túnel trava e o jogador precisa girar para "encaixar" (playtest).
+      // Tenta direções giradas e, por último, escorregar para o centro do
+      // túnel (gradiente do campo) mantendo parte do avanço — walkable()
+      // continua barrando parede e fresta só de formiga.
+      let slid = false;
+      for (const [ang, k] of [[0.45, 0.9], [-0.45, 0.9], [0.9, 0.75], [-0.9, 0.75]]) {
+        const c = Math.cos(ang), s = Math.sin(ang);
+        if (tryMove((mx * c - mz * s) * k, (mx * s + mz * c) * k)) { slid = true; break; }
+      }
+      if (!slid && !e.air) {
+        const g = map.grad(e.x, e.y + 0.6, e.z);
+        const gl = Math.hypot(g.x, g.z);
+        const wl = Math.hypot(mx, mz) || 1;
+        if (gl > 0.15) {
+          let vx = (mx / wl) * 0.45 + (g.x / gl) * 0.75;
+          let vz = (mz / wl) * 0.45 + (g.z / gl) * 0.75;
+          const vl = Math.hypot(vx, vz) || 1;
+          tryMove((vx / vl) * wl * 0.9, (vz / vl) * wl * 0.9);
+        }
+      }
     }
     const moved = Math.hypot(e.x - sx, e.z - sz);
     // travou numa parede com um degrau/abertura logo acima: escala
@@ -1667,7 +1691,7 @@ export class Game {
   unstick(e, want, moved, dt) {
     if (e.air || e.climb || want < 0.02 || moved > want * 0.25) { e.stuckT = 0; return; }
     e.stuckT = (e.stuckT || 0) + dt;
-    if (e.stuckT < 0.9) return;
+    if (e.stuckT < 0.55) return;
     e.stuckT = 0;
     const n = this.map.nearestNode(e.x, e.y, e.z, e.kind === 'monster' ? 'mon' : 'any', 3);
     if (!n) return;
@@ -2215,8 +2239,8 @@ export class Game {
         push(n.x, n.y + 0.8, n.z, `barulho · ${distLabel(hyp(n, m))}${arrow(n.y - m.y)}`, 'spot');
       }
       for (const a of this.ants) {
-        if (a.state === 'down' && hyp(a, m) < 20) push(a.x, a.y + 0.6, a.z, `${a.name} caída · ${distLabel(hyp(a, m))}`, 'down');
-        if (a.state === 'buried') push(a.spot.x, a.spot.y + 1.4, a.spot.z, `${a.name} · ${Math.ceil(a.buryT)} s`, 'buried');
+        if (a.state === 'down' && hyp(a, m) < 20) push(a.x, a.y + 0.6, a.z, `${a.name} caída · ${distLabel(hyp(a, m))}${arrow(a.y - m.y)}`, 'down');
+        if (a.state === 'buried') push(a.spot.x, a.spot.y + 1.4, a.spot.z, `${a.name} · ${Math.ceil(a.buryT)} s${arrow(a.spot.y - m.y)}`, 'buried');
       }
     } else {
       // só quem precisa de ajuda; colega saudável não tem marcador; sem distância exata
@@ -2575,7 +2599,7 @@ function leafTexture(fill = '#3f7a24', vein = '#a6d46a') {
   return t;
 }
 
-const arrow = (dy) => (dy > 2.5 ? ' ↑' : dy < -2.5 ? ' ↓' : '');
+const arrow = (dy) => (dy > 1.2 ? ' ↑ em cima' : dy < -1.2 ? ' ↓ embaixo' : '');
 
 function webTexture() {
   const c = canvas(256, 256, (g, w) => {

@@ -362,7 +362,9 @@ export class AntMap {
     let plen = 0;
     for (let s = 0; s <= steps; s++) {
       const t = s / steps, u = 1 - t;
-      const p = { x: u * u * a.x + 2 * u * t * mx + t * t * b.x, z: u * u * a.z + 2 * u * t * mz + t * t * b.z, r: TR - 0.1 };
+      // boca alargada nas pontas: entrar na rampa fora do centro não pode travar
+      const flare = Math.max(0, 1 - Math.min(t, 1 - t) / 0.18) * 0.32;
+      const p = { x: u * u * a.x + 2 * u * t * mx + t * t * b.x, z: u * u * a.z + 2 * u * t * mz + t * t * b.z, r: TR + 0.02 + flare };
       if (pts.length) plen += d2(p, pts[pts.length - 1]);
       pts.push(p);
     }

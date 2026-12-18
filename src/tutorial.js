@@ -35,7 +35,7 @@ export class Tutorial {
       this.rescuee = g.ants.find((a) => a !== L) || null;
       this.steps = [
         { text: c ? 'Arraste o joystick para andar e o outro lado da tela para olhar' : 'Ande com W A S D e olhe com o mouse', ok: () => hyp(L, this.start) > 3.5 },
-        { text: c ? 'Empurre o joystick até o fim (ou toque CORRER) e toque DESLIZAR correndo' : 'Segure Shift para correr e, correndo, aperte C (ou Espaço) para deslizar', ok: () => L.slideT > 0 },
+        { text: c ? 'Empurre o joystick até o fim para correr e toque no botão de deslizar (seta curvada) correndo' : 'Segure Shift para correr e, correndo, aperte C (ou Espaço) para deslizar', ok: () => L.slideT > 0 },
         { text: c ? 'Siga o marcador até um ovo e SEGURE COLETAR até pegar' : 'Siga o marcador até um ovo e SEGURE E até pegar', ok: () => !!L.egg, mark: () => this.nearestEgg() },
         { text: 'Ovo pesado: leve até a Câmara da Rainha (siga o marcador). São 4 ovos no total', ok: () => g.eggsTaken > 0, mark: () => { const h = g.map.hall; return { x: h.x, y: h.f + 2, z: h.z, text: 'rainha' }; } },
         { text: c ? 'Ouça o coração: quanto mais rápido, mais perto o monstro. Fuja e se esconda nas folhas (ESCONDER)' : 'Ouça o coração: quanto mais rápido, mais perto o monstro. Fuja e se esconda nas folhas (E)', ok: () => !!L.hidden, init: () => this.wakeMonster(), mark: () => this.nearestHide() },

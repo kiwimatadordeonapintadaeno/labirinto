@@ -33,8 +33,10 @@ const prefersReduced = () => {
 };
 
 const DEFAULTS = {
-  mouseSens: 1,
-  touchSens: 1,
+  // playtest: sensibilidade inicial era baixa demais no celular
+  mouseSens: 1.15,
+  touchSens: 1.5,
+  sensChosen: false,
   invertY: false,
   fov: 72,
   volMaster: 0.8,
@@ -67,6 +69,7 @@ function sanitize(raw = {}) {
   return {
     mouseSens: clamp(src.mouseSens, 0.2, 3, DEFAULTS.mouseSens),
     touchSens: clamp(src.touchSens, 0.2, 3, DEFAULTS.touchSens),
+    sensChosen: bool(src.sensChosen, false),
     invertY: bool(src.invertY, DEFAULTS.invertY),
     fov: clamp(src.fov, 55, 100, DEFAULTS.fov),
     volMaster: clamp(src.volMaster, 0, 1, DEFAULTS.volMaster),
@@ -126,6 +129,12 @@ export function loadSettings() {
   // migração: qualidade média herdada do padrão antigo (nunca escolhida)
   // em celular fraco vira 'low'; escolha explícita do jogador é respeitada
   if (saved && !clean.qualityChosen && clean.quality === 'med' && defaultQualityFor() === 'low') clean.quality = 'low';
+  // migração: sensibilidade herdada do padrão antigo (1, nunca escolhida)
+  // sobe para o novo padrão; quem já ajustou mantém o seu valor
+  if (saved && !clean.sensChosen) {
+    if (clean.touchSens === 1) clean.touchSens = DEFAULTS.touchSens;
+    if (clean.mouseSens === 1) clean.mouseSens = DEFAULTS.mouseSens;
+  }
   Object.assign(settings, clean);
   applyToDom();
   return settings;
@@ -134,6 +143,7 @@ export function loadSettings() {
 export function saveSettings(patch = {}) {
   const p = patch && typeof patch === 'object' ? patch : {};
   if ('quality' in p && !('qualityChosen' in p)) p.qualityChosen = true;
+  if (('touchSens' in p || 'mouseSens' in p) && !('sensChosen' in p)) p.sensChosen = true;
   Object.assign(settings, sanitize({ ...settings, ...p }));
   try {
     localStorage.setItem(KEY, JSON.stringify(settings));

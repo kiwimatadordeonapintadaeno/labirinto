@@ -47,7 +47,7 @@ O formigueiro tem **3 andares** ligados por rampas, túneis com laços de perseg
 ## Controles e configurações
 
 - **PC:** WASD mover, mouse olhar, Shift correr, **segure E** interagir/coletar/morder, clique atacar, Q/R habilidades, F item, C ou Espaço deslizar, M mapa, Esc pausa, P pular tutorial.
-- **Celular:** joystick de um lado (empurrar até o fim corre, se ativado), olhar do outro, botões de ação. Layout canhoto disponível.
+- **Celular:** joystick de um lado (empurrar até o fim corre — por isso não há botão Correr nesse modo), olhar do outro. Botões são **ícones grandes com nome pequeno** (deslizar/atacar/habilidades do seu monstro e um botão de ação contextual: coletar, morder, carregar, enterrar...). Layout canhoto disponível. Marcadores e minimapa mostram **↑ em cima / ↓ embaixo** quando o alvo está em outro andar.
 - **Configurações** (menu e pausa, salvas no navegador): sensibilidade mouse/toque, inverter Y, FOV, volumes geral/música/efeitos + mudo, qualidade (baixa/média/alta/**retrô PS1**; em celular/tablet sem escolha salva começa em **baixa**, com resolução dinâmica que baixa sozinha se o FPS cair e só as luzes do mapa mais próximas acesas), reduzir efeitos (flash/shake/blackout), modo daltônico, legendas de som, tamanho/opacidade dos botões, canhoto, correr empurrando o joystick. `prefers-reduced-motion` do sistema é respeitado por padrão.
 - **Tutorial** de formiga e de monstro no menu: curto, pulável, ensina ovo, fuga/heartbeat, resgate, derrubar/carregar/enterrar/defender resgate.
 

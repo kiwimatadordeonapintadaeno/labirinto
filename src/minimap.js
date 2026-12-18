@@ -116,6 +116,23 @@ export class Minimap {
       for (const p of pois) if (levelOf(p.y) === L) this.dot(ctx, p, s);
       ctx.restore();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+      // alvo em outro andar: seta ↑/↓ na borda do minimapa (direção + vertical)
+      ctx.font = 'bold 13px system-ui,sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const p of pois) {
+        const pl = levelOf(p.y);
+        if (pl === L) continue;
+        const dx = p.x - me.x, dz = p.z - me.z;
+        let sx = cx + (dx * rx + dz * rz) * s, sy = cy - (dx * fx + dz * fz) * s;
+        const vx = sx - cx, vy = sy - cy, vl = Math.hypot(vx, vy) || 1, max = W / 2 - 11;
+        if (vl > max) { sx = cx + (vx / vl) * max; sy = cy + (vy / vl) * max; }
+        ctx.fillStyle = 'rgba(0,0,0,.7)';
+        ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = p.c;
+        ctx.fillText(pl > L ? '↑' : '↓', sx, sy + 0.5);
+      }
+      ctx.textBaseline = 'alphabetic';
       // você
       ctx.fillStyle = '#fff';
       ctx.beginPath();

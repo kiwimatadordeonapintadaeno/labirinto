@@ -38,7 +38,32 @@ const IC = {
   door: '<path d="M6 20V4h12v16M4 20h16M14 12h1"/>',
 };
 const BTN_ICON = { Coletar: 'egg', Morder: 'tooth', Curar: 'heart', Pegar: 'hand', Esconder: 'leaf', Derrubar: 'hand', Cavar: 'shovel', Ajudar: 'hand', Carregar: 'hand', Enterrar: 'shovel', Vasculhar: 'leaf', Fechar: 'door', Sair: 'leaf' };
+// símbolo de cada habilidade (botão mobile é ícone grande + nome pequeno)
+Object.assign(IC, {
+  web: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v20M2 12h20M5 5l14 14M19 5L5 19"/>',
+  eyeOff: '<path d="M3 12s3.5-6 9-6c2 0 3.8.8 5.3 2M21 12s-3.5 6-9 6c-2 0-3.8-.8-5.3-2"/><path d="M4 4l16 16"/>',
+  tongue: '<path d="M4 8c5 0 9 1 12 4l4-3M16 12l4 3M4 8v8c4 0 8-1 11-3"/>',
+  jump: '<path d="M12 20V6M6 11l6-6 6 6M4 22h16"/>',
+  bolt: '<path d="M13 2L4 14h6l-1 8 9-12h-6z"/>',
+  sting: '<path d="M5 19C9 13 14 8 21 4c-1 7-5 12-11 15l-5 0zM5 19l-2 2"/>',
+  wave: '<circle cx="12" cy="12" r="2"/><path d="M7.5 7.5a6.5 6.5 0 0 0 0 9M16.5 7.5a6.5 6.5 0 0 1 0 9M4.6 4.6a10.5 10.5 0 0 0 0 14.8M19.4 4.6a10.5 10.5 0 0 1 0 14.8"/>',
+  claw: '<path d="M6 3c1 6 0 11-3 16 5-2 8-6 9-12M13 3c1 6 0 11-3 16 5-2 8-6 9-12M20 4c.5 5-.5 9-3 13"/>',
+  sound: '<path d="M4 10v4h4l6 5V5l-6 5H4zM17 9a4.5 4.5 0 0 1 0 6M19.5 6.5a8.5 8.5 0 0 1 0 11"/>',
+  wind: '<path d="M3 8h10a3 3 0 1 0-3-3M2 12h14a3 3 0 1 1-3 3M4 16h7"/>',
+  drop: '<path d="M12 3c3.5 4.5 6 8.5 6 12a6 6 0 0 1-12 0c0-3.5 2.5-7.5 6-12z"/>',
+  shield: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/>',
+  item: '<path d="M9 3h6M10 3v5l-4 9a3 3 0 0 0 3 4h6a3 3 0 0 0 3-4l-4-9V3M8 15h8"/>',
+});
+const ABIL_ICON = { Teia: 'web', Camuflagem: 'eyeOff', 'Língua': 'tongue', Salto: 'jump', Investida: 'bolt', Ferroada: 'sting', 'Ferrão': 'sting', 'Vibração': 'wave', Bote: 'claw', Coaxar: 'sound', Disparada: 'wind', Veneno: 'drop', Zumbido: 'sound', 'Couraça': 'shield' };
 const svgIcon = (k) => (k ? `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>` : '');
+// botão mobile: ícone grande + rótulo pequeno; só reescreve quando muda
+function setBtn(id, icon, label, aria) {
+  const el = $(id), sig = icon + '|' + label;
+  if (el.dataset.v === sig) return;
+  el.dataset.v = sig;
+  el.innerHTML = svgIcon(icon) + `<span>${esc(label)}</span>`;
+  if (aria) el.setAttribute('aria-label', aria);
+}
 
 const eggSvg = (on) => `<svg viewBox="0 0 15 19"><ellipse cx="7.5" cy="10" rx="6.3" ry="8.2" fill="${on ? '#ffd34d' : 'none'}" stroke="${on ? '#ffd34d' : 'rgba(241,230,212,.55)'}" stroke-width="1.6"/></svg>`;
 const ui = {
@@ -53,12 +78,14 @@ const ui = {
     this.marks = [];
     $('meter').hidden = false;
     $('abil').hidden = ant;
-    $('bSprint').hidden = !coarse;
+    // correr empurrando o joystick (padrão) dispensa o botão Correr: menos botão na tela
+    $('bSprint').hidden = !coarse || settings.sprintPush;
     $('bSlide').hidden = !ant || !coarse;
     $('bAttack').hidden = ant || !coarse;
     $('bAbility').hidden = ant || !coarse;
-    $('bAbility').textContent = g.monster.def.ability.name;
+    setBtn('bAbility', ABIL_ICON[g.monster.def.ability.name] || 'bolt', g.monster.def.ability.name.toLowerCase(), 'Habilidade: ' + g.monster.def.ability.name);
     $('bAbility2').hidden = ant || !coarse;
+    setBtn('bAbility2', ABIL_ICON[g.monster.def.ability2.name] || 'wave', g.monster.def.ability2.name.toLowerCase(), 'Habilidade 2: ' + g.monster.def.ability2.name);
     $('bCollect').hidden = true;
     $('bSprint').classList.remove('on');
     $('hint').hidden = coarse;
@@ -74,6 +101,7 @@ const ui = {
   },
   updateHud(g, { aim, help, fear, viewer, markers, camera }) {
     const L = g.local;
+    $('bSprint').hidden = !coarse || settings.sprintPush;
     minimap.draw(g, viewer.kind === 'ant' && viewer.state === 'buried' ? null : viewer);
     // ovos entregues x/4 + indicador separado de ovo na mão
     const totalEggs = Math.min(g.eggs.length, 4) || 4;
@@ -121,11 +149,11 @@ const ui = {
       $('abil').textContent = t;
       $('abil').classList.toggle('ready', left <= 0 || m.camo);
       $('bAbility').disabled = (left > 0 && !m.camo) || !!m.carrying;
-      $('bAbility').textContent = left > 0 && !m.camo ? Math.ceil(left) + 's' : m.def.ability.name;
+      setBtn('bAbility', ABIL_ICON[m.def.ability.name] || 'bolt', left > 0 && !m.camo ? Math.ceil(left) + 's' : m.def.ability.name.toLowerCase());
       const l2 = m.ability2Ready - g.now, n2 = m.def.ability2.name;
       $('abil').textContent = t + ` · ${l2 > 0 ? `${n2} ${Math.ceil(l2)}s` : `${n2} pronta`}`;
       $('bAbility2').disabled = l2 > 0 || !!m.carrying;
-      $('bAbility2').textContent = l2 > 0 ? Math.ceil(l2) + 's' : n2;
+      setBtn('bAbility2', ABIL_ICON[n2] || 'wave', l2 > 0 ? Math.ceil(l2) + 's' : n2.toLowerCase());
     }
     // avisos no centro + anel de progresso + botão de ação (celular)
     let prompt = '', ring = 0, btn = '';
@@ -211,7 +239,7 @@ const ui = {
     if (btn && $('bCollect').dataset.b !== btn) {
       $('bCollect').dataset.b = btn;
       const holdBtn = ['Coletar', 'Morder', 'Curar', 'Cavar', 'Ajudar', 'Derrubar'].includes(btn);
-      $('bCollect').innerHTML = svgIcon(BTN_ICON[btn]) + esc(holdBtn ? `Segure ${btn}` : btn);
+      $('bCollect').innerHTML = svgIcon(BTN_ICON[btn]) + `<span>${esc(btn.toLowerCase())}</span>`;
       $('bCollect').setAttribute('aria-label', holdBtn ? `Segure para ${btn.toLowerCase()}` : btn);
     }
     // ícone + tecla em destaque no aviso
@@ -232,7 +260,7 @@ const ui = {
       $('bUse').hidden = !it || !coarse;
       if (it) {
         $('itemSlot').innerHTML = `<i style="background:#${it.color.toString(16).padStart(6, '0')}"></i>${esc(it.name)}${coarse ? '' : ' · F para usar'}`;
-        $('bUse').textContent = it.name.split(' ')[0];
+        setBtn('bUse', 'item', it.name.split(' ')[0].toLowerCase(), 'Usar ' + it.name);
       }
     }
     $('vig').style.opacity = fear > 0 ? (settings.reduceEffects ? fear * 0.45 : fear * (0.55 + 0.25 * Math.sin(g.now * (5 + fear * 6)))).toFixed(3) : 0;
