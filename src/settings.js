@@ -7,6 +7,23 @@
 const KEY = 'formigueiro.settings.v1';
 const QUALITIES = ['low', 'med', 'high', 'retro'];
 
+// Celular/tablet fraco não pode abrir no médio pesado: sem escolha salva,
+// aparelho de toque sem sinais fortes (memória/núcleos) começa em 'low'.
+export function isCoarseTouch() {
+  try {
+    return (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches)
+      || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches === false);
+  } catch { return false; }
+}
+export function defaultQualityFor(env = {}) {
+  const coarse = env.coarse ?? isCoarseTouch();
+  if (!coarse) return 'med';
+  const mem = env.deviceMemory ?? (typeof navigator !== 'undefined' ? navigator.deviceMemory : undefined);
+  const cores = env.hardwareConcurrency ?? (typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined);
+  // só abre em médio no toque se o aparelho se declarar forte nos dois sinais
+  return (mem >= 8 && cores >= 8) ? 'med' : 'low';
+}
+
 const prefersReduced = () => {
   try {
     return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -24,7 +41,8 @@ const DEFAULTS = {
   volMusic: 0.35,
   volSfx: 0.9,
   muted: false,
-  quality: 'med',
+  quality: defaultQualityFor(),
+  qualityChosen: false,
   // Sem nada salvo, quem pediu menos movimento no sistema já começa com efeitos reduzidos.
   reduceEffects: prefersReduced(),
   colorblind: false,
@@ -56,6 +74,7 @@ function sanitize(raw = {}) {
     volSfx: clamp(src.volSfx, 0, 1, DEFAULTS.volSfx),
     muted: bool(src.muted, DEFAULTS.muted),
     quality: QUALITIES.includes(src.quality) ? src.quality : DEFAULTS.quality,
+    qualityChosen: bool(src.qualityChosen, false),
     reduceEffects: bool(src.reduceEffects, DEFAULTS.reduceEffects),
     colorblind: bool(src.colorblind, DEFAULTS.colorblind),
     captions: bool(src.captions, DEFAULTS.captions),
@@ -103,13 +122,19 @@ export function loadSettings() {
   } catch {
     saved = null;
   }
-  Object.assign(settings, sanitize(saved || {}));
+  const clean = sanitize(saved || {});
+  // migração: qualidade média herdada do padrão antigo (nunca escolhida)
+  // em celular fraco vira 'low'; escolha explícita do jogador é respeitada
+  if (saved && !clean.qualityChosen && clean.quality === 'med' && defaultQualityFor() === 'low') clean.quality = 'low';
+  Object.assign(settings, clean);
   applyToDom();
   return settings;
 }
 
 export function saveSettings(patch = {}) {
-  Object.assign(settings, sanitize({ ...settings, ...(patch && typeof patch === 'object' ? patch : {}) }));
+  const p = patch && typeof patch === 'object' ? patch : {};
+  if ('quality' in p && !('qualityChosen' in p)) p.qualityChosen = true;
+  Object.assign(settings, sanitize({ ...settings, ...p }));
   try {
     localStorage.setItem(KEY, JSON.stringify(settings));
   } catch {

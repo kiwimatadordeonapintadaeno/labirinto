@@ -2322,7 +2322,23 @@ export class Game {
       }
       return o.userData.fv ?? 1;
     };
+    // só as luzes do mapa mais próximas ficam acesas (cada PointLight custa
+    // em todo fragmento); o resto vira só o brilho do sprite. Reavalia 3x/s.
+    this._lightT = (this._lightT || 0) - dt;
+    if (this._lightT <= 0) {
+      this._lightT = 0.3;
+      const cap = settings.quality === 'low' ? 2 : settings.quality === 'retro' ? 3 : settings.quality === 'high' ? 6 : 3;
+      const sorted = [...this.mapLights].sort((a, b) =>
+        ((a.userData.pos.x - v.x) ** 2 + (a.userData.pos.y - v.y) ** 2 + (a.userData.pos.z - v.z) ** 2)
+        - ((b.userData.pos.x - v.x) ** 2 + (b.userData.pos.y - v.y) ** 2 + (b.userData.pos.z - v.z) ** 2));
+      sorted.forEach((l, i) => {
+        const p = l.userData.pos;
+        const d2 = (p.x - v.x) ** 2 + (p.y - v.y) ** 2 + (p.z - v.z) ** 2;
+        l.visible = i < cap && d2 < 24 * 24;
+      });
+    }
     for (const l of this.mapLights) {
+      if (!l.visible) continue;
       const p = l.userData.pos, k = m.camo ? 0 : clamp(1 - Math.hypot(p.x - m.x, p.y - m.y, p.z - m.z) / 14, 0, 1);
       l.intensity = l.userData.base * (k > 0 ? fl(l, k) : 1);
     }

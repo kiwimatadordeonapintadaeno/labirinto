@@ -3,13 +3,14 @@
 // Campos funcionais leves: fungusDensity/fungusLight (jardim), particleDensity,
 // decorDensity e ambientId (id do som ambiente, para o áudio usar se quiser).
 import * as THREE from 'three';
-import { settings } from './settings.js';
+import { settings, isCoarseTouch } from './settings.js';
 import { rng } from './util.js';
 
 // quanto de decoração/partícula cabe em cada qualidade
 export function qualityDensity() {
   const q = settings?.quality || 'med';
-  let d = q === 'low' ? 0.35 : q === 'retro' ? 0.5 : q === 'high' ? 1 : 0.7;
+  const coarse = isCoarseTouch();
+  let d = q === 'low' ? 0.2 : q === 'retro' ? 0.32 : q === 'high' ? (coarse ? 0.7 : 1) : (coarse ? 0.36 : 0.7);
   if (settings?.reduceEffects) d *= 0.6;
   return d;
 }
@@ -72,6 +73,7 @@ export function themeDecor(map, scene, R, th, glow, density = qualityDensity() *
     let n = 0;
     fill((m, c) => { if (n < max) { im.setMatrixAt(n, m); if (c) im.setColorAt(n, c); n++; } });
     im.count = n;
+    im.computeBoundingSphere();
     if (im.instanceColor) im.instanceColor.needsUpdate = true;
     scene.add(im);
     return im;

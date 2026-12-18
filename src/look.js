@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { STYLES, convert, makeEyes } from './styles.js';
 import { Post } from './post.js';
 import { glowTexture } from './map.js';
-import { settings, onSettings } from './settings.js';
+import { settings, onSettings, isCoarseTouch } from './settings.js';
 
 export const LOOK_ID = 'terror';
 const RETRO_H = 300; // linhas de imagem do modo retro (o PS1 tinha 240)
@@ -19,9 +19,9 @@ const ICO = new THREE.IcosahedronGeometry(1, 1);
 const GAME = { hemi: 0.55, lamp: 10, fog: 0x140d07, fogDensity: 0.042, mapTint: 0xffffff };
 
 export const QUALITY_PROFILES = {
-  low: { height: 480, nearest: false, samples: 0, grain: 0, bloom: 0, poster: 0, scan: 0, pixel: 1 },
-  med: { height: 900, nearest: false, samples: 2, grain: 0.01, bloom: 0, poster: 0, scan: 0, pixel: 1 },
-  high: { height: 0, nearest: false, samples: 4, grain: 0.012, bloom: 0.14, poster: 0, scan: 0, pixel: 1 },
+  low: { height: 400, nearest: false, samples: 0, grain: 0, bloom: 0, poster: 0, scan: 0, pixel: 1 },
+  med: { height: 700, nearest: false, samples: 0, grain: 0, bloom: 0, poster: 0, scan: 0, pixel: 1 },
+  high: { height: 0, nearest: false, samples: 2, grain: 0.012, bloom: 0.14, poster: 0, scan: 0, pixel: 1 },
   retro: { height: RETRO_H, nearest: true, samples: 0, grain: 0.03, bloom: 0, poster: 12, scan: 0.18, pixel: 1 },
 };
 
@@ -34,6 +34,7 @@ export class Look {
     this.monsterView = false;
     this.th = null;
     this.baseVig = undefined;
+    this.dyn = 1; // resolução dinâmica adaptativa (main.js mede o FPS)
     const sz = renderer.getDrawingBufferSize(new THREE.Vector2());
     const prof = this.profile();
     this.post = new Post(renderer, sz.x, sz.y, this.targetHeight(sz.y, prof), { nearest: prof.nearest, samples: prof.samples });
@@ -49,12 +50,23 @@ export class Look {
   }
 
   profile() {
-    return QUALITY_PROFILES[settings?.quality] || QUALITY_PROFILES.med;
+    const base = QUALITY_PROFILES[settings?.quality] || QUALITY_PROFILES.med;
+    // médio em tela de toque: teto menor (o gargalo é fragmento, não geometria)
+    if (settings?.quality === 'med' && isCoarseTouch()) return { ...base, height: 540 };
+    return base;
+  }
+
+  setDynScale(v) {
+    const nv = Math.min(1, Math.max(0.5, v));
+    if (Math.abs(nv - this.dyn) < 0.01) return;
+    this.dyn = nv;
+    this.resize();
   }
 
   // altura do alvo de render: nunca acima do nativo (não inventa pixel)
   targetHeight(nativeH, prof = this.profile()) {
-    return prof.height ? Math.min(prof.height, nativeH) : 0;
+    const cap = prof.height ? prof.height : nativeH;
+    return Math.max(240, Math.round(Math.min(cap, nativeH) * this.dyn));
   }
 
   // filtro de tela do estilo + qualidade + visão do monstro + reduzir efeitos

@@ -2,7 +2,7 @@
 // Rodar: node --loader ./tests/loader.mjs tests/smoke.mjs
 import assert from 'node:assert';
 import { ANT_COUNT, EGGS, MONSTERS, MONSTER_KEYS, TRACK_RANGE, TRACK_TIME, PLAYER_MONSTER_SPEED, BOT_MONSTER_SPEED } from '../src/config.js';
-import { settings, saveSettings, onSettings } from '../src/settings.js';
+import { settings, saveSettings, onSettings, defaultQualityFor } from '../src/settings.js';
 import { rng, seedFromString } from '../src/util.js';
 import { AntMap } from '../src/map.js';
 
@@ -30,6 +30,13 @@ assert.equal(settings.captions, false);
 assert.ok(notified >= 1, 'ouvintes avisados');
 off();
 saveSettings({ fov: 72, mouseSens: 1, captions: true });
+// padrão de qualidade: toque fraco abre em low, desktop em med, toque forte em med
+assert.equal(defaultQualityFor({ coarse: true, deviceMemory: 4, hardwareConcurrency: 8 }), 'low');
+assert.equal(defaultQualityFor({ coarse: true }), 'low');
+assert.equal(defaultQualityFor({ coarse: true, deviceMemory: 8, hardwareConcurrency: 8 }), 'med');
+assert.equal(defaultQualityFor({ coarse: false }), 'med');
+saveSettings({ quality: 'high' });
+assert.equal(settings.qualityChosen, true, 'escolha explícita registrada');
 
 // --- RNG com seed determinístico ---
 const a = rng(42), b = rng(42);

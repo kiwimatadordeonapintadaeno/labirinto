@@ -980,7 +980,7 @@ export class AntMap {
     // densidade de decoração e orçamento de luzes pela qualidade
     const q = opts.quality || settings?.quality || 'med';
     const density = (opts.density ?? qualityDensity()) * (this.theme.decorDensity ?? 1);
-    this._lightBudget = q === 'low' ? 4 : q === 'retro' ? 5 : q === 'high' ? 10 : 7;
+    this._lightBudget = q === 'low' ? 3 : q === 'retro' ? 4 : q === 'high' ? 8 : 5;
     this._lightsUsed = 0;
     const dummy = new THREE.Object3D();
     const nodes = this.nodes;
@@ -998,6 +998,7 @@ export class AntMap {
       let n = 0;
       fill((m) => { if (n < max) im.setMatrixAt(n++, m); });
       im.count = n;
+      im.computeBoundingSphere();
       scene.add(im);
       return im;
     };
@@ -1005,7 +1006,7 @@ export class AntMap {
     // raízes finas penduradas no teto
     const rootGeo = new THREE.CylinderGeometry(0.012, 0.05, 1, 5);
     rootGeo.translate(0, -0.5, 0);
-    inst(rootGeo, new THREE.MeshStandardMaterial({ color: this.theme.root, roughness: 1 }), 320, (put) => {
+    inst(rootGeo, new THREE.MeshLambertMaterial({ color: this.theme.root }), 320, (put) => {
       for (let t = 0, T = Math.round(3000 * density); t < T; t++) {
         const n = nodes[(R() * nodes.length) | 0];
         const x = n.x + (R() - 0.5), z = n.z + (R() - 0.5);
@@ -1020,7 +1021,7 @@ export class AntMap {
     });
 
     // pedrinhas perto das paredes
-    inst(new THREE.IcosahedronGeometry(0.09, 0), new THREE.MeshStandardMaterial({ color: this.theme.rock, roughness: 0.9, flatShading: true }), 500, (put) => {
+    inst(new THREE.IcosahedronGeometry(0.09, 0), new THREE.MeshLambertMaterial({ color: this.theme.rock }), 500, (put) => {
       for (let t = 0, T = Math.round(6000 * density); t < T; t++) {
         const n = nodes[(R() * nodes.length) | 0];
         const x = n.x + (R() - 0.5), z = n.z + (R() - 0.5);
@@ -1067,8 +1068,8 @@ export class AntMap {
       }
       glow(c.x, c.y + 0.6, c.z, this.theme.glow, c.big ? 4 : 3);
     }
-    inst(capGeo, new THREE.MeshStandardMaterial({ color: this.theme.glow, emissive: this.theme.glow, emissiveIntensity: 0.9, roughness: 0.5 }), caps.length || 1, (put) => caps.forEach(put));
-    inst(stemGeo, new THREE.MeshStandardMaterial({ color: 0xcfe8d8, emissive: 0x1a5a48, roughness: 0.8 }), stems.length || 1, (put) => stems.forEach(put));
+    inst(capGeo, new THREE.MeshLambertMaterial({ color: this.theme.glow, emissive: this.theme.glow, emissiveIntensity: 0.9 }), caps.length || 1, (put) => caps.forEach(put));
+    inst(stemGeo, new THREE.MeshLambertMaterial({ color: 0xcfe8d8, emissive: 0x1a5a48 }), stems.length || 1, (put) => stems.forEach(put));
     if (garden) this.light(scene, this.theme.glow, 9 * (this.theme.fungusLight ?? 1), 14, garden.x, garden.f + 2.2, garden.z);
     // fungos espalhados também iluminam um pouco
     for (const c of clusters.filter((c) => !c.big).slice(0, 1)) this.light(scene, this.theme.glow, 4, 8, c.x, c.y + 0.6, c.z);
@@ -1123,7 +1124,7 @@ export class AntMap {
     const leafGeo = new THREE.CircleGeometry(0.16, 3);
     leafGeo.rotateX(-Math.PI / 2);
     const store = this.landmarks.find((o) => o.landmark === 'folhas');
-    inst(leafGeo, new THREE.MeshStandardMaterial({ color: 0x3f6b2a, roughness: 0.8, side: THREE.DoubleSide }), 700, (put) => {
+    inst(leafGeo, new THREE.MeshLambertMaterial({ color: 0x3f6b2a, side: THREE.DoubleSide }), 700, (put) => {
       if (store) {
         for (const p of this.floorPoints(store, 6, R)) {
           for (let k = 0; k < 80; k++) {
@@ -1185,7 +1186,7 @@ export class AntMap {
       }
       if (o.landmark === 'bercario') {
         const grub = new THREE.SphereGeometry(1, 12, 8);
-        const gm = new THREE.MeshStandardMaterial({ color: 0xf2e6c8, roughness: 0.6, emissive: 0x5a3c14, emissiveIntensity: 0.55 });
+        const gm = new THREE.MeshLambertMaterial({ color: 0xf2e6c8, emissive: 0x5a3c14, emissiveIntensity: 0.55 });
         inst(grub, gm, 40, (put) => {
           for (const p of this.floorPoints(o, 40, R)) {
             dummy.position.set(p.x, p.y + 0.08, p.z);

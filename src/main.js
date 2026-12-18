@@ -15,10 +15,10 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: !coarse, powerPreference: 'high-performance' });
 function applyQuality() {
   const dpr = devicePixelRatio || 1;
-  const ratio = settings.quality === 'low' ? 1
+  const ratio = settings.quality === 'low' ? (coarse ? 0.9 : 1)
     : settings.quality === 'retro' ? 0.75
-    : settings.quality === 'high' ? Math.min(dpr, 2)
-    : Math.min(dpr, coarse ? 1.25 : 1.5);
+    : settings.quality === 'high' ? Math.min(dpr, coarse ? 1.5 : 2)
+    : Math.min(dpr, coarse ? 1 : 1.25);
   renderer.setPixelRatio(ratio);
   renderer.setSize(innerWidth, innerHeight, false);
 }
@@ -690,11 +690,27 @@ addEventListener('resize', () => {
   if (running && coarse) $('rotate').hidden = innerHeight <= innerWidth || $('rotate').hidden;
 });
 
+// resolução dinâmica: se o aparelho não segura o FPS, baixa a resolução
+// interna aos poucos (e volta a subir se sobrar folga), com histerese
+let dynScale = 1, dynAcc = 0, dynN = 0, dynGood = 0;
+function adaptResolution(dt) {
+  if (!game || !game.look || dt <= 0 || dt > 0.25) return;
+  dynAcc += dt; dynN++;
+  if (dynAcc < 1.5) return;
+  const fps = dynN / dynAcc;
+  dynAcc = 0; dynN = 0;
+  if (fps < 24 && dynScale > 0.5) { dynScale = Math.max(0.5, dynScale - 0.18); dynGood = 0; }
+  else if (fps < 32 && dynScale > 0.55) { dynScale = Math.max(0.55, dynScale - 0.1); dynGood = 0; }
+  else if (fps > 55 && dynScale < 1) { if (++dynGood >= 3) { dynScale = Math.min(1, dynScale + 0.08); dynGood = 0; } }
+  else dynGood = 0;
+  game.look.setDynScale(dynScale);
+}
+
 function loop(t) {
   requestAnimationFrame(loop);
   const dt = (t - last) / 1000;
   last = t;
-  if (game && running && !paused) game.update(dt);
+  if (game && running && !paused) { adaptResolution(dt); game.update(dt); }
   else if (game && !running) game.render(0);
 }
 requestAnimationFrame(loop);
