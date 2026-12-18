@@ -81,6 +81,7 @@ h1{font:400 clamp(26px,4.4vw,56px)/1.02 "Bungee",sans-serif;margin:0;color:var(-
 .objective{display:grid;gap:4px;margin:14px 0 0;padding:0;list-style:none;font-size:18px;font-weight:600}
 .objective li{display:flex;gap:8px;align-items:baseline}
 .objective b{color:var(--egg)}
+.version{position:absolute;right:calc(10px + var(--sr));bottom:calc(8px + var(--sb));z-index:5;color:#fff;font-size:12px;font-weight:600;opacity:.85;text-shadow:0 1px 3px #000;pointer-events:none}
 .silhouettes{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:16px;color:#120a05}
 .silhouettes figure{margin:0;text-align:center;font-size:12px;font-weight:700;color:var(--dim)}
 .silhouettes svg{display:block;width:52px;height:36px;fill:#0b0503;stroke:#0b0503;stroke-linecap:round;stroke-linejoin:round}
@@ -311,6 +312,7 @@ body.shake canvas#c{animation:shake .5s linear}
       <p class="bots-note">Partidas contra bots — online ainda não disponível.</p>
     </div>
   </div>
+  <div class="version" aria-label="Versão do jogo">v1.2.0</div>
 </section>
 
 <section id="settings" class="screen" hidden aria-labelledby="settingsTitle">
