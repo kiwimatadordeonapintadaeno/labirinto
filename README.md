@@ -69,7 +69,10 @@ node --loader ./tests/loader.mjs tests/sim.mjs   # simulação headless: bots n�
 node --loader ./tests/loader.mjs tests/v140.mjs  # combo rápido, escuridão, todas caídas, cogumelos+migalhas
 node --loader ./tests/loader.mjs tests/v150.mjs  # ataque corpo a corpo, investida-pulo, folha desgastando
 node --loader ./tests/loader.mjs tests/v160.mjs  # captura direta + jumpscare, loop de proximidade, áudios embutidos
+node --loader ./tests/loader.mjs tests/v161.mjs  # regressão: bot monstro sem vai-e-vem na frente da formiga
 ```
+
+**v1.6.1** corrige o vai-e-vem do bot monstro (visto no sapo e no escorpião): ele adquiria a presa a 9 m mas a perdia se a rota de desvio passasse disso (histerese agora até 14 m com linha de vista), a memória de caça expirava no meio do caminho, de perto ele podia ficar parado de lado sem atacar (agora vai direto, encara e bate) e o pathfinding podia falhar por escolher um nó isolado atrás de parede fina (agora escolhe nós na mesma componente). Formiga inalcançável (fresta/andar): ele espera encarando no ponto mais perto, sem oscilar.
 
 ## Estrutura
 

@@ -1008,6 +1008,56 @@ export class AntMap {
     return best;
   }
 
+  // os k nós mais perto (para o findPath não ficar refém de um único nó que
+  // pode estar do outro lado de uma parede fina, numa componente desconectada)
+  nearestNodes(x, y, z, cls = 'mon', k = 6) {
+    const out = [];
+    for (const rad of [3, 6]) {
+      const cx = clamp(Math.floor(x), 0, SIZE - 1), cz = clamp(Math.floor(z), 0, SIZE - 1);
+      for (let dz = -rad; dz <= rad; dz++)
+        for (let dx = -rad; dx <= rad; dx++) {
+          const X = cx + dx, Z = cz + dz;
+          if (X < 0 || Z < 0 || X >= SIZE || Z >= SIZE) continue;
+          for (const n of this.cols[Z * SIZE + X]) {
+            if (cls === 'mon' && (!n.mon || n.narrow)) continue;
+            const dy = n.y - y;
+            if (dy > 1.2 || dy < -2.5) continue;
+            out.push([(n.x - x) ** 2 + (n.z - z) ** 2 + dy * dy * 2, n]);
+          }
+        }
+      if (out.length) break;
+    }
+    out.sort((p, q) => p[0] - q[0]);
+    return out.slice(0, k).map((p) => p[1]);
+  }
+
+  // componente conexa de cada nó (cache por classe de porte): rota só existe
+  // entre nós da mesma componente — checar isso antes evita A* condenado e,
+  // pior, o "não achei caminho" falso quando o nó mais perto está isolado.
+  compLabels(ant = false) {
+    const key = ant ? 'any' : 'mon' + (this.monCls || 2);
+    if (this._compCache && this._compCache.nodes === this.nodes && this._compCache.key === key) return this._compCache.labels;
+    const labels = new Int32Array(this.nodes.length).fill(-1);
+    let comp = 0;
+    for (const n of this.nodes) {
+      if (labels[n.i] >= 0 || (!ant && (!n.mon || n.narrow))) continue;
+      const st = [n.i];
+      labels[n.i] = comp;
+      while (st.length) {
+        const c = this.nodes[st.pop()];
+        for (const j of c.nb) {
+          const m = this.nodes[j];
+          if (labels[j] >= 0 || (!ant && (!m.mon || m.narrow))) continue;
+          labels[j] = comp;
+          st.push(j);
+        }
+      }
+      comp++;
+    }
+    this._compCache = { nodes: this.nodes, key, labels };
+    return labels;
+  }
+
   flood(start, mon) {
     const seen = new Uint8Array(this.nodes.length);
     if (!start) return seen;
@@ -1050,7 +1100,9 @@ export class AntMap {
   // o ponto que o monstro em `from` alcança mais perto de `to` (quando `to` está
   // onde ele não cabe). Resultado guardado por nó de origem/destino.
   closestReachable(from, to) {
-    const s = this.nearestNode(from.x, from.y, from.z, 'mon');
+    // nó de origem que o corpo alcança de verdade (não o mais perto atrás da parede)
+    const cands = this.nearestNodes(from.x, from.y, from.z, 'mon');
+    const s = cands.find((n) => this.clear(from, n, false, 0.82)) || cands[0];
     if (!s) return null;
     if (!this._comps || this._comps.cls !== this.monCls) this._comps = { cls: this.monCls, list: [] };
     let seen = this._comps.list.find((c) => c[s.i]);
@@ -1075,7 +1127,20 @@ export class AntMap {
   // A* nos nós + "puxar o barbante" para suavizar
   findPath(a, b, ant = false, raw = false) {
     const cls = ant ? 'any' : 'mon';
-    const s = this.nearestNode(a.x, a.y, a.z, cls), g = this.nearestNode(b.x, b.y, b.z, cls);
+    // v1.6.1: o nó mais perto pode estar isolado atrás de uma parede fina
+    // (outra componente) e o A* falhava mesmo havendo rota por um nó vizinho —
+    // o bot desistia, saía andando e voltava (vai-e-vem). Escolhe o par
+    // origem/destino mais perto que esteja na mesma componente.
+    const labels = this.compLabels(ant);
+    const starts = this.nearestNodes(a.x, a.y, a.z, cls);
+    const goals = this.nearestNodes(b.x, b.y, b.z, cls);
+    let s = null, g = null, bestScore = Infinity;
+    for (let i = 0; i < starts.length; i++)
+      for (let j = 0; j < goals.length; j++) {
+        if (labels[starts[i].i] < 0 || labels[starts[i].i] !== labels[goals[j].i]) continue;
+        const score = i + j;
+        if (score < bestScore) { bestScore = score; s = starts[i]; g = goals[j]; }
+      }
     if (!s || !g) return null;
     const nodes = this.nodes, N = nodes.length;
     // buffers reutilizados entre chamadas (A* roda toda hora; sem GC por busca)

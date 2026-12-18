@@ -68,7 +68,10 @@ class PathFollower {
         for (const n of g.map.nodes) {
           if (ant ? !n.ant : !n.mon) continue;
           const d = Math.hypot(n.x - e.x, n.z - e.z);
-          if (d < bd && Math.abs(n.y - e.y) < 1 && g.map.clear(e, n, ant, 0.82)) { bd = d; best = n; }
+          // v1.6.1: só volta para um nó que fica para o lado do destino —
+          // voltar para trás e depois avançar de novo era o vai-e-vem
+          const toward = (n.x - e.x) * (p.x - e.x) + (n.z - e.z) * (p.z - e.z) > 0;
+          if (toward && d < bd && Math.abs(n.y - e.y) < 1 && g.map.clear(e, n, ant, 0.82)) { bd = d; best = n; }
         }
         if (best) P.unshift({ x: best.x, y: best.y, z: best.z });
       }
@@ -506,9 +509,16 @@ export class MonsterBot {
       const d = hyp(a, m);
       // no escuro só enxerga perto; formiga correndo/presa/roubando ovo é sentida de longe
       const heard = (a.running && d < 8.5) || (a.collecting && d < 7) || (a.heavyEgg && d < 12);
-      const vis = (d < 9 && g.map.sees(m, a)) || (g.now < a.revealUntil && d < 14) || d < 2.2 || heard || g.senses(m, a);
+      // v1.6.1 histerese: adquire a 9 m, mas só perde de vista a 14 m (com linha
+      // de vista). Sem isso, a rota que desvia para trás empurrava a distância
+      // para >9 m, o alvo caía no meio da perseguição, a memória expirava e o
+      // bot voltava a patrulhar — o vai-e-vem na frente do jogador.
+      const keep = a === prev && d < 14 && g.map.sees(m, a);
+      const vis = (d < 9 && g.map.sees(m, a)) || keep || (g.now < a.revealUntil && d < 14) || d < 2.2 || heard || g.senses(m, a);
       if (g.now < a.safeUntil - 1) continue; // depois de acertar, dá um respiro para a presa
-      if (g.map.antOnlyAt(a.x, a.y, a.z) && d > 2.5) continue; // entrou numa passagem estreita: perde de vista
+      // entrou DE VERDADE numa passagem estreita (não só passou perto da boca):
+      // perde de vista. Perto da boca, continua alvo — senão o alvo piscava.
+      if (d > 2.5 && g.map.antOnlyAt(a.x, a.y, a.z) && g.map.field(a.x, a.y + 0.45, a.z) < 0.32) continue;
       if ((this.ignore.get(a) || 0) > g.now) continue;
       const dd2 = a === this.target ? d - 3 : d;
       if (vis && dd2 < bd) { bd = dd2; best = a; }
@@ -533,29 +543,40 @@ export class MonsterBot {
     if (best) {
       const d = hyp(best, m);
       const clear = Math.abs(best.y - m.y) < 0.8 && g.map.clear(m, best);
-      if (d < 6 && clear) steer(m, inp, best.x, best.z, dt, 6);
+      const losNow = Math.abs(best.y - m.y) < 1.2 && g.map.sees(m, best);
+      // v1.6.1: de perto e vendo a presa, vai direto nela (o deslize de parede
+      // cuida das quinas). Antes exigia clear() estrito; perto de parede ele
+      // seguia o caminho até o ponto da formiga, o caminho esgotava a ~0,5 m
+      // dela e ele ficava parado virado para o lado, sem atacar nem encarar.
+      if (d < 6 && (clear || losNow) && g.now >= (this.pf.rawUntil || 0)) steer(m, inp, best.x, best.z, dt, 6);
       else {
         if (this.mode !== 'chase' || this.repath <= 0) {
           const again = this.mode === 'chase';
           this.mode = 'chase';
           this.repath = 0.35;
-          this.edge = null;
           this.pf.set(g, m, best, again);
           if (this.pf.failed) {
-            // vê a formiga mas não cabe até ela: vai até o ponto alcançável mais perto
-            // e fica encarando. Antes desistia dela por 4 s e saía andando, depois
-            // via de novo e voltava: o vai-e-volta na frente do jogador.
-            this.edge = g.map.closestReachable(m, best);
+            // vê a formiga mas não cabe até ela: vai até o ponto alcançável mais
+            // perto e fica encarando. O ponto é estável enquanto a presa não se
+            // mexer muito (recalcular a cada 0,35 s podia alternar entre dois
+            // pontos em lados opostos). Nunca "ignora" a presa visível: ignorar
+            // por 4 s era sair andando e voltar — o vai-e-vem.
+            if (!this.edge || this.edgeFor !== best || hyp(this.edgeForPos, best) > 2.5) {
+              this.edge = g.map.closestReachable(m, best);
+              this.edgeFor = best;
+              this.edgeForPos = pt(best);
+            }
             if (this.edge) this.pf.set(g, m, this.edge);
-            if (!this.edge || this.pf.failed) this.ignore.set(best, g.now + 4);
-          }
+          } else this.edge = null;
         }
         if (this.edge && hyp2(this.edge, m) < 1.2) face(m, inp, best, dt);
-        else this.pf.follow(m, inp, dt, 6);
+        else if (!this.pf.follow(m, inp, dt, 6)) steer(m, inp, best.x, best.z, dt, 6);
       }
       const fa = Math.abs(angDiff(m.yaw, yawTo(best.x - m.x, best.z - m.z)));
       const canAct = g.now >= this.reactUntil;
-      if (canAct && d < def.range + MELEE_BOT && fa < 0.4) inp.attack = true;
+      // colado na presa: encara para bater (não fica de lado esperando)
+      if (d < def.range + MELEE_BOT + 0.6 && losNow) face(m, inp, best, dt);
+      if (canAct && d < def.range + MELEE_BOT && fa < 0.7) inp.attack = true;
       // v1.5.0 investida do bot: mesma recarga de 8 s, reação e erro de mira humanos
       if (canAct && g.now >= (m.lungeReady || 0) && !m.carrying && clear && d > 2.4 && d < 6.4 && fa < 0.3 && this.R() < 0.8) {
         inp.lunge = true;
@@ -579,6 +600,7 @@ export class MonsterBot {
         if (m.type === 'vespa' && d < 9) inp.ability2 = true;
       }
     } else {
+      this.edge = null;
       if (this.searchGoal) {
         const h = this.searchGoal;
         if (hyp(h, m) < 1.9) { face(m, inp, h, dt); inp.interact = true; if (g.now >= m.actReady) this.searchGoal = null; return inp; }
@@ -595,7 +617,7 @@ export class MonsterBot {
           const h = g.hides.filter((h) => hyp(h, m) < 5).sort((a, b) => hyp(a, m) - hyp(b, m))[0];
           if (h && this.R() < 0.5) this.searchGoal = h;
           this.lastKnown = null;
-        } else if (g.now - (this.lkT || 0) > 5) this.lastKnown = null; // v1.3.0: memória expira antes (era 8) — quebrar a vista funciona
+        } else if (g.now - (this.lkT || 0) > 10) this.lastKnown = null; // v1.6.1: tempo de chegar lá pelo desvio (5 s expirava no meio do caminho e ele desistia); quebrar a vista continua funcionando porque a posição é velha e com erro
         else {
           if (this.mode !== 'hunt' || this.repath <= 0) {
             this.mode = 'hunt';
