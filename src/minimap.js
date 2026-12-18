@@ -1,7 +1,7 @@
 // Mapa grosseiro de propósito: minimapa pequeno (gira com você, só o andar
 // atual) e mapa grande simplificado (M ou toque). Mostra você, perigo/resgate
 // aproximado (posição arredondada) e rainha/saída quando relevante — nada de
-// colegas saudáveis nem ovos em posição exata.
+// colegas saudáveis. Ovos só aparecem depois que alguma formiga os viu.
 import { SIZE, LEVELS, LEVEL_NAMES } from './map.js';
 import { fwdX, fwdZ } from './util.js';
 import { settings } from './settings.js';
@@ -50,6 +50,7 @@ export class Minimap {
     this.open = on;
     this.big.hidden = !on;
     this.lastDraw = 0; // redesenha já ao abrir/fechar
+    this.lastBig = 0;
   }
 
   pois(g, me) {
@@ -65,6 +66,9 @@ export class Minimap {
       else if (a.state === 'buried' && a.spot)
         out.push({ x: rough(a.spot.x), y: a.spot.y, z: rough(a.spot.z), c: '#ffd34d', r: 1.6, alert: !monster });
     }
+    // ovos que alguma formiga já viu: marcados para a equipe toda
+    if (!monster && !me.egg && !g.exitsPowered)
+      for (const e of g.eggs) if (e.known && !e.taken) out.push({ x: e.x, y: e.floor ?? e.y, z: e.z, c: '#ffd34d', r: 1.5, egg: true });
     if (!monster && me.egg) out.push({ x: g.map.hall.x, y: g.map.hall.f, z: g.map.hall.z, c: '#ffd34d', r: 2.2, sq: true });
     if (g.exitsPowered) for (const ex of g.exits) out.push({ x: ex.x, y: ex.y, z: ex.z, c: exitC, r: 1.8, sq: true });
     if (g.hatch.open) out.push({ x: g.hatch.x, y: g.hatch.y, z: g.hatch.z, c: exitC, r: 1.5, sq: true });
@@ -75,6 +79,7 @@ export class Minimap {
     ctx.fillStyle = p.c;
     ctx.beginPath();
     if (p.sq) ctx.rect(p.x - p.r, p.z - p.r, p.r * 2, p.r * 2);
+    else if (p.egg) ctx.ellipse(p.x, p.z, p.r * 0.8, p.r * 1.1, 0, 0, Math.PI * 2);
     else ctx.arc(p.x, p.z, p.r, 0, Math.PI * 2);
     ctx.fill();
     if (p.alert) {
@@ -92,8 +97,11 @@ export class Minimap {
   draw(g, me) {
     if (!this.map || !me) return;
     const nowMs = performance.now();
-    if (nowMs - this.lastDraw < 125) return; // ~8 fps: minimapa não precisa de mais
+    // minimapa gira junto com você: precisa ser fluido (era 8 fps e parecia travado)
+    if (nowMs - this.lastDraw < 30) return;
     this.lastDraw = nowMs;
+    const bigDue = this.open && nowMs - (this.lastBig || 0) >= 125;
+    if (bigDue) this.lastBig = nowMs;
     const L = levelOf(me.y);
     const pois = this.pois(g, me);
     // ---- minimapa: centrado em você, sua frente para cima ----
@@ -149,14 +157,16 @@ export class Minimap {
       ctx.fillStyle = '#f1e6d4';
       ctx.fillText(LEVEL_NAMES[L], cx, W - 19);
     }
-    if (!this.open) return;
+    if (!bigDue) return;
     // ---- mapa grande: os 3 andares lado a lado, norte para cima ----
     const c = this.big.querySelector('canvas'), ctx = c.getContext('2d');
     const vertical = innerHeight > innerWidth;
     const cell = vertical ? Math.min(innerWidth * 0.9, (innerHeight - 90) / 3.2) : Math.min((innerWidth - 40) / 3.15, innerHeight - 140);
     const pad = cell * 0.05;
-    c.width = vertical ? cell : cell * 3 + pad * 2;
-    c.height = vertical ? cell * 3 + pad * 2 : cell;
+    const cw = Math.round(vertical ? cell : cell * 3 + pad * 2), ch = Math.round(vertical ? cell * 3 + pad * 2 : cell);
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; } // redimensionar zera e realoca o canvas
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
     ctx.imageSmoothingEnabled = false;
     const s = cell / SIZE;
     for (let k = 2, i = 0; k >= 0; k--, i++) {

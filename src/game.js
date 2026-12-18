@@ -2367,6 +2367,20 @@ export class Game {
     this.ambience.update(dt, this.map, this.viewer(), this.now);
     this.tut && this.tut.update(dt);
     this.chasePoints(dt);
+    // ovo avistado por qualquer formiga fica marcado para todas
+    if (this.now >= (this.spotEggAt || 0)) {
+      this.spotEggAt = this.now + 0.3;
+      for (const egg of this.eggs) {
+        if (egg.taken || egg.known) continue;
+        const by = this.ants.find((a) => a.alive && hyp(a, egg) < 11 && this.map.sees(a, egg));
+        if (!by) continue;
+        egg.known = true;
+        if (this.role === 'ant') {
+          this.ui.toast(by === this.local ? 'Ovo marcado no mapa para a equipe' : `${by.name} achou um ovo! Marcado no mapa`, 'good', 2.5);
+          this.caption('[ovo marcado no mapa]');
+        }
+      }
+    }
     // formiga do jogador é a última de pé (as outras caídas, carregadas, enterradas ou fora)
     if (this.role === 'ant') {
       const last = this.local.alive && this.ants.every((a) => a === this.local || !a.alive);
@@ -2532,7 +2546,9 @@ export class Game {
           if (d < 9 && this.map.sees(v, egg)) this.lastKnownEgg = { x: egg.x, y: egg.floor, z: egg.z, t: this.now };
         }
         const lk = this.lastKnownEgg;
-        if (lk && this.now - lk.t < 20) push(lk.x, lk.y + 1, lk.z, `ovo · ${distLabel(hyp(lk, v))}${arrow(lk.y - v.y)}`, 'exit');
+        const known = this.eggs.filter((e) => !e.taken && e.known).map((e) => ({ x: e.x, y: e.floor ?? e.y, z: e.z })).sort((a, b) => hyp(a, v) - hyp(b, v)).slice(0, 2);
+        for (const k of known) push(k.x, k.y + 1, k.z, `ovo · ${distLabel(hyp(k, v))}${arrow(k.y - v.y)}`, 'exit');
+        if (!known.length && lk && this.now - lk.t < 20) push(lk.x, lk.y + 1, lk.z, `ovo · ${distLabel(hyp(lk, v))}${arrow(lk.y - v.y)}`, 'exit');
       }
     }
     out.push(...this.events.markers(v));
