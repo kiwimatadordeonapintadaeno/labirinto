@@ -3,6 +3,17 @@
 // respiração e arranhões ficam em destaque. Volumes vêm de settings.js
 // (buses master/music/sfx); legendas são opcionais via `onCaption(texto, dir)`.
 import { settings, onSettings } from './settings.js';
+import { AUDIO_ASSETS } from './audio-assets.js';
+
+// v1.6.0: volume do loop de proximidade pela distância do monstro (m).
+// >=26 m inaudível; <=4 m máximo 0,62 (o arquivo já vem -3 dB; RMS alto).
+// Curva potência 1,8: sobe devagar longe e aperta de perto, sem degraus.
+export function proximityGain(d) {
+  if (!isFinite(d) || d >= 26) return 0;
+  const k = Math.min(1, Math.max(0, (26 - d) / 22));
+  return 0.62 * Math.pow(k, 1.8);
+}
+export const PROXIMITY_MONSTER_GAIN = 0.1; // jogador monstro: presença constante baixa, sem radar
 
 export class Sfx {
   constructor() {
@@ -85,7 +96,80 @@ export class Sfx {
     const t = this.ctx.currentTime;
     this.amb.gain.setTargetAtTime(on ? 0.32 : 0, t, on ? 0.6 : 0.15);
     if (this.ten) this.ten.g.gain.setTargetAtTime(0, t, 0.15);
-    if (!on) this.musicOff();
+    if (!on) {
+      this.musicOff();
+      if (this.prox) this.prox.g.gain.setTargetAtTime(0, t, 0.2);
+    } else { this.ensureProximity(); this.decodeAsset('capture'); } // pré-decodifica na partida, não no menu
+  }
+
+  // ---------- v1.6.0: arquivos do Mateus (MP3 embutido, decode preguiçoso) ----------
+  decodeAsset(name) {
+    if (!this.ctx) return Promise.resolve(null);
+    this._buffers = this._buffers || {};
+    if (this._buffers[name]) return Promise.resolve(this._buffers[name]);
+    this._decoding = this._decoding || {};
+    if (!this._decoding[name]) {
+      const b64 = AUDIO_ASSETS[name].data.replace(/\s+/g, '');
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      this._decoding[name] = this.ctx.decodeAudioData(bytes.buffer)
+        .then((buf) => (this._buffers[name] = buf))
+        .catch(() => null);
+    }
+    return this._decoding[name];
+  }
+
+  // som de captura/jumpscare: volume cheio p/ a vítima, posicional p/ os
+  // outros (via at()). O susto visual dura ~1,5 s; o som (4,9 s) continua
+  // desvanecendo enquanto o monstro carrega — sem travar o jogo.
+  capture(vol = 0.95) {
+    this.caption('[o monstro capturou uma formiga]');
+    if (!this.ctx) return;
+    const out = this.out || this.sfxBus || this.master;
+    this.decodeAsset('capture').then((buf) => {
+      if (!buf || !this.ctx) return;
+      const c = this.ctx, t = c.currentTime;
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      const g = c.createGain();
+      g.gain.setValueAtTime(vol, t);
+      g.gain.setValueAtTime(vol, t + 2.2);
+      g.gain.exponentialRampToValueAtTime(0.001, t + Math.min(buf.duration, 4.9));
+      src.connect(g).connect(out);
+      src.start(t);
+    });
+  }
+
+  ensureProximity() {
+    if (!this.ctx || this.prox || this._proxStarting) return;
+    this._proxStarting = true;
+    this.decodeAsset('proximity').then((buf) => {
+      this._proxStarting = false;
+      if (!buf || !this.ctx || this.prox) return;
+      const c = this.ctx;
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.loop = true; // crossfade nas pontas já aplicado na conversão
+      const lp = c.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 12000;
+      const g = c.createGain();
+      g.gain.value = 0;
+      src.connect(lp).connect(g).connect(this.sfxBus);
+      src.start();
+      this.prox = { src, lp, g };
+    });
+  }
+
+  // chamado todo frame pela partida: gain 0..0,62, muffle 0..1 (terra no meio)
+  proximity(gain, muffle = 0) {
+    if (!this.ctx || !this.playing) return;
+    this.ensureProximity();
+    if (!this.prox) return;
+    const t = this.ctx.currentTime;
+    this.prox.g.gain.setTargetAtTime(Math.min(0.7, Math.max(0, gain || 0)), t, 0.18);
+    this.prox.lp.frequency.setTargetAtTime(muffle > 0 ? 650 : 12000, t, 0.25);
   }
 
   // ---------- som com direção ----------

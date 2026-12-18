@@ -3,7 +3,8 @@
 // sem bônus escondidos. Simulação em passo fixo de 1/60 com RNG semeado.
 //
 // Estados da formiga:
-//   ok -> hurt (1 golpe) -> down (2º golpe, caída) -> carried (monstro carregando)
+//   ok -> hurt (1 golpe) -> carried (2º golpe: v1.6.0 agarra direto, com jumpscare)
+//   down (caída) só se o monstro já estiver carregando outra -> carried ao pegar
 //   -> buried (enterrada na parede, 30 s para desenterrarem) -> caught (eliminada)
 //   escaped = fugiu pela saída
 import * as THREE from 'three';
@@ -27,6 +28,7 @@ import { BurialTrails } from './trails.js';
 import { Ambience } from './themes.js';
 import { Juice, Burst, Debris } from './juice.js';
 import { Intro } from './intro.js';
+import { proximityGain, PROXIMITY_MONSTER_GAIN } from './audio.js';
 
 // deslizar (sem invulnerabilidade: só sai do cone), ovo na mão e ovo dourado pesado
 const SLIDE = { time: 0.55, cd: 2.4, mult: 1.65, cost: 0.8 }; // v1.3.0: slide de fuga melhor (era 0.5/3/1.55/1.0)
@@ -1419,7 +1421,7 @@ export class Game {
       if (a === this.local) this.ui.toast('Envenenada! Sem cura por 20 s', 'bad', 3);
     }
     if (this.near(a)) this.sfx.hit();
-    if (a.hp <= 0) return this.knockDown(a);
+    if (a.hp <= 0) return this.knockDown(a, m);
     a.state = 'hurt';
     a.heal = 0;
     a.boostUntil = this.now + ANT.hurtBoostTime;
@@ -1463,9 +1465,11 @@ export class Game {
     return true;
   }
 
-  knockDown(a) {
-    a.state = 'down';
-    a.downT = 0;
+  // v1.6.0: o golpe que derrubaria AGARRA DIRETO (pedido do Mateus): sem
+  // fase caída esperando no chão — vai direto para as garras e o monstro já
+  // leva para enterrar. Exceção: monstro já carregando outra -> cai caída
+  // (migalhas/cogumelo/resgate continuam valendo para essa).
+  knockDown(a, m = this.monster) {
     this.pts(this.monster, 'caca', 400, `Derrubou ${a.name}`);
     this.burst.emit(a.x, a.y + 0.4, a.z, 0xffd34d, 50, 5, 4);
     this.dropEgg(a);
@@ -1474,6 +1478,9 @@ export class Game {
     a.heal = 0;
     a.fungusProg = 0;
     for (const egg of this.eggs) if (egg.claim === a) egg.claim = null;
+    if (m && !m.carrying) return this.grabAnt(a, m, true);
+    a.state = 'down';
+    a.downT = 0;
     if (a === this.local) {
       this.jumpscare();
       this.controls.stopSprint();
@@ -1483,6 +1490,26 @@ export class Game {
       else this.soundAt(a, () => this.sfx.antScream());
       if (!this.teamAlert(a, `${a.name} caiu!`)) this.ui.toast(`${a.name} caiu! Carregue até uma parede marcada.`, 'good', 3.5);
     }
+  }
+
+  // agarrão (direto no golpe ou pegando uma caída): som de captura do Mateus
+  // + jumpscare na câmera da formiga jogadora capturada.
+  grabAnt(a, m, direct = false) {
+    m.carrying = a;
+    m.bites = 0;
+    a.state = 'carried';
+    a.rescue = 0;
+    a.slideVX = a.slideVZ = 0;
+    if (m.camo) this.endCamo(m);
+    this.lastCapture = { ant: a, at: this.now, direct };
+    if (a === this.local) {
+      this.sfx.capture(1);
+      this.jumpscare(true);
+      this.controls.stopSprint();
+    } else if (m === this.local) this.sfx.capture(0.9);
+    else this.soundAt(a, () => this.sfx.capture(0.95));
+    if (!this.teamAlert(a, `${a.name} foi capturada! Mordam o monstro`))
+      this.ui.toast(a === this.local ? 'O monstro te agarrou! Só uma colega mordendo ele (segurando E perto) te solta.' : `Carregando ${a.name}. Leve até uma parede marcada.`, m === this.local ? 'good' : 'bad', 3.5);
   }
 
   // monstro aperta "interagir": pegar formiga caída ou enterrar na parede
@@ -1501,15 +1528,8 @@ export class Game {
         if (h && hyp(h, m) < 2.2) this.searchHide(m, h);
         return;
       }
-      m.carrying = best;
-      m.bites = 0;
-      best.state = 'carried';
-      best.rescue = 0;
       m.actReady = this.now + 0.6;
-      if (m.camo) this.endCamo(m);
-      if (!this.teamAlert(best, `${best.name} foi pega! Mordam o monstro`))
-        this.ui.toast(best === this.local ? 'O monstro te pegou! Só uma colega mordendo ele (segurando E perto) te solta.' : `Carregando ${best.name}. Leve até uma parede marcada.`, m === this.local ? 'good' : 'bad', 3.5);
-      if (best !== this.local && this.role === 'ant') this.soundAt(best, () => this.sfx.antScream());
+      this.grabAnt(best, m, false);
       return;
     }
     const s = this.nearestFreeSpot(m, RESCUE_REACH + 0.6);
@@ -1724,13 +1744,15 @@ export class Game {
     }
   }
 
-  // susto: a câmera vira para a cara do monstro, grito e tela tremendo
-  jumpscare() {
-    this.sfx.scream();
-    this.caption('[grito]');
-    if (this.reduceFx()) return; // sem câmera de susto/flash
-    this.scareUntil = this.now + 0.75;
-    this.ui.scare();
+  // susto: a câmera vira para a cara do monstro. Na captura (v1.6.0) quem
+  // grita é o som do Mateus; dura 1,5 s (1,2 s com reduzir efeitos, que
+  // também corta a tremida mas mantém a virada de câmera).
+  jumpscare(capture = false) {
+    if (!capture) { this.sfx.scream(); this.caption('[grito]'); }
+    this.scareDur = capture ? (this.reduceFx() ? 1.2 : 1.5) : 0.75;
+    this.scareUntil = this.now + this.scareDur;
+    this.captureScare = capture;
+    if (!this.reduceFx()) this.ui.scare();
   }
 
   // passivas
@@ -2825,15 +2847,21 @@ export class Game {
     const fast = !this.reduceFx() && v === this.local && v.inGame ? (v.slideT > 0 ? 8 : v.running && v.speedNow > 2 ? 4 : 0) : 0;
     const fov = cam.fov + (this.baseFov + fast - cam.fov) * Math.min(1, dt * 6);
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
-    if (!this.reduceFx() && this.scareUntil > this.now && v === this.local) {
-      // cara a cara com o monstro, bem de perto
-      const m = this.monster, k = (this.scareUntil - this.now) / 0.75;
-      const hx = m.x + fwdX(m.yaw) * (m.radius + 0.5), hz = m.z + fwdZ(m.yaw) * (m.radius + 0.5);
-      cam.position.set(hx + (Math.random() - 0.5) * 0.08, m.y + m.eye * 0.8 + (Math.random() - 0.5) * 0.08, hz);
+    if (this.scareUntil > this.now && v === this.local) {
+      // cara a cara: o monstro avança na câmera nos primeiros 0,35 s e fica
+      const m = this.monster, dur = this.scareDur || 0.75;
+      const el = dur - (this.scareUntil - this.now), k = (this.scareUntil - this.now) / dur;
+      const dist = m.radius + 0.95 - 0.5 * Math.min(1, el / 0.35);
+      const sh = this.reduceFx() ? 0 : 0.08;
+      const hx = m.x + fwdX(m.yaw) * dist, hz = m.z + fwdZ(m.yaw) * dist;
+      cam.position.set(hx + (Math.random() - 0.5) * sh, m.y + m.eye * 0.8 + (Math.random() - 0.5) * sh, hz);
       cam.lookAt(m.x, m.y + m.eye * 0.75, m.z);
-      cam.rotation.z += Math.sin(this.now * 50) * 0.06 * k;
+      if (!this.reduceFx()) cam.rotation.z += Math.sin(this.now * 50) * 0.06 * k;
       m.model.root.visible = true;
     }
+    // carregada: a câmera balança nas garras enquanto é levada
+    if (v === this.local && v.state === 'carried' && !this.reduceFx() && !(this.scareUntil > this.now))
+      cam.rotation.z += Math.sin(this.now * 7) * 0.045;
     const showVm = v === this.local && (v.kind === 'monster' || (v.alive && !v.hidden));
     this.viewmodel.visible = showVm;
     if (!this.vmEgg) {
@@ -2887,7 +2915,14 @@ export class Game {
     else if (monsterLocal) {
       for (const a of this.ants) if (a.alive && !a.hidden) chase = Math.max(chase, clamp(1 - hyp(a, v) / 10, 0, 1) * (this.map.sees(v, a) ? 1 : 0));
     }
-    this.sfx.chase(dt, clamp(chase, 0, 1));
+    // v1.6.0: loop de proximidade do Mateus sempre tocando; volume pela
+    // distância (jogador monstro: constante baixo, sem radar grátis).
+    // Parede/andar no meio abafa (lowpass). O drone de perseguição abaixa
+    // conforme o loop sobe, para não virar lama sonora.
+    const proxGain = this.intro && !this.intro.done ? 0 : monsterLocal ? PROXIMITY_MONSTER_GAIN : proximityGain(hyp(v, this.monster));
+    const proxMuffle = !monsterLocal && proxGain > 0 && !this.map.sees(v, this.monster) ? 1 : 0;
+    this.sfx.proximity?.(proxGain, proxMuffle);
+    this.sfx.chase(dt, clamp(chase * (1 - Math.min(1, proxGain / 0.62) * 0.45), 0, 1));
     this.sfx.ambient(dt);
     this.sfx.listen(cam);
     // (a trilha de fundo que tocava sempre foi tirada a pedido; sobra o drone de perseguição)
