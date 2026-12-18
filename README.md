@@ -6,7 +6,7 @@ Terror assimétrico em primeira pessoa dentro de um formigueiro. **5 formigas** 
 
 Roda no navegador, no PC ou no celular, sem instalar nada. Hoje as partidas são **contra bots** — o online com amigos ainda não está disponível (ver “Multiplayer online” abaixo). Feito com [three.js](https://threejs.org/) carregado de CDN.
 
-O formigueiro tem **3 andares** ligados por rampas, túneis com laços de perseguição e câmaras marcantes: Câmara da Rainha, jardim de fungos, poça d'água, raízes, berçário, depósito de folhas e carcaça de besouro. O mapa muda a cada partida (seed reproduzível com `?seed=123` ou `?seed=palavra` na URL; a seed aparece na pausa e no fim).
+O formigueiro tem **3 andares** ligados por rampas, túneis com laços de perseguição e câmaras marcantes: Câmara da Rainha, jardim de fungos, poça d'água, raízes, berçário, depósito de folhas e carcaça de besouro. Cada mapa tem **5 regiões (biomas)** com cor, decoração, partículas e névoa próprias — Terra Viva, Jardim de Musgo, Gruta Mística, Formigueiro Florido e Cavernas de Âmbar — que aparecem coloridas no minimapa, além de câmaras **escuras** (a formiga só vê de perto) e **claras**. A partida abre com uma animação curta (o monstro quebra o teto e invade; qualquer tecla pula) e o monstro já sai caçando. O mapa muda a cada partida (seed reproduzível com `?seed=123` ou `?seed=palavra` na URL; a seed aparece na pausa e no fim).
 
 ## Como jogar
 

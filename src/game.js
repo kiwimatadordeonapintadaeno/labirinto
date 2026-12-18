@@ -138,6 +138,7 @@ export class Game {
     this.camera.add(lamp);
     look.setup(scene, hemi, lamp, monsterView, this.theme);
     this.ambience = new Ambience(scene, this.theme, glowTexture());
+    this.hemi = hemi;
     this.lamp = lamp;
     lamp.userData.base = lamp.intensity;
     this.blackUntil = 0;
@@ -238,7 +239,7 @@ export class Game {
     this.pendingInp = null;
     this.acc = 0;
     this.controls.reset?.();
-    setTimeout(() => this.ui.place(this.theme.name), 300);
+    setTimeout(() => this.ui.place(this.map.themeAt(this.local.x, this.local.y, this.local.z).name), 300);
     this.ui.toast(this.role === 'monster' ? 'Caçe as 5 formigas!' : `${this.monster.def.name} invadiu! Levem 4 ovos à rainha!`, this.role === 'monster' ? 'good' : 'bad', 3);
     this.caption('[o predador invadiu]');
   }
@@ -2483,7 +2484,9 @@ export class Game {
     const first = !this.area;
     this.area = key;
     if (first) return;
-    const text = lm ? LANDMARKS[lm.landmark].name : LEVEL_NAMES[lv][0].toUpperCase() + LEVEL_NAMES[lv].slice(1);
+    let text = lm ? LANDMARKS[lm.landmark].name : LEVEL_NAMES[lv][0].toUpperCase() + LEVEL_NAMES[lv].slice(1);
+    // entrou numa região nova ao mesmo tempo: mostra as duas coisas
+    if (this.biomeShown && performance.now() - this.biomeShown.at < 2500) text = `${this.biomeShown.name} · ${text}`;
     this.ui.place(text);
   }
 
@@ -2660,7 +2663,7 @@ export class Game {
       this.blackUntil = now + 0.7 + Math.random() * 1.3;
       this.blackNext = now + 9 + Math.random() * 10;
     }
-    lamp.intensity = lamp.userData.base * (now < this.blackUntil ? 0.03 : k > 0 ? fl(lamp, k) : 1);
+    lamp.intensity = lamp.userData.base * (this.envLamp ?? 1) * (now < this.blackUntil ? 0.03 : k > 0 ? fl(lamp, k) : 1);
   }
 
   // v1.4.0: trilha de migalhas de cogumelo — só a formiga caída do jogador
@@ -2788,7 +2791,8 @@ export class Game {
       if (u) u.value = this.cocoonK < 0.01 ? 0 : this.cocoonK * (this.reduceFx() ? 0.8 : 1);
     }
     // zumbido da vespa: visão escurece
-    this.scene.fog.density = this.baseFog * (v.kind === 'ant' && this.now < v.dazeUntil ? 2.6 : 1);
+    this.updateEnv(dt, v);
+    this.scene.fog.density = this.baseFog * (this.envFog || 1) * (v.kind === 'ant' && this.now < v.dazeUntil ? 2.6 : 1);
     // câmera
     const cam = this.camera;
     const bob = v.model ? Math.sin(v.model.walk) * (v.kind === 'ant' ? 0.025 : 0.05) * Math.min(v.speedNow / 3, 1) : 0;
@@ -2907,6 +2911,63 @@ export class Game {
     });
     if (this.intro && !this.intro.done) this.intro.frame(cam);
     this.look.render(this.scene, cam, dt, this.now);
+  }
+
+  // biomas e regiões escuras/claras: neblina, luz ambiente e partículas
+  // acompanham onde a câmera está (transição suave entre regiões)
+  updateEnv(dt, v) {
+    const map = this.map;
+    if (!map.biomes) return;
+    const p = this.intro && !this.intro.done && this.intro.camPos ? this.intro.camPos : v;
+    const C = () => new THREE.Color();
+    const E = this._env || (this._env = { fog: C(), sky: C(), gnd: C(), lamp: C(), tfog: C(), tsky: C(), tgnd: C(), tlamp: C(), tmp: C(), hemi: 0, themi: 0, lampMul: 1, tlampMul: 1, fogMul: 1, tfogMul: 1, light: 1, tlight: 1, fogB: 1, tfogB: 1, t: 0, init: false, th: null, bio: {} });
+    E.t -= dt;
+    if (E.t <= 0) {
+      E.t = 0.15;
+      const b = map.biomeAt(p.x, p.y + 0.5, p.z, E.bio);
+      const A = map.biomes[b.a].th, B = map.biomes[b.b].th, w = 1 - b.t;
+      E.tfog.set(A.fog).lerp(E.tmp.set(B.fog), w);
+      E.tsky.set(A.hemiSky).lerp(E.tmp.set(B.hemiSky), w);
+      E.tgnd.set(A.hemiGround).lerp(E.tmp.set(B.hemiGround), w);
+      E.tlamp.set(A.lamp).lerp(E.tmp.set(B.lamp), w);
+      E.themi = A.hemi * b.t + B.hemi * w;
+      const lum = map.lumAt(p.x, p.y + 0.5, p.z);
+      const mon = this.role === 'monster';
+      // escuro: neblina fecha (formiga só vê o que está perto); claro: abre
+      E.tfogMul = lum < 0 ? 1 - lum * (mon ? 0.9 : 2.2) : 1 - lum * 0.4;
+      E.tlight = lum < 0 ? 1 + lum * 0.7 : 1 + lum * 0.8;
+      E.tfogB = lum < 0 ? 1 + lum * 0.7 : 1 + lum * 0.9;
+      E.tlampMul = lum < 0 ? 1 + lum * 0.6 : 1 + lum * 0.15;
+      if (A !== E.th) {
+        const first = !E.th;
+        E.th = A;
+        this.ambience.setTheme(A);
+        if (!first && (!this.intro || this.intro.done)) this.enterBiome(A);
+      }
+    }
+    const k = E.init ? Math.min(1, dt * 1.6) : 1;
+    E.init = true;
+    E.fog.lerp(E.tfog, k); E.sky.lerp(E.tsky, k); E.gnd.lerp(E.tgnd, k); E.lamp.lerp(E.tlamp, k);
+    E.hemi += (E.themi - E.hemi) * k;
+    E.fogMul += (E.tfogMul - E.fogMul) * k;
+    E.light += (E.tlight - E.light) * k;
+    E.fogB += (E.tfogB - E.fogB) * k;
+    E.lampMul += (E.tlampMul - E.lampMul) * k;
+    this.envLamp = E.lampMul;
+    this.scene.fog.color.copy(E.fog).multiplyScalar(E.fogB);
+    if (this.scene.background?.isColor) this.scene.background.copy(this.scene.fog.color);
+    this.hemi.color.copy(E.sky);
+    this.hemi.groundColor.copy(E.gnd);
+    this.hemi.intensity = E.hemi * E.light;
+    if (this.role !== 'monster') this.lamp.color.copy(E.lamp);
+    this.envFog = E.fogMul;
+  }
+
+  enterBiome(th) {
+    if (this.role === 'ant' && !this.local.inGame) return;
+    this.biomeShown = { name: th.name, at: performance.now() };
+    this.ui.place(th.name);
+    this.caption(`[região: ${th.name}]`);
   }
 
   resize() {

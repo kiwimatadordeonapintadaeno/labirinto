@@ -18,7 +18,7 @@ export function qualityDensity() {
 // cores em 0..1 (multiplicam o ruído da terra)
 export const THEMES = [
   {
-    id: 'terra', name: 'Terra Viva',
+    id: 'terra', mapColor: '#a8784a', name: 'Terra Viva',
     wall: [0.34, 0.2, 0.11], floor: [0.42, 0.28, 0.15], ceil: [0.2, 0.12, 0.07], band: [0.55, 0.3, 0.13],
     levels: [[0.95, 0.92, 0.98], [1, 1, 1], [1.12, 1.06, 0.94]],
     fog: 0x140d07, fogDensity: 0.042, hemiSky: 0x8a6a4a, hemiGround: 0x2a1a0e, hemi: 0.55, lamp: 0xffd9a8, lampI: 10,
@@ -26,7 +26,7 @@ export const THEMES = [
     decor: 'roots', ambientId: 'terra', fungusDensity: 1, fungusLight: 1, particleDensity: 0.8, decorDensity: 1, accent: 0xff8a3a,
   },
   {
-    id: 'musgo', name: 'Jardim de Musgo',
+    id: 'musgo', mapColor: '#6cc03c', name: 'Jardim de Musgo',
     wall: [0.22, 0.24, 0.13], floor: [0.2, 0.34, 0.14], ceil: [0.12, 0.15, 0.08], band: [0.3, 0.48, 0.16],
     levels: [[0.9, 1, 0.95], [1, 1, 1], [1.1, 1.08, 0.9]],
     fog: 0x0a140a, fogDensity: 0.046, hemiSky: 0x5a7a52, hemiGround: 0x14240f, hemi: 0.5, lamp: 0xe8ffd0, lampI: 9.5,
@@ -34,7 +34,7 @@ export const THEMES = [
     decor: 'grass', ambientId: 'musgo', fungusDensity: 1.35, fungusLight: 1.15, particleDensity: 1, decorDensity: 1.1, accent: 0xd8ff6a,
   },
   {
-    id: 'mistica', name: 'Gruta Mística',
+    id: 'mistica', mapColor: '#8a6cf0', name: 'Gruta Mística',
     wall: [0.16, 0.13, 0.28], floor: [0.19, 0.16, 0.34], ceil: [0.09, 0.07, 0.18], band: [0.12, 0.38, 0.42],
     levels: [[0.9, 0.95, 1.1], [1, 1, 1], [1.08, 0.95, 1.1]],
     fog: 0x0c0918, fogDensity: 0.044, hemiSky: 0x6a5f9a, hemiGround: 0x16102e, hemi: 0.5, lamp: 0xcfe0ff, lampI: 9.5,
@@ -42,16 +42,16 @@ export const THEMES = [
     decor: 'crystals', ambientId: 'mistica', fungusDensity: 0.8, fungusLight: 1.25, particleDensity: 1.1, decorDensity: 0.9, accent: 0x9a6aff,
   },
   {
-    id: 'doce', name: 'Formigueiro Florido',
-    wall: [0.38, 0.2, 0.17], floor: [0.45, 0.3, 0.17], ceil: [0.24, 0.13, 0.13], band: [0.58, 0.26, 0.32],
+    id: 'doce', mapColor: '#f07ab8', name: 'Formigueiro Florido',
+    wall: [0.42, 0.18, 0.25], floor: [0.5, 0.27, 0.29], ceil: [0.26, 0.11, 0.17], band: [0.66, 0.24, 0.44],
     levels: [[1.05, 0.9, 1], [1, 1, 1], [1.08, 1.05, 0.9]],
     fog: 0x180d0e, fogDensity: 0.04, hemiSky: 0x9a6a72, hemiGround: 0x33161a, hemi: 0.55, lamp: 0xffe8d8, lampI: 10,
     glow: 0xe85ab8, root: 0x54302a, rock: 0x6e4a3e, particle: { kind: 'petal', color: 0xe88ab8, n: 55 },
     decor: 'flowers', ambientId: 'florido', fungusDensity: 0.9, fungusLight: 0.9, particleDensity: 0.85, decorDensity: 1, accent: 0xff7ad8,
   },
   {
-    id: 'ambar', name: 'Cavernas de Âmbar',
-    wall: [0.4, 0.23, 0.09], floor: [0.48, 0.31, 0.12], ceil: [0.24, 0.13, 0.05], band: [0.68, 0.38, 0.09],
+    id: 'ambar', mapColor: '#f2a51c', name: 'Cavernas de Âmbar',
+    wall: [0.46, 0.28, 0.06], floor: [0.56, 0.38, 0.09], ceil: [0.27, 0.15, 0.03], band: [0.82, 0.5, 0.07],
     levels: [[0.95, 0.9, 0.9], [1, 1, 1], [1.08, 1.05, 0.9]],
     fog: 0x170e04, fogDensity: 0.043, hemiSky: 0x9a743e, hemiGround: 0x331d07, hemi: 0.55, lamp: 0xffe4b0, lampI: 10,
     glow: 0xf09a20, root: 0x4d2a0e, rock: 0x6e4a20, particle: { kind: 'ember', color: 0xf0a038, n: 65 },
@@ -64,8 +64,7 @@ export function pickTheme(seed) {
 }
 
 // decoração própria de cada cenário (instanciada: barata)
-export function themeDecor(map, scene, R, th, glow, density = qualityDensity() * (th.decorDensity ?? 1)) {
-  const nodes = map.nodes;
+export function themeDecor(map, scene, R, th, glow, density = qualityDensity() * (th.decorDensity ?? 1), nodes = map.nodes) {
   const dummy = new THREE.Object3D();
   const inst = (geo, mat, max, fill) => {
     max = Math.max(1, Math.round(max * density));
@@ -222,6 +221,16 @@ export class Ambience {
     this.pts = new THREE.Points(this.geo, this.mat);
     this.pts.frustumCulled = false;
     scene.add(this.pts);
+    this.init = false;
+  }
+
+  // trocou de bioma: partículas do novo tema (vaga-lume, pétala, brasa...)
+  setTheme(th) {
+    if (!th || th.particle === this.p) return;
+    this.p = th.particle;
+    this.mat.color.set(this.p.color);
+    this.mat.size = { dust: 0.05, firefly: 0.11, mote: 0.08, petal: 0.09, ember: 0.07 }[this.p.kind] || 0.08;
+    this.mat.opacity = 0.65;
     this.init = false;
   }
 

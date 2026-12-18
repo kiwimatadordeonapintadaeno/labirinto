@@ -369,6 +369,13 @@ export class Intro {
     if (s > 0) { cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; cam.position.z += (Math.random() - 0.5) * s; }
     cam.rotation.set(this.pitch, this.yaw, s > 0 ? (Math.random() - 0.5) * s * 0.4 : 0, 'YXZ');
     this.camPos = { x: pos.x, y: pos.y - 0.5, z: pos.z };
+    // nome da região por onde a câmera passa
+    const th = this.g.map.themeAt?.(pos.x, pos.y, pos.z);
+    if (th && th !== this.lastTh) {
+      this.lastTh = th;
+      const el = document.getElementById('cineT');
+      if (el) el.textContent = th.name;
+    }
     this.g.viewmodel.visible = false;
     if (this.g.vmEgg) this.g.vmEgg.visible = false;
     void targetFov;

@@ -11,7 +11,8 @@ class Stub {
     this.userData = {};
     this.matrix = { clone: () => ({ elements: new Array(16).fill(0) }), elements: new Array(16).fill(0), copy() {}, makeRotationY() { return this; } };
     this.quaternion = new Proxy({ x: 0, y: 0, z: 0, w: 1 }, { get: (q, p) => p in q ? q[p] : () => q });
-    this.color = new Proxy({ r: 1, g: 1, b: 1 }, { get: (c, p) => p in c ? c[p] : p === 'getHex' ? () => 0xffffff : () => c });
+    const col = new Proxy({ r: 1, g: 1, b: 1 }, { get: (c, p) => p in c ? c[p] : p === 'getHex' ? () => 0xffffff : () => col }); // encadeável (copy().multiplyScalar())
+    this.color = col;
     this.groundColor = this.color;
     this.target = { position: this.position };
     this.shadow = { mapSize: { set() {} }, camera: {} };

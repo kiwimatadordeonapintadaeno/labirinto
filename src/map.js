@@ -44,11 +44,70 @@ export class AntMap {
     for (let k = 0; ; k++) {
       try {
         this.generate(seed + k * 7919);
+        this.setupBiomes();
         return;
       } catch (err) {
         if (k >= 9) throw err;
       }
     }
+  }
+
+  // ================= biomas e luz por região =================
+  // Um mapa só com 5 regiões (uma por tema). A do spawn usa o tema principal.
+  // Bordas misturam as cores numa faixa de ~3 m, entortada por ruído.
+  setupBiomes() {
+    const R = rng(this.seed + 4242);
+    const others = shuffle(THEMES.filter((t) => t !== this.theme), R);
+    const order = [this.theme, ...others];
+    const cand = this.rooms.filter((o) => o.kind !== 'balcony');
+    const metric = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) + Math.abs(a.f - b.f) * 1.6;
+    const centers = [this.spawnRoom];
+    while (centers.length < order.length && centers.length < cand.length) {
+      let best = null, bd = -1;
+      for (const o of cand) {
+        const d = Math.min(...centers.map((c) => metric(o, c))) + R() * 3;
+        if (d > bd) { bd = d; best = o; }
+      }
+      centers.push(best);
+    }
+    this.biomes = centers.map((o, i) => ({ x: o.x, y: o.f, z: o.z, th: order[i] }));
+    // câmaras escuras (visão curta) e claras; spawn, salão e saídas sempre normais
+    for (const o of this.rooms) o.lum = 0;
+    const pool = shuffle(this.rooms.filter((o) => o.kind !== 'balcony' && o.kind !== 'hall' && !o.role && !o.landmark), R);
+    const nDark = Math.round(pool.length * 0.3), nBright = Math.round(pool.length * 0.2);
+    pool.forEach((o, i) => (o.lum = i < nDark ? -1 : i < nDark + nBright ? 1 : 0));
+    this._bio = { a: 0, b: 0, t: 1 };
+  }
+
+  // região dominante (a), a vizinha (b) e quanto pesa a dominante (t: 0.5..1)
+  biomeAt(x, y, z, out = this._bio) {
+    const B = this.biomes;
+    if (!B || B.length < 2) { out.a = out.b = 0; out.t = 1; return out; }
+    const wx = x + (fbm(x * 0.06, z * 0.06, this.seed + 31) - 0.5) * 12;
+    const wz = z + (fbm(x * 0.06, z * 0.06, this.seed + 57) - 0.5) * 12;
+    let d1 = 1e9, d2 = 1e9, i1 = 0, i2 = 0;
+    for (let i = 0; i < B.length; i++) {
+      const b = B[i];
+      const d = Math.hypot(wx - b.x, wz - b.z) + Math.abs(y - b.y) * 1.6;
+      if (d < d1) { d2 = d1; i2 = i1; d1 = d; i1 = i; } else if (d < d2) { d2 = d; i2 = i; }
+    }
+    out.a = i1; out.b = i2;
+    out.t = 0.5 + 0.5 * clamp((d2 - d1) / 3, 0, 1);
+    return out;
+  }
+  themeAt(x, y, z) { return this.biomes ? this.biomes[this.biomeAt(x, y, z).a].th : this.theme; }
+
+  // -1 escuro .. 0 normal .. +1 claro (some aos poucos fora da câmara)
+  lumAt(x, y, z) {
+    let best = 0, bw = 0;
+    for (const o of this.rooms) {
+      if (!o.lum) continue;
+      if (y < o.f - 1.5 || y > o.f + (o.h || 3) + 1) continue;
+      const d = Math.hypot(o.x - x, o.z - z) - o.r;
+      const w = clamp(1 - d / 4, 0, 1);
+      if (w > bw) { bw = w; best = o.lum * w; }
+    }
+    return best;
   }
 
   // ================= geração =================
@@ -1139,18 +1198,25 @@ export class AntMap {
       else if (ax >= az) uv.set([z / 3, y / 3], k * 2);
       else uv.set([x / 3, y / 3], k * 2);
       const n = fbm(x * 0.25 + y * 0.3, z * 0.25, this.seed + 3);
-      const th = this.theme;
       let b = (0.62 + 0.7 * n) * (0.88 + 0.12 * Math.sin(y * 6 + n * 5));
-      // parede, chão e teto com cores próprias do cenário; faixas de outra cor nas camadas da terra
+      // parede, chão e teto com cores do bioma do lugar; faixas de outra cor nas camadas da terra
       const up = clamp((g.y - 0.35) / 0.4, 0, 1), dn = clamp((-g.y - 0.35) / 0.4, 0, 1);
-      let base = th.wall.map((c, i) => c + (th.floor[i] - c) * up + (th.ceil[i] - c) * dn);
       const band = Math.pow(Math.max(0, Math.sin(y * 2.1 + fbm(x * 0.15, z * 0.15, this.seed + 9) * 4)), 8) * (1 - up) * 0.8;
-      base = base.map((c, i) => c + (th.band[i] - c) * band);
-      let r = base[0] * b, gg = base[1] * b, bl = base[2] * b;
-      // cada andar com um tom um pouco diferente: ajuda a saber onde está
       const lv = this.levelOf(y);
-      const lt = th.levels[lv];
-      r *= lt[0]; gg *= lt[1]; bl *= lt[2];
+      const bio = this.biomeAt(x, y, z);
+      const tint = (th) => {
+        const lt = th.levels[lv];
+        return [0, 1, 2].map((i) => {
+          const c0 = th.wall[i] + (th.floor[i] - th.wall[i]) * up + (th.ceil[i] - th.wall[i]) * dn;
+          return (c0 + (th.band[i] - c0) * band) * lt[i];
+        });
+      };
+      const ca = tint(this.biomes ? this.biomes[bio.a].th : this.theme);
+      const cb = bio.t < 0.999 && this.biomes ? tint(this.biomes[bio.b].th) : ca;
+      // câmaras escuras/claras: a própria terra escurece ou clareia
+      const lum = this.lumAt(x, y, z);
+      b *= lum < 0 ? 1 + lum * 0.5 : 1 + lum * 0.3;
+      let r = (ca[0] * bio.t + cb[0] * (1 - bio.t)) * b, gg = (ca[1] * bio.t + cb[1] * (1 - bio.t)) * b, bl = (ca[2] * bio.t + cb[2] * (1 - bio.t)) * b;
       for (const o of this.landmarks) {
         const dd = Math.hypot(o.x - x, o.z - z);
         if (dd > o.r + 2.5 || y < o.f - 1 || y > o.f + o.h + 1.5) continue;
@@ -1283,20 +1349,40 @@ export class AntMap {
         dummy.updateMatrix();
         caps.push(dummy.matrix.clone());
       }
-      glow(c.x, c.y + 0.6, c.z, this.theme.glow, c.big ? 4 : 3);
+      c.glow = this.themeAt(c.x, c.y, c.z).glow;
+            glow(c.x, c.y + 0.6, c.z, c.glow, c.big ? 4 : 3);
+      c.capEnd = caps.length;
     }
-    inst(capGeo, new THREE.MeshLambertMaterial({ color: this.theme.glow, emissive: this.theme.glow, emissiveIntensity: 0.9 }), caps.length || 1, (put) => caps.forEach(put));
+    // chapéus na cor de brilho do bioma de cada aglomerado
+    {
+      let from = 0;
+      const byColor = new Map();
+      for (const c of clusters) {
+        const list = byColor.get(c.glow) || [];
+        for (let i = from; i < c.capEnd; i++) list.push(caps[i]);
+        byColor.set(c.glow, list);
+        from = c.capEnd;
+      }
+      for (const [gc, list] of byColor) inst(capGeo, new THREE.MeshLambertMaterial({ color: gc, emissive: gc, emissiveIntensity: 0.9 }), list.length || 1, (put) => list.forEach(put));
+    }
     inst(stemGeo, new THREE.MeshLambertMaterial({ color: 0xcfe8d8, emissive: 0x1a5a48 }), stems.length || 1, (put) => stems.forEach(put));
-    if (garden) this.light(scene, this.theme.glow, 9 * (this.theme.fungusLight ?? 1), 14, garden.x, garden.f + 2.2, garden.z);
+    if (garden) { const gt = this.themeAt(garden.x, garden.f, garden.z); this.light(scene, gt.glow, 9 * (gt.fungusLight ?? 1), 14, garden.x, garden.f + 2.2, garden.z); }
     // fungos espalhados também iluminam um pouco
-    for (const c of clusters.filter((c) => !c.big).slice(0, 1)) this.light(scene, this.theme.glow, 4, 8, c.x, c.y + 0.6, c.z);
+    for (const c of clusters.filter((c) => !c.big).slice(0, 1)) this.light(scene, c.glow, 4, 8, c.x, c.y + 0.6, c.z);
     // saída: claridade localizada descendo a chaminé (dá p/ ler de longe)
     for (const ex of this.exits || []) {
       glow(ex.x, ex.y + 1.6, ex.z, 0xffeec4, 3.2, 0.3);
       this.light(scene, 0xffe2ae, 6, 11, ex.x, ex.y + 2.4, ex.z);
     }
     if (this.hatch) glow(this.hatch.x, this.hatch.y + 0.8, this.hatch.z, 0xffb04a, 1.8, 0.22);
-    themeDecor(this, scene, R, this.theme, glow, density);
+    // decoração de cada bioma só na região dele
+    const base = density / (this.theme.decorDensity ?? 1);
+    this.biomes.forEach((bm, i) => {
+      const sub = nodes.filter((n) => this.biomeAt(n.x, n.y, n.z).a === i);
+      if (!sub.length) return;
+      const frac = sub.length / nodes.length;
+      themeDecor(this, scene, R, bm.th, glow, base * (bm.th.decorDensity ?? 1) * frac * 1.4, sub);
+    });
 
     // Bocas de fuga legíveis de relance (fugindo não dá tempo de procurar):
     // arco de fungo brilhante sobre a abertura + setas no chão apontando para
