@@ -1,47 +1,60 @@
-// Cenários: cada partida sorteia um. Paleta das paredes, luz, neblina, decoração própria e partículas no ar.
+// Cenários: cada partida sorteia um. Terror escuro e legível: pouca luz ambiente,
+// luz localizada (fungos/rainha/saída), paleta terrosa com um acento por tema.
+// Campos funcionais leves: fungusDensity/fungusLight (jardim), particleDensity,
+// decorDensity e ambientId (id do som ambiente, para o áudio usar se quiser).
 import * as THREE from 'three';
+import { settings } from './settings.js';
+import { rng } from './util.js';
+
+// quanto de decoração/partícula cabe em cada qualidade
+export function qualityDensity() {
+  const q = settings?.quality || 'med';
+  let d = q === 'low' ? 0.35 : q === 'retro' ? 0.5 : q === 'high' ? 1 : 0.7;
+  if (settings?.reduceEffects) d *= 0.6;
+  return d;
+}
 
 // cores em 0..1 (multiplicam o ruído da terra)
 export const THEMES = [
   {
     id: 'terra', name: 'Terra Viva',
-    wall: [0.5, 0.31, 0.18], floor: [0.58, 0.4, 0.22], ceil: [0.34, 0.2, 0.12], band: [0.7, 0.42, 0.2],
+    wall: [0.34, 0.2, 0.11], floor: [0.42, 0.28, 0.15], ceil: [0.2, 0.12, 0.07], band: [0.55, 0.3, 0.13],
     levels: [[0.95, 0.92, 0.98], [1, 1, 1], [1.12, 1.06, 0.94]],
-    fog: 0x2e2116, hemiSky: 0xffe2b0, hemiGround: 0x6a4428, hemi: 3.2, lamp: 0xffe6c0, lampI: 12,
-    glow: 0x4fffc0, root: 0x5a3d27, rock: 0x7a6650, particle: { kind: 'dust', color: 0xffd9a0, n: 90 },
-    decor: 'roots',
+    fog: 0x140d07, fogDensity: 0.042, hemiSky: 0x8a6a4a, hemiGround: 0x2a1a0e, hemi: 0.55, lamp: 0xffd9a8, lampI: 10,
+    glow: 0x37e8a8, root: 0x4a2f1c, rock: 0x5f4c38, particle: { kind: 'dust', color: 0xd8b888, n: 70 },
+    decor: 'roots', ambientId: 'terra', fungusDensity: 1, fungusLight: 1, particleDensity: 0.8, decorDensity: 1, accent: 0xff8a3a,
   },
   {
     id: 'musgo', name: 'Jardim de Musgo',
-    wall: [0.3, 0.36, 0.18], floor: [0.32, 0.62, 0.2], ceil: [0.22, 0.26, 0.14], band: [0.5, 0.7, 0.25],
+    wall: [0.22, 0.24, 0.13], floor: [0.2, 0.34, 0.14], ceil: [0.12, 0.15, 0.08], band: [0.3, 0.48, 0.16],
     levels: [[0.9, 1, 0.95], [1, 1, 1], [1.1, 1.08, 0.9]],
-    fog: 0x1c2e1a, hemiSky: 0xd8ffb0, hemiGround: 0x2e5a22, hemi: 3.4, lamp: 0xeaffd0, lampI: 12,
-    glow: 0xd8ff5a, root: 0x4a5a2a, rock: 0x6a7a58, particle: { kind: 'firefly', color: 0xd8ff6a, n: 80 },
-    decor: 'grass',
+    fog: 0x0a140a, fogDensity: 0.046, hemiSky: 0x5a7a52, hemiGround: 0x14240f, hemi: 0.5, lamp: 0xe8ffd0, lampI: 9.5,
+    glow: 0xb8e84a, root: 0x33401f, rock: 0x46543c, particle: { kind: 'firefly', color: 0xc8e85a, n: 60 },
+    decor: 'grass', ambientId: 'musgo', fungusDensity: 1.35, fungusLight: 1.15, particleDensity: 1, decorDensity: 1.1, accent: 0xd8ff6a,
   },
   {
     id: 'mistica', name: 'Gruta Mística',
-    wall: [0.26, 0.2, 0.42], floor: [0.3, 0.26, 0.5], ceil: [0.16, 0.12, 0.3], band: [0.2, 0.55, 0.6],
+    wall: [0.16, 0.13, 0.28], floor: [0.19, 0.16, 0.34], ceil: [0.09, 0.07, 0.18], band: [0.12, 0.38, 0.42],
     levels: [[0.9, 0.95, 1.1], [1, 1, 1], [1.08, 0.95, 1.1]],
-    fog: 0x1a1430, hemiSky: 0xc8b8ff, hemiGround: 0x2a1e50, hemi: 3.3, lamp: 0xd8e4ff, lampI: 12,
-    glow: 0x7af0ff, root: 0x3a2a5a, rock: 0x5a4a8a, particle: { kind: 'mote', color: 0x9af0ff, n: 110 },
-    decor: 'crystals',
+    fog: 0x0c0918, fogDensity: 0.044, hemiSky: 0x6a5f9a, hemiGround: 0x16102e, hemi: 0.5, lamp: 0xcfe0ff, lampI: 9.5,
+    glow: 0x5ad8f0, root: 0x2a1f45, rock: 0x403468, particle: { kind: 'mote', color: 0x7ad0e8, n: 80 },
+    decor: 'crystals', ambientId: 'mistica', fungusDensity: 0.8, fungusLight: 1.25, particleDensity: 1.1, decorDensity: 0.9, accent: 0x9a6aff,
   },
   {
     id: 'doce', name: 'Formigueiro Florido',
-    wall: [0.62, 0.36, 0.3], floor: [0.7, 0.52, 0.3], ceil: [0.46, 0.26, 0.26], band: [0.85, 0.45, 0.55],
+    wall: [0.38, 0.2, 0.17], floor: [0.45, 0.3, 0.17], ceil: [0.24, 0.13, 0.13], band: [0.58, 0.26, 0.32],
     levels: [[1.05, 0.9, 1], [1, 1, 1], [1.08, 1.05, 0.9]],
-    fog: 0x33201f, hemiSky: 0xffd6e8, hemiGround: 0x7a3a3a, hemi: 3.4, lamp: 0xfff0e0, lampI: 12,
-    glow: 0xff7ad8, root: 0x7a4a3a, rock: 0x9a6a5a, particle: { kind: 'petal', color: 0xff9ad0, n: 70 },
-    decor: 'flowers',
+    fog: 0x180d0e, fogDensity: 0.04, hemiSky: 0x9a6a72, hemiGround: 0x33161a, hemi: 0.55, lamp: 0xffe8d8, lampI: 10,
+    glow: 0xe85ab8, root: 0x54302a, rock: 0x6e4a3e, particle: { kind: 'petal', color: 0xe88ab8, n: 55 },
+    decor: 'flowers', ambientId: 'florido', fungusDensity: 0.9, fungusLight: 0.9, particleDensity: 0.85, decorDensity: 1, accent: 0xff7ad8,
   },
   {
     id: 'ambar', name: 'Cavernas de Âmbar',
-    wall: [0.62, 0.38, 0.14], floor: [0.72, 0.5, 0.2], ceil: [0.4, 0.22, 0.08], band: [0.95, 0.6, 0.15],
+    wall: [0.4, 0.23, 0.09], floor: [0.48, 0.31, 0.12], ceil: [0.24, 0.13, 0.05], band: [0.68, 0.38, 0.09],
     levels: [[0.95, 0.9, 0.9], [1, 1, 1], [1.08, 1.05, 0.9]],
-    fog: 0x34200c, hemiSky: 0xffe0a0, hemiGround: 0x7a4410, hemi: 3.3, lamp: 0xfff0c8, lampI: 12,
-    glow: 0xffb030, root: 0x6a3a14, rock: 0x9a6a30, particle: { kind: 'ember', color: 0xffb040, n: 90 },
-    decor: 'amber',
+    fog: 0x170e04, fogDensity: 0.043, hemiSky: 0x9a743e, hemiGround: 0x331d07, hemi: 0.55, lamp: 0xffe4b0, lampI: 10,
+    glow: 0xf09a20, root: 0x4d2a0e, rock: 0x6e4a20, particle: { kind: 'ember', color: 0xf0a038, n: 65 },
+    decor: 'amber', ambientId: 'ambar', fungusDensity: 0.7, fungusLight: 0.85, particleDensity: 0.9, decorDensity: 0.95, accent: 0xffb030,
   },
 ];
 
@@ -50,10 +63,11 @@ export function pickTheme(seed) {
 }
 
 // decoração própria de cada cenário (instanciada: barata)
-export function themeDecor(map, scene, R, th, glow) {
+export function themeDecor(map, scene, R, th, glow, density = qualityDensity() * (th.decorDensity ?? 1)) {
   const nodes = map.nodes;
   const dummy = new THREE.Object3D();
   const inst = (geo, mat, max, fill) => {
+    max = Math.max(1, Math.round(max * density));
     const im = new THREE.InstancedMesh(geo, mat, max);
     let n = 0;
     fill((m, c) => { if (n < max) { im.setMatrixAt(n, m); if (c) im.setColorAt(n, c); n++; } });
@@ -63,6 +77,7 @@ export function themeDecor(map, scene, R, th, glow) {
     return im;
   };
   const floorAt = (fill, tries, keep) => {
+    tries = Math.max(1, Math.round(tries * density));
     for (let t = 0; t < tries; t++) {
       const n = nodes[(R() * nodes.length) | 0];
       const x = n.x + (R() - 0.5) * 1.2, z = n.z + (R() - 0.5) * 1.2;
@@ -106,7 +121,7 @@ export function themeDecor(map, scene, R, th, glow) {
     const vine = new THREE.CylinderGeometry(0.02, 0.02, 1, 4);
     vine.translate(0, -0.5, 0);
     inst(vine, new THREE.MeshLambertMaterial({ color: 0x4a9a2a }), 300, (put) => {
-      for (let t = 0; t < 2000; t++) {
+      for (let t = 0, T = Math.round(2000 * density); t < T; t++) {
         const n = nodes[(R() * nodes.length) | 0];
         const x = n.x + (R() - 0.5), z = n.z + (R() - 0.5);
         const c = map.ceilAbove(x, n.y, z);
@@ -192,14 +207,16 @@ export class Ambience {
   constructor(scene, th, glowTex) {
     const p = th.particle;
     this.p = p;
-    this.n = p.n;
+    this.n = Math.max(8, Math.round(p.n * (th.particleDensity ?? 1) * qualityDensity()));
+    this.R = rng(0x9e3779b9 ^ this.n);
+    this.frame = 0;
     this.geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(this.n * 3);
     this.vel = new Float32Array(this.n * 3);
     this.ph = new Float32Array(this.n);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     const size = { dust: 0.05, firefly: 0.11, mote: 0.08, petal: 0.09, ember: 0.07 }[p.kind] || 0.08;
-    this.mat = new THREE.PointsMaterial({ map: glowTex, color: p.color, size, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.9, fog: false });
+    this.mat = new THREE.PointsMaterial({ map: glowTex, color: p.color, size, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.65, fog: false });
     this.pts = new THREE.Points(this.geo, this.mat);
     this.pts.frustumCulled = false;
     scene.add(this.pts);
@@ -208,14 +225,14 @@ export class Ambience {
 
   spawn(i, map, v, far) {
     for (let t = 0; t < 8; t++) {
-      const a = Math.random() * 6.28, d = far ? 6 + Math.random() * 8 : 1.5 + Math.random() * 12;
-      const x = v.x + Math.cos(a) * d, z = v.z + Math.sin(a) * d, y = v.y + Math.random() * 2.6;
+      const a = this.R() * 6.28, d = far ? 6 + this.R() * 8 : 1.5 + this.R() * 12;
+      const x = v.x + Math.cos(a) * d, z = v.z + Math.sin(a) * d, y = v.y + this.R() * 2.6;
       if (map.field(x, y, z) < 0.15) continue;
       this.pos.set([x, y, z], i * 3);
       const k = this.p.kind;
       const s = k === 'petal' ? 0.25 : k === 'ember' ? 0.35 : 0.15;
-      this.vel.set([(Math.random() - 0.5) * s, k === 'petal' ? -0.25 : k === 'ember' ? 0.35 : (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * s], i * 3);
-      this.ph[i] = Math.random() * 6.28;
+      this.vel.set([(this.R() - 0.5) * s, k === 'petal' ? -0.25 : k === 'ember' ? 0.35 : (this.R() - 0.5) * 0.1, (this.R() - 0.5) * s], i * 3);
+      this.ph[i] = this.R() * 6.28;
       return;
     }
     this.pos.set([v.x, -99, v.z], i * 3);
@@ -231,10 +248,11 @@ export class Ambience {
       P[o + 1] += (V[o + 1] + (k === 'firefly' ? Math.cos(t * 0.9 + this.ph[i]) * 0.2 : 0)) * dt;
       P[o + 2] += (V[o + 2] + (k === 'firefly' || k === 'mote' ? Math.cos(t * 1.1 + this.ph[i]) * 0.25 : 0)) * dt;
       const dx = P[o] - v.x, dz = P[o + 2] - v.z, dy = P[o + 1] - v.y;
-      if (dx * dx + dz * dz > 15 * 15 || dy < -2.5 || dy > 4 || map.field(P[o], P[o + 1], P[o + 2]) < 0.02) this.spawn(i, map, v, true);
+      if (dx * dx + dz * dz > 15 * 15 || dy < -2.5 || dy > 4 || (((i + this.frame) & 3) === 0 && map.field(P[o], P[o + 1], P[o + 2]) < 0.02)) this.spawn(i, map, v, true);
     }
+    this.frame++;
     this.geo.attributes.position.needsUpdate = true;
     // vaga-lume pisca
-    if (k === 'firefly' || k === 'mote') this.mat.opacity = 0.7 + 0.3 * Math.sin(t * 3);
+    if (k === 'firefly' || k === 'mote') this.mat.opacity = settings?.reduceEffects ? 0.55 : 0.5 + 0.2 * Math.sin(t * 3);
   }
 }

@@ -31,6 +31,29 @@ export function fbm(x, z, s = 0) {
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const lerp = (a, b, t) => a + (b - a) * t;
 
+// semente estável a partir de texto (código da sala, nome do mapa...)
+export function seedFromString(s) {
+  let h = 2166136261 >>> 0;
+  const str = String(s ?? '');
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+// sorteios sempre com o rng da partida (nada de Math.random na geração)
+export const pick = (R, arr) => arr[Math.min(arr.length - 1, (R() * arr.length) | 0)];
+export const randRange = (R, a, b) => a + R() * (b - a);
+export const randInt = (R, a, b) => a + ((R() * (b - a + 1)) | 0);
+export function shuffleWith(R, arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = (R() * (i + 1)) | 0;
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 export function angDiff(a, b) {
   let d = b - a;
   while (d > Math.PI) d -= 2 * Math.PI;

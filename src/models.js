@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 
 const Y = new THREE.Vector3(0, 1, 0);
-const SPH = new THREE.SphereGeometry(1, 16, 12);
+const SPH = new THREE.SphereGeometry(1, 14, 10); // compartilhada por todos os corpos
 const CYL = new THREE.CylinderGeometry(1, 1, 1, 7);
 const CONE = new THREE.ConeGeometry(1, 1, 7);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -26,12 +26,22 @@ function seg(m, a, b, r, parent, cone = false) {
   return o;
 }
 function chain(m, pts, r, parent, tipCone = false) {
+  r *= 1.3; // antena/perna fina some no breu: engrossa tudo um pouco
   for (let i = 0; i < pts.length - 1; i++) {
     const rr = r * (1 - i * 0.22);
     const last = i === pts.length - 2;
     seg(m, pts[i], pts[i + 1], rr, parent, tipCone && last);
     if (!last) blob(m, pts[i + 1], [rr * 1.2, rr * 1.2, rr * 1.2], parent);
   }
+}
+// antena com grupo próprio na base, para o idle balançar
+function antenna(m, pts, r, parent, list, side) {
+  const g = new THREE.Group();
+  g.position.copy(pts[0]);
+  chain(m, pts.map((q) => q.clone().sub(pts[0])), r, g);
+  parent.add(g);
+  list && list.push({ g, side: side ?? (Math.sign(pts[0].x) || 1), phase: list.length * 1.7 });
+  return g;
 }
 // perna: grupo preso no quadril, pontos relativos ao quadril
 function leg(m, hip, pts, r, parent, list, phase) {
@@ -43,21 +53,65 @@ function leg(m, hip, pts, r, parent, list, phase) {
   return g;
 }
 
+// sombra de contato barata: disco translúcido compartilhado sob o personagem
+const SHADOW_GEO = new THREE.CircleGeometry(1, 20);
+SHADOW_GEO.rotateX(-Math.PI / 2);
+const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+
 function finish(root, body, legs, extra = {}) {
+  const shadow = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT);
+  const sr = extra.shadow ?? 0.5;
+  shadow.scale.set(sr, 1, sr * (extra.shadowZ ?? 1.25));
+  shadow.position.y = 0.02;
+  shadow.renderOrder = 1;
+  shadow.userData.isBlobShadow = true;
+  shadow.userData.noLook = true;
+  root.add(shadow);
   root.traverse((o) => {
-    if (o.isMesh) o.userData.baseMat = o.material;
+    if (o.isMesh && !o.userData.isBlobShadow) o.userData.baseMat = o.material;
   });
+  const antennae = extra.antennae || [];
   return {
-    root, body, legs, walk: 0, ...extra,
-    animate(dt, speed, stride = 7, amp = 0.4) {
+    root, body, legs, antennae, shadow, walk: 0, time: 0, attackT: -1, ...extra,
+    // pose de ataque legível: t 0..1 (prepara puxando p/ trás, golpeia, volta)
+    setAttack(t) { this.attackT = t; },
+    animate(dt, speed, stride = 7, amp = 0.4, attackT) {
+      if (attackT !== undefined) this.attackT = attackT;
+      this.time += dt;
       this.walk += dt * speed * stride;
       const moving = Math.min(speed / 2, 1);
+      const idle = 1 - moving;
       for (const l of this.legs) {
-        const s = Math.sin(this.walk + l.phase);
-        l.g.rotation.y = s * amp * moving;
+        const sn = Math.sin(this.walk + l.phase);
+        l.g.rotation.y = sn * amp * moving;
         l.g.rotation.z = Math.max(0, Math.cos(this.walk + l.phase)) * 0.25 * moving * l.side;
       }
-      body.position.y = Math.abs(Math.sin(this.walk)) * 0.02 * moving;
+      // respiração + balanço: parado não é estátua
+      const br = Math.sin(this.time * 2.1 + (extra.phase || 0));
+      body.position.y = Math.abs(Math.sin(this.walk)) * 0.02 * moving + br * 0.008 * idle + (extra.hover ? Math.sin(this.time * 3.2) * 0.05 : 0);
+      body.scale.set(1 + br * 0.012 * idle, 1 - br * 0.01 * idle, 1);
+      for (const a of antennae) {
+        a.g.rotation.z = a.side * (Math.sin(this.time * 2.6 + a.phase) * 0.09 * (0.4 + idle) - moving * 0.12);
+        a.g.rotation.x = Math.cos(this.time * 2.2 + a.phase) * 0.07 * (0.4 + idle) + moving * 0.18;
+      }
+      if (extra.head) {
+        extra.head.rotation.y = Math.sin(this.time * 0.9 + (extra.phase || 0)) * 0.14 * idle;
+        extra.head.rotation.x = Math.sin(this.time * 1.7) * 0.05 * idle - moving * 0.06;
+      }
+      // ataque: windup (0..0.35 puxa p/ trás/cima), golpe (0.35..0.6), volta
+      const t = this.attackT;
+      let wind = 0, strike = 0;
+      if (t >= 0 && t <= 1) {
+        if (t < 0.35) wind = Math.sin((t / 0.35) * Math.PI * 0.5);
+        else strike = Math.sin(((t - 0.35) / 0.65) * Math.PI);
+      }
+      const pose = strike - wind * 0.55; // negativo = preparando
+      body.rotation.x = -pose * 0.16;
+      body.position.z = -pose * 0.09;
+      if (extra.arms) extra.arms.forEach((a, i) => { a.rotation.x = -wind * 0.75 + strike * 1.15; a.rotation.y = (i ? -1 : 1) * wind * 0.18; });
+      if (extra.tail) extra.tail.rotation.x = wind * 0.4 - strike * 0.55;
+      if (extra.hind) extra.hind.forEach((h) => { h.rotation.x = wind * 0.35 - strike * 0.7; });
+      if (extra.head) extra.head.rotation.x += wind * 0.22 - strike * 0.3;
     },
   };
 }
@@ -69,23 +123,23 @@ export function makeAnt(band) {
   const shell = mat(0x4a2216, { roughness: 0.32, metalness: 0.2 });
   const dark = mat(0x2a120a, { roughness: 0.5 });
   blob(shell, V(0, 0.27, 0.35), [0.2, 0.17, 0.27], body);
-  blob(mat(band, { emissive: band, emissiveIntensity: 0.35 }), V(0, 0.29, 0.3), [0.205, 0.165, 0.06], body);
+  blob(mat(band, { emissive: band, emissiveIntensity: 0.55 }), V(0, 0.29, 0.3), [0.21, 0.17, 0.07], body);
   blob(dark, V(0, 0.24, 0.1), [0.05, 0.05, 0.07], body);
   blob(shell, V(0, 0.25, -0.04), [0.1, 0.09, 0.17], body);
   const head = new THREE.Group();
   head.position.set(0, 0.29, -0.27);
   body.add(head);
   blob(shell, V(0, 0, 0), [0.13, 0.115, 0.13], head);
-  const legs = [];
+  const legs = [], antennae = [];
   for (const s of [-1, 1]) {
-    blob(mat(0x080404, { roughness: 0.1 }), V(s * 0.1, 0.03, -0.05), [0.035, 0.045, 0.045], head);
+    blob(mat(0x080404, { roughness: 0.1 }), V(s * 0.1, 0.03, -0.05), [0.04, 0.05, 0.05], head);
     seg(dark, V(s * 0.06, -0.05, -0.1), V(-s * 0.01, -0.06, -0.22), 0.022, head, true);
-    chain(dark, [V(s * 0.05, 0.08, -0.06), V(s * 0.12, 0.25, -0.05), V(s * 0.2, 0.28, -0.26)], 0.013, head);
+    antenna(dark, [V(s * 0.05, 0.08, -0.06), V(s * 0.13, 0.26, -0.05), V(s * 0.22, 0.3, -0.28)], 0.014, head, antennae, s);
     [-0.1, 0, 0.1].forEach((k, i) => {
-      leg(dark, V(s * 0.07, 0.22, -0.04 + k), [V(s * 0.2, 0.12, k * 1.2), V(s * 0.36, -0.22, k * 2)], 0.018, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
+      leg(dark, V(s * 0.07, 0.22, -0.04 + k), [V(s * 0.2, 0.12, k * 1.2), V(s * 0.36, -0.22, k * 2)], 0.023, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
     });
   }
-  return finish(root, body, legs, { head });
+  return finish(root, body, legs, { head, antennae, shadow: 0.34, shadowZ: 1.4 });
 }
 
 export function makeCocoon() {
@@ -132,7 +186,7 @@ function makeSpider() {
   const black = mat(0x1a1310, { roughness: 0.65 });
   const hair = mat(0x2e221a, { roughness: 1 });
   blob(black, V(0, 0.85, 0.75), [0.62, 0.52, 0.72], body);
-  blob(mat(0x9a1c12, { emissive: 0x4a0606 }), V(0, 1.3, 0.72), [0.2, 0.1, 0.34], body);
+  blob(mat(0xc22418, { emissive: 0x6a0a06, emissiveIntensity: 0.8 }), V(0, 1.3, 0.72), [0.24, 0.11, 0.4], body);
   blob(hair, V(0, 0.7, -0.05), [0.42, 0.3, 0.48], body);
   const eye = mat(0xff3020, { emissive: 0xff2010, emissiveIntensity: 2.2, roughness: 0.1 });
   [[0.07, 0.92, 0.05], [0.18, 0.88, 0.04], [0.1, 0.8, 0.035], [0.22, 0.78, 0.03]].forEach(([x, y, r]) => {
@@ -144,17 +198,17 @@ function makeSpider() {
     seg(mat(0x0a0806), V(s * 0.08, 0.36, -0.6), V(s * 0.04, 0.2, -0.62), 0.04, body, true);
     for (let i = 0; i < 4; i++) {
       const dz = -0.95 + i * 0.62;
-      leg(hair, V(s * 0.3, 0.7, -0.25 + i * 0.16), [V(s * 0.75, 0.75, dz * 0.6), V(s * 1.4, -0.7, dz * 1.3)], 0.055, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
+      leg(hair, V(s * 0.3, 0.7, -0.25 + i * 0.16), [V(s * 0.75, 0.75, dz * 0.6), V(s * 1.4, -0.7, dz * 1.3)], 0.072, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
     }
   }
-  return finish(root, body, legs);
+  return finish(root, body, legs, { shadow: 0.95, shadowZ: 1.15 });
 }
 
 // ---------- LOUVA-A-DEUS ----------
 function makeMantis() {
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
-  const green = mat(0x6aa33a, { roughness: 0.45 });
+  const green = mat(0x4f7d2a, { roughness: 0.45 });
   const dark = mat(0x45722a, { roughness: 0.5 });
   const abd = blob(green, V(0, 0.78, 0.55), [0.2, 0.18, 0.68], body);
   abd.rotation.x = -0.15;
@@ -167,22 +221,22 @@ function makeMantis() {
   blob(green, V(0, 0, 0), [0.2, 0.12, 0.1], head);
   seg(green, V(0, -0.02, -0.02), V(0, -0.2, -0.06), 0.07, head, true);
   const eye = mat(0xd8f080, { emissive: 0x88a020, emissiveIntensity: 1.2, roughness: 0.15 });
-  const legs = [], arms = [];
+  const legs = [], arms = [], antennae = [];
   for (const s of [-1, 1]) {
-    blob(eye, V(s * 0.17, 0.04, 0), [0.085, 0.095, 0.085], head);
-    chain(dark, [V(s * 0.05, 0.08, -0.05), V(s * 0.2, 0.4, -0.3), V(s * 0.35, 0.55, -0.8)], 0.012, head);
+    blob(eye, V(s * 0.17, 0.04, 0), [0.09, 0.1, 0.09], head);
+    antenna(dark, [V(s * 0.05, 0.08, -0.05), V(s * 0.2, 0.42, -0.3), V(s * 0.36, 0.58, -0.82)], 0.013, head, antennae, s);
     const arm = new THREE.Group();
     arm.position.set(s * 0.08, 1.3, -0.35);
-    chain(dark, [V(0, 0, 0), V(s * 0.06, -0.12, -0.42), V(s * 0.05, 0.22, -0.5)], 0.045, arm, true);
+    chain(dark, [V(0, 0, 0), V(s * 0.06, -0.12, -0.42), V(s * 0.05, 0.22, -0.5)], 0.058, arm, true);
     for (let k = 0; k < 4; k++) seg(dark, V(s * 0.06, -0.12 + k * 0.08, -0.42 - k * 0.02), V(s * 0.06, -0.08 + k * 0.08, -0.33 - k * 0.02), 0.012, arm, true);
     body.add(arm);
     arms.push(arm);
     [-0.05, 0.18].forEach((k, i) => {
       const dz = i ? 0.5 : -0.35;
-      leg(dark, V(s * 0.07, 0.78, k), [V(s * 0.45, 0.25, dz * 0.6), V(s * 0.78, -0.78, dz)], 0.03, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
+      leg(dark, V(s * 0.07, 0.78, k), [V(s * 0.45, 0.25, dz * 0.6), V(s * 0.78, -0.78, dz)], 0.04, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
     });
   }
-  return finish(root, body, legs, { arms });
+  return finish(root, body, legs, { arms, head, antennae, shadow: 0.55, shadowZ: 1.3 });
 }
 
 // ---------- SAPO ----------
@@ -224,12 +278,12 @@ function makeFrog() {
     blob(mat(0x050505, { roughness: 0.05 }), V(s * 0.44, 1.17, -0.83), [0.09, 0.035, 0.03], body);
     blob(skin, V(s * 0.65, 0.42, 0.55), [0.24, 0.2, 0.48], body);
     blob(skin, V(s * 0.78, 0.08, 0.2), [0.18, 0.06, 0.35], body);
-    leg(skin, V(s * 0.45, 0.5, -0.6), [V(s * 0.15, -0.2, -0.15), V(s * 0.28, -0.5, -0.3)], 0.08, body, legs, s > 0 ? Math.PI : 0);
+    leg(skin, V(s * 0.45, 0.5, -0.6), [V(s * 0.15, -0.2, -0.15), V(s * 0.28, -0.5, -0.3)], 0.1, body, legs, s > 0 ? Math.PI : 0);
   }
   const tongue = tongueMesh();
   tongue.position.set(0, 0.76, -1.0);
   body.add(tongue);
-  return finish(root, body, legs, { tongue });
+  return finish(root, body, legs, { tongue, shadow: 0.85, shadowZ: 1.2 });
 }
 
 // ---------- GRILO ----------
@@ -241,23 +295,24 @@ function makeCricket() {
   const leg2 = mat(0x4a2e18, { roughness: 0.5 });
   blob(brown, V(0, 0.65, 0.15), [0.36, 0.33, 0.8], body);
   blob(wingM, V(0, 0.88, 0.35), [0.34, 0.13, 0.72], body);
+  blob(mat(0xc07a28, { emissive: 0x3a1c04, emissiveIntensity: 0.6 }), V(0, 0.99, 0.3), [0.07, 0.05, 0.66], body);
   blob(brown, V(0, 0.68, -0.72), [0.3, 0.3, 0.27], body);
-  const legs = [], hind = [];
+  const legs = [], hind = [], antennae = [];
   for (const s of [-1, 1]) {
     blob(mat(0x0a0604, { roughness: 0.05, emissive: 0x201000 }), V(s * 0.22, 0.78, -0.85), [0.07, 0.09, 0.07], body);
-    chain(leg2, [V(s * 0.08, 0.9, -0.92), V(s * 0.5, 1.4, -1.6), V(s * 0.9, 1.1, -2.6)], 0.014, body);
+    antenna(leg2, [V(s * 0.08, 0.9, -0.92), V(s * 0.5, 1.42, -1.6), V(s * 0.92, 1.12, -2.6)], 0.015, body, antennae, s);
     seg(leg2, V(s * 0.06, 0.55, 0.9), V(s * 0.25, 0.75, 1.5), 0.02, body, true);
     const h = new THREE.Group();
     h.position.set(s * 0.3, 0.6, 0.25);
-    seg(leg2, V(0, 0, 0), V(s * 0.15, 0.65, 0.6), 0.11, h);
+    seg(leg2, V(0, 0, 0), V(s * 0.15, 0.65, 0.6), 0.14, h);
     seg(leg2, V(s * 0.15, 0.65, 0.6), V(s * 0.2, -0.6, 1.0), 0.045, h, true);
     body.add(h);
     hind.push(h);
     [-0.5, -0.2].forEach((k, i) => {
-      leg(leg2, V(s * 0.25, 0.55, k), [V(s * 0.3, 0.1, -0.2 + i * 0.2), V(s * 0.5, -0.55, -0.35 + i * 0.4)], 0.035, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
+      leg(leg2, V(s * 0.25, 0.55, k), [V(s * 0.3, 0.1, -0.2 + i * 0.2), V(s * 0.5, -0.55, -0.35 + i * 0.4)], 0.045, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
     });
   }
-  return finish(root, body, legs, { hind });
+  return finish(root, body, legs, { hind, antennae, shadow: 0.62, shadowZ: 1.5 });
 }
 
 // ---------- LACRAIA ----------
@@ -272,21 +327,21 @@ function makeCentipede() {
   for (let i = 0; i < N; i++) {
     const z = -0.7 + i * 0.32, k = 1 - i / (N * 1.6);
     blob(i % 2 ? band : shell, V(0, 0.32, z), [0.32 * k, 0.16 * k, 0.2], body);
-    for (const s of [-1, 1]) leg(legM, V(s * 0.25 * k, 0.3, z), [V(s * 0.35, 0.05, -0.05), V(s * 0.55, -0.3, -0.1)], 0.025, body, legs, (i % 2) * Math.PI + (s > 0 ? Math.PI / 2 : 0));
+    for (const s of [-1, 1]) leg(legM, V(s * 0.25 * k, 0.3, z), [V(s * 0.35, 0.05, -0.05), V(s * 0.55, -0.3, -0.1)], 0.034, body, legs, (i % 2) * Math.PI + (s > 0 ? Math.PI / 2 : 0));
   }
   // cabeça com garras venenosas e antenas
   blob(shell, V(0, 0.34, -1.0), [0.3, 0.15, 0.22], body);
-  const arms = [];
+  const arms = [], antennae = [];
   for (const s of [-1, 1]) {
     const f = new THREE.Group();
     f.position.set(s * 0.16, 0.26, -1.15);
     chain(mat(0x1a0804, { roughness: 0.2 }), [V(0, 0, 0), V(s * 0.12, 0, -0.18), V(-s * 0.06, 0, -0.32)], 0.04, f, true);
     body.add(f);
     arms.push(f);
-    chain(legM, [V(s * 0.08, 0.42, -1.15), V(s * 0.3, 0.7, -1.5), V(s * 0.5, 0.6, -2.0)], 0.014, body);
+    antenna(legM, [V(s * 0.08, 0.42, -1.15), V(s * 0.3, 0.72, -1.5), V(s * 0.52, 0.62, -2.0)], 0.015, body, antennae, s);
     blob(mat(0x000000, { emissive: 0x401000 }), V(s * 0.17, 0.42, -1.12), [0.04, 0.04, 0.04], body);
   }
-  return finish(root, body, legs, { arms });
+  return finish(root, body, legs, { arms, antennae, shadow: 0.55, shadowZ: 2.6 });
 }
 
 // ---------- VESPA ----------
@@ -301,21 +356,21 @@ function makeWasp() {
   blob(black, V(0, 1.25, -0.15), [0.24, 0.22, 0.3], body);
   blob(yellow, V(0, 1.3, -0.62), [0.22, 0.24, 0.18], body);
   const eye = mat(0x301008, { emissive: 0x501000, emissiveIntensity: 0.8, roughness: 0.1 });
-  const legs = [], wings = [];
+  const legs = [], wings = [], antennae = [];
   const wingM = mat(0xd8e8ff, { transparent: true, opacity: 0.35, roughness: 0.1, side: THREE.DoubleSide });
   for (const s of [-1, 1]) {
     blob(eye, V(s * 0.16, 1.33, -0.68), [0.08, 0.15, 0.09], body);
     seg(black, V(s * 0.08, 1.14, -0.76), V(s * 0.02, 1.0, -0.82), 0.03, body, true);
-    chain(black, [V(s * 0.06, 1.45, -0.7), V(s * 0.2, 1.65, -0.9), V(s * 0.3, 1.6, -1.15)], 0.012, body);
+    antenna(black, [V(s * 0.06, 1.45, -0.7), V(s * 0.2, 1.67, -0.9), V(s * 0.32, 1.62, -1.15)], 0.013, body, antennae, s);
     const w = new THREE.Group();
     w.position.set(s * 0.15, 1.42, -0.15);
     const wm = blob(wingM, V(s * 0.45, 0, 0.2), [0.5, 0.02, 0.18], w);
     wm.rotation.y = s * 0.35;
     body.add(w);
     wings.push(w);
-    [-0.3, -0.1, 0.1].forEach((k, i) => leg(black, V(s * 0.12, 1.05, k), [V(s * 0.25, -0.3, -0.05), V(s * 0.3, -0.7, 0.15)], 0.02, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI));
+    [-0.3, -0.1, 0.1].forEach((k, i) => leg(black, V(s * 0.12, 1.05, k), [V(s * 0.25, -0.3, -0.05), V(s * 0.3, -0.7, 0.15)], 0.028, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI));
   }
-  return finish(root, body, legs, { wings });
+  return finish(root, body, legs, { wings, antennae, hover: true, shadow: 0.5, shadowZ: 1.4 });
 }
 
 // ---------- ESCORPIÃO ----------
@@ -340,15 +395,15 @@ function makeScorpion() {
     blob(mat(0x000000, { emissive: 0x300030 }), V(s * 0.08, 0.6, -0.68), [0.04, 0.04, 0.04], body);
     const a = new THREE.Group();
     a.position.set(s * 0.3, 0.45, -0.6);
-    chain(shell, [V(0, 0, 0), V(s * 0.3, 0.05, -0.35), V(s * 0.15, 0.08, -0.75)], 0.07, a);
+    chain(shell, [V(0, 0, 0), V(s * 0.3, 0.05, -0.35), V(s * 0.15, 0.08, -0.75)], 0.09, a);
     blob(dark, V(s * 0.15, 0.08, -0.95), [0.15, 0.1, 0.25], a);
     seg(dark, V(s * 0.2, 0.08, -1.1), V(s * 0.08, 0.08, -1.35), 0.05, a, true);
     seg(dark, V(s * 0.08, 0.08, -1.1), V(s * 0.0, 0.08, -1.3), 0.04, a, true);
     body.add(a);
     arms.push(a);
-    for (let i = 0; i < 4; i++) leg(dark, V(s * 0.35, 0.4, -0.3 + i * 0.22), [V(s * 0.45, 0.15, -0.1 + i * 0.05), V(s * 0.75, -0.4, -0.2 + i * 0.12)], 0.035, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
+    for (let i = 0; i < 4; i++) leg(dark, V(s * 0.35, 0.4, -0.3 + i * 0.22), [V(s * 0.45, 0.15, -0.1 + i * 0.05), V(s * 0.75, -0.4, -0.2 + i * 0.12)], 0.047, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
   }
-  return finish(root, body, legs, { arms, tail });
+  return finish(root, body, legs, { arms, tail, shadow: 0.7, shadowZ: 1.5 });
 }
 
 export const builders = { aranha: makeSpider, louva: makeMantis, sapo: makeFrog, grilo: makeCricket, lacraia: makeCentipede, vespa: makeWasp, escorpiao: makeScorpion };
@@ -449,7 +504,8 @@ export function makeViewmodel(kind) {
 // animação de ataque da primeira pessoa (t de 0 a 1)
 export function animateViewmodel(vm, t, bob) {
   const k = vm.userData.kind;
-  const strike = t > 0 ? Math.sin(t * Math.PI) : 0;
+  // prepara (puxa p/ trás, strike negativo) e só depois golpeia: dá p/ ler o ataque
+  const strike = t <= 0 ? 0 : t < 0.35 ? -Math.sin((t / 0.35) * Math.PI * 0.5) * 0.55 : Math.sin(((t - 0.35) / 0.65) * Math.PI);
   vm.position.y = bob;
   vm.userData.parts.forEach((p, i) => {
     const s = i % 2 ? 1 : -1;
@@ -473,15 +529,23 @@ export function animateViewmodel(vm, t, bob) {
   });
 }
 
-// raio-x vermelho (monstro "sente" formigas correndo) e transparência (camuflagem)
-const xray = new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.75, depthTest: false });
+// Destaque de "revelado" (monstro sente a formiga): vermelho vivo, mas SÓ
+// onde há linha de visão — depthTest ligado, nada de enxergar através da
+// parede. Quem decide revelar é o gameplay; aqui é só o material.
+const revealMat = new THREE.MeshBasicMaterial({ color: 0xff3a24, transparent: true, opacity: 0.88, depthTest: true, depthWrite: true });
 export function setXray(model, on) {
   if (model.xray === on) return;
   model.xray = on;
   model.root.traverse((o) => {
-    if (o.isMesh) {
-      o.material = on ? xray : o.userData.baseMat;
-      o.renderOrder = on ? 10 : 0;
+    if (!o.isMesh || o.userData.isBlobShadow || o.userData.noLook) return;
+    if (on) {
+      if (o.userData.preReveal === undefined) o.userData.preReveal = o.material;
+      o.material = revealMat;
+      o.renderOrder = 2;
+    } else if (o.userData.preReveal !== undefined) {
+      o.material = o.userData.preReveal;
+      o.userData.preReveal = undefined;
+      o.renderOrder = 0;
     }
   });
 }
@@ -489,7 +553,7 @@ export function setAlpha(model, a) {
   if (model.alpha === a) return;
   model.alpha = a;
   model.root.traverse((o) => {
-    if (o.isMesh && o.userData.baseMat) {
+    if (o.isMesh && o.userData.baseMat && !o.userData.isBlobShadow && !o.userData.noLook) {
       const m = o.userData.baseMat;
       if (m.userData.op === undefined) m.userData.op = m.opacity;
       m.transparent = a < 1 || m.userData.op < 1;

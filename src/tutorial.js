@@ -1,4 +1,8 @@
-// Tutorial rápido: passo a passo dentro de uma partida de verdade, com o perigo desligado até o fim.
+// Tutorial curto e pulável (botão "Pular tutorial" ou tecla P, via main):
+// passo a passo dentro de uma partida de verdade, com o perigo controlado.
+// Formiga: segurar para pegar ovo -> entregar -> fugir/esconder lendo o
+// coração -> resgatar uma colega caída. Monstro: derrubar -> carregar ->
+// enterrar -> defender o resgate. Segurar é eficiente; nada de apertar rápido.
 import { MonsterBot, AntBot } from './ai.js';
 
 const hyp = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -17,8 +21,7 @@ export class Tutorial {
     // ninguém mais se mexe até o fim; perigo desligado
     this.saved = new Map();
     for (const e of g.entities) if (e !== L) { this.saved.set(e, e.ctrl); e.ctrl = null; }
-    g.nextPing = Infinity;
-    g.events.next = Infinity;
+    if (g.events) g.events.next = Infinity;
     const c = coarse;
     if (g.role === 'ant') {
       // monstro fica parado bem longe até a hora de fugir dele
@@ -29,28 +32,28 @@ export class Tutorial {
         if (d > fd) { fd = d; far = n; }
       }
       if (far) g.place(g.monster, far.x, far.y, far.z);
+      this.rescuee = g.ants.find((a) => a !== L) || null;
       this.steps = [
-        { text: c ? 'Arraste o joystick (lado esquerdo) para andar' : 'Ande com W A S D', ok: () => hyp(L, this.start) > 4 },
-        { text: c ? 'Arraste o lado direito da tela para olhar em volta' : 'Mexa o mouse para olhar em volta', ok: () => (this.turn += Math.abs(L.yaw - this.lastYaw), (this.lastYaw = L.yaw), this.turn > 2.5), init: () => { this.turn = 0; this.lastYaw = L.yaw; } },
-        { text: c ? 'Toque CORRER e ande para correr (gasta fôlego)' : 'Segure Shift andando para correr (gasta fôlego)', ok: () => (this.run = L.running ? (this.run || 0) + 1 : this.run || 0) > 25 },
-        { text: c ? 'Correndo, toque DESLIZAR: desvia dos golpes do monstro' : 'Correndo, aperte C para deslizar: desvia dos golpes do monstro', ok: () => L.slideT > 0 },
-        { text: c ? 'Siga o marcador até um ovo e toque COLETAR sem parar' : 'Siga o marcador até um ovo e aperte E sem parar', ok: () => !!L.egg, mark: () => this.nearestEgg() },
-        { text: 'Ovo pesado: leve até a Câmara da Rainha (siga o marcador)', ok: () => g.eggsTaken > 0, mark: () => { const h = g.map.hall; return { x: h.x, y: h.f + 2, z: h.z, text: 'rainha' }; } },
-        { text: c ? 'O monstro chegou! Fuja e se esconda num monte de folhas (toque ESCONDER)' : 'O monstro chegou! Fuja e se esconda num monte de folhas (E)', ok: () => !!L.hidden, init: () => this.wakeMonster(), mark: () => this.nearestHide() },
+        { text: c ? 'Arraste o joystick para andar e o outro lado da tela para olhar' : 'Ande com W A S D e olhe com o mouse', ok: () => hyp(L, this.start) > 3.5 },
+        { text: c ? 'Empurre o joystick até o fim (ou toque CORRER) e toque DESLIZAR correndo' : 'Segure Shift para correr e, correndo, aperte C (ou Espaço) para deslizar', ok: () => L.slideT > 0 },
+        { text: c ? 'Siga o marcador até um ovo e SEGURE COLETAR até pegar' : 'Siga o marcador até um ovo e SEGURE E até pegar', ok: () => !!L.egg, mark: () => this.nearestEgg() },
+        { text: 'Ovo pesado: leve até a Câmara da Rainha (siga o marcador). São 4 ovos no total', ok: () => g.eggsTaken > 0, mark: () => { const h = g.map.hall; return { x: h.x, y: h.f + 2, z: h.z, text: 'rainha' }; } },
+        { text: c ? 'Ouça o coração: quanto mais rápido, mais perto o monstro. Fuja e se esconda nas folhas (ESCONDER)' : 'Ouça o coração: quanto mais rápido, mais perto o monstro. Fuja e se esconda nas folhas (E)', ok: () => !!L.hidden, init: () => this.wakeMonster(), mark: () => this.nearestHide() },
+        { text: c ? 'Uma colega caiu! Saia do esconderijo, chegue perto e SEGURE AJUDAR para levantar' : 'Uma colega caiu! Saia do esconderijo (E), chegue perto e SEGURE E para levantar', ok: () => !this.rescuee || this.rescuee.state !== 'down', init: () => this.stageRescue(), mark: () => this.rescuee && this.rescuee.state === 'down' && { x: this.rescuee.x, y: this.rescuee.y + 0.9, z: this.rescuee.z, text: 'colega caída' } },
       ];
     } else {
       const prey = g.ants[1];
       this.prey = prey;
       this.steps = [
-        { text: c ? 'Arraste o joystick (lado esquerdo) para andar' : 'Ande com W A S D', ok: () => hyp(L, this.start) > 4 },
-        { text: c ? 'Toque CORRER: o monstro também corre, mas não carregando' : 'Segure Shift para correr (não dá carregando formiga)', ok: () => (this.run = L.running ? (this.run || 0) + 1 : this.run || 0) > 25 },
-        { text: c ? 'Vá até a formiga marcada e toque ATACAR: são 2 golpes para derrubar' : 'Vá até a formiga marcada e clique para atacar: são 2 golpes', ok: () => prey.state === 'down', init: () => this.placePrey(), mark: () => prey.state !== 'down' && { x: prey.x, y: prey.y + 0.9, z: prey.z, text: 'formiga' } },
-        { text: c ? 'Toque CARREGAR perto dela' : 'Aperte E perto dela para carregar', ok: () => !!L.carrying },
-        { text: 'Siga a linha vermelha até uma parede marcada e enterre (E)', ok: () => prey.state === 'buried' },
-        { text: c ? `Use as habilidades: ${g.monster.def.ability.name} e ${g.monster.def.ability2.name}` : `Use as habilidades: Q (${g.monster.def.ability.name}) e R (${g.monster.def.ability2.name})`, ok: () => L.abilityReady > g.now || L.ability2Ready > g.now + 1 },
+        { text: c ? 'Arraste o joystick para andar e o outro lado da tela para olhar' : 'Ande com W A S D e olhe com o mouse', ok: () => hyp(L, this.start) > 3.5 },
+        { text: c ? 'Vá até a formiga marcada e SEGURE ATACAR: 2 golpes derrubam' : 'Vá até a formiga marcada e segure o clique para atacar: 2 golpes derrubam', ok: () => prey.state === 'down', init: () => this.placePrey(), mark: () => prey.state !== 'down' && { x: prey.x, y: prey.y + 0.9, z: prey.z, text: 'formiga' } },
+        { text: c ? 'Toque CARREGAR perto dela (carregando, você não corre)' : 'Aperte E perto dela para carregar (carregando, você não corre)', ok: () => !!L.carrying },
+        { text: c ? 'Siga até uma parede marcada e toque ENTERRAR' : 'Siga até uma parede marcada e aperte E para enterrar', ok: () => prey.state === 'buried', mark: () => this.nearestSpot() },
+        { text: 'Enterrada! Agora defenda: as colegas vão tentar desenterrar. Fique por perto e espante quem chegar', ok: () => this.t > 6, init: () => this.stageDefense(), mark: () => prey.spot && { x: prey.spot.x, y: prey.spot.y + 1.4, z: prey.spot.z, text: 'defenda aqui' } },
+        { text: c ? `Habilidades: ${g.monster.def.ability.name} e ${g.monster.def.ability2.name} (botões na tela)` : `Habilidades: Q ou clique direito (${g.monster.def.ability.name}) e R (${g.monster.def.ability2.name})`, ok: () => L.abilityReady > g.now || L.ability2Ready > g.now + 1 },
       ];
     }
-    this.steps.push({ text: g.role === 'ant' ? 'Pronto! Agora é pra valer: 7 ovos na rainha e fuja pela saída' : 'Pronto! Agora é pra valer: as formigas vão começar a pegar ovos', ok: () => this.t > 4.5, last: true });
+    this.steps.push({ text: g.role === 'ant' ? 'Pronto! Agora é pra valer: 4 ovos na rainha, cavem a saída e a maioria (3 de 5) precisa escapar' : 'Pronto! Agora é pra valer: impeça os 4 ovos e que a maioria escape', ok: () => this.t > 4.5, last: true });
     this.show();
   }
 
@@ -93,9 +96,62 @@ export class Tutorial {
     if (best) g.place(a, best.n.x, best.n.y, best.n.z);
   }
 
+  nearestSpot() {
+    const g = this.g, L = g.local;
+    let best = null;
+    for (const sp of g.spots || []) if (!sp.ant && (!best || hyp(sp, L) < hyp(best, L))) best = sp;
+    return best && { x: best.x, y: best.y + 1.3, z: best.z, text: 'enterrar aqui' };
+  }
+
+  // colega caída perto, monstro longe e parado: resgate seguro para aprender
+  stageRescue() {
+    const g = this.g, L = g.local, a = this.rescuee;
+    this.slowMon = false;
+    if (g.monster.ctrl) { this.saved.set(g.monster, g.monster.ctrl); g.monster.ctrl = null; }
+    let far = null, fd = 0;
+    for (const n of g.map.nodes) {
+      if (!n.mon || n.narrow || !g.map.reach[n.i]) continue;
+      const d = Math.hypot(n.x - L.x, n.y - L.y, n.z - L.z);
+      if (d > fd) { fd = d; far = n; }
+    }
+    if (far) g.place(g.monster, far.x, far.y, far.z);
+    if (!a) return;
+    let best = null;
+    for (const n of g.map.nodes) {
+      if (!n.mon || n.narrow) continue;
+      const d = Math.hypot(n.x - L.x, n.z - L.z);
+      if (d > 3.5 && d < 7 && Math.abs(n.y - L.y) < 1.5 && (!best || d < best.d)) best = { n, d };
+    }
+    if (best) g.place(a, best.n.x, best.n.y, best.n.z);
+    a.state = 'down';
+    a.hp = 0;
+    a.downT = 0;
+    a.rescue = 0;
+    a.ctrl = null;
+  }
+
+  // uma colega vem tentar o resgate: o monstro aprende a defender o enterro
+  stageDefense() {
+    const g = this.g;
+    const rescuer = g.ants.find((a) => a !== this.prey && a.state !== 'buried');
+    if (!rescuer) return;
+    rescuer.state = 'ok';
+    rescuer.hp = 2;
+    rescuer.ctrl = new AntBot();
+    this.saved.delete(rescuer);
+  }
+
+  // pular: encerra o tutorial e libera a partida de verdade
+  skip() {
+    if (this.done) return;
+    this.finish();
+    this.g.ui?.toast?.('Tutorial pulado. Boa caçada!', '', 2.5);
+  }
+
+
   show() {
     const s = this.steps[this.i];
-    this.el.innerHTML = `<b>Tutorial ${Math.min(this.i + 1, this.steps.length)}/${this.steps.length}</b>${s.text}`;
+    this.el.innerHTML = `<b>Tutorial ${Math.min(this.i + 1, this.steps.length)}/${this.steps.length} · pular: botão ou tecla P</b>${s.text}`;
     s.init && s.init();
     this.t = 0;
   }
@@ -105,6 +161,8 @@ export class Tutorial {
     const g = this.g;
     this.t += dt;
     if (this.slowMon) g.monster.slowUntil = g.now + 0.1; // monstro do tutorial é devagar
+    if (this.rescuee?.state === 'down') this.rescuee.downT = 0; // ela espera o seu resgate
+    if (this.prey?.state === 'buried') this.prey.buryT = Math.max(this.prey.buryT, 12); // sem eliminação no tutorial
     const s = this.steps[this.i];
     if (s.ok()) {
       g.sfx.collectTick();
@@ -121,7 +179,6 @@ export class Tutorial {
     this.el.hidden = true;
     for (const [e, c] of this.saved) e.ctrl = c || (e.kind === 'ant' ? new AntBot() : new MonsterBot());
     if (!g.monster.ctrl && g.local !== g.monster) g.monster.ctrl = new MonsterBot();
-    g.nextPing = g.now + 25;
     g.events.next = g.now + 60;
     g.monster.calmSince = g.now;
   }

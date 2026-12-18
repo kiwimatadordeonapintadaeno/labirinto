@@ -1,11 +1,13 @@
-// Bots: produzem o mesmo "input" que um jogador humano. Para o online, basta
-// trocar um bot por um controlador que recebe o input pela rede.
+// Bots: produzem o mesmo "input" que um jogador humano. Percepção limitada (vê/ouve/
+// revelado), reação de 0,45-0,9 s, memória com erro que expira e personalidades.
+// Seguram E como um humano; apertar repetido não existe aqui.
 import { angDiff, yawTo } from './util.js';
 import { emptyInput } from './controls.js';
 
 const hyp = (a, b) => Math.hypot(a.x - b.x, (a.y || 0) - (b.y || 0), a.z - b.z);
 const hyp2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const pt = (p) => ({ x: p.x, y: p.y, z: p.z });
+const LUNGE_BOT = 2.6; // bot só tenta bote bem alinhado e perto
 
 function steer(e, inp, tx, tz, dt, turn = 7) {
   const want = yawTo(tx - e.x, tz - e.z);
@@ -69,15 +71,19 @@ class Stuck {
 }
 
 export class AntBot {
-  constructor() {
+  constructor(R = Math.random) {
+    this.R = R;
     this.pf = new PathFollower();
     this.mode = '';
     this.repath = 0;
     this.flee = 0;
     this.egg = null;
     this.seenT = 0;
-    this.react = 0.25 + Math.random() * 0.45;
-    this.brave = Math.random();
+    this.react = 0.45 + R() * 0.45; // reação humana, não instantânea
+    this.brave = R();
+    this.personality = this.brave > 0.66 ? 'brave' : this.brave < 0.33 ? 'cautious' : 'helper';
+    this.routeErr = { x: 0, z: 0 }; // erro de rota por personalidade
+    this.wander = null;
     this.stuck = new Stuck();
     this.stuckN = 0;
   }
@@ -86,7 +92,10 @@ export class AntBot {
     if (this.mode !== mode || this.repath <= 0) {
       this.mode = mode;
       this.repath = every;
-      this.pf.set(g, e, p);
+      // rotas não urgentes têm um desvio pequeno (não é GPS perfeito)
+      const err = ['egg', 'item', 'bonus', 'wander'].includes(mode) ? (this.personality === 'cautious' ? 1.4 : 0.8) : 0;
+      this.routeErr = { x: (this.R() - 0.5) * 2 * err, z: (this.R() - 0.5) * 2 * err };
+      this.pf.set(g, e, { x: p.x + this.routeErr.x, y: p.y, z: p.z + this.routeErr.z });
     }
     if (!this.pf.follow(e, inp, dt)) steer(e, inp, p.x, p.z, dt);
   }
@@ -95,7 +104,7 @@ export class AntBot {
     const inp = emptyInput();
     const m = g.monster;
     this.repath -= dt;
-    // carregada: se debate apertando sem parar; enterrada: espera
+    // carregada/enterrada: só uma colega salva (sem se soltar sozinha)
     if (e.state === 'carried') return inp;
     if (e.state === 'buried') return inp;
     // escondida: espera o monstro se afastar
@@ -103,7 +112,7 @@ export class AntBot {
       this.hideT -= dt;
       const dmh = hyp(e, g.monster);
       const urgent = g.ants.some((a) => a.state === 'buried' && a.buryT < 16);
-      if ((this.hideT <= 0 || urgent) && dmh > 9) { inp.presses = 1; this.flee = 0; this.hideGoal = null; }
+      if ((this.hideT <= 0 || urgent) && dmh > 9) { inp.interact = true; this.flee = 0; this.hideGoal = null; }
       return inp;
     }
     if (e.state === 'down') {
@@ -114,9 +123,9 @@ export class AntBot {
       return inp;
     }
     const dm = hyp(e, m);
-    const sees = dm < (m.camo ? 2.5 : 14) && g.map.sees(e, m);
+    const sees = dm < (m.camo ? 2.5 : 12) && g.map.sees(e, m);
     // ouvem o monstro chegando (como o coração acelerando para o jogador)
-    const hears = dm < (m.camo ? 2.5 : m.type === 'louva' ? 3.5 : 6) && Math.abs(m.y - e.y) < 2;
+    const hears = dm < (m.camo ? 2.5 : m.type === 'louva' ? 3 : 5) && Math.abs(m.y - e.y) < 2;
     this.seenT = sees || hears ? this.seenT + dt : 0;
     // acabou de levar um golpe: corre sem pensar
     if (g.now < e.boostUntil && dm < 12) this.seenT = Math.max(this.seenT, this.react + 0.01);
@@ -129,12 +138,12 @@ export class AntBot {
       return inp;
     }
     if (e.item === 'seiva' && this.flee > 0 && dm < 6) inp.use = true;
-    if (e.item === 'pedra' && this.flee > 0 && dm < 10 && Math.random() < dt * 0.6) inp.use = true;
+    if (e.item === 'pedra' && this.flee > 0 && dm < 10 && this.R() < dt * 0.6) inp.use = true;
 
     // graveto ao lado: derruba em cima do monstro (atordoa) ou atrás de si fugindo
     const tw = g.twigNear(e);
     if (tw && g.now >= m.stunUntil && Math.abs(m.y - e.y) < 2 && (hyp(tw, m) < 1.7 || (this.flee > 0 && dm < 6))) {
-      inp.presses = 1;
+      inp.interact = true; // segurar para derrubar (progresso no game)
       inp.target = { kind: 'twig', target: tw };
       return inp;
     }
@@ -143,10 +152,10 @@ export class AntBot {
     if (m.carrying && m.carrying !== e && dm < 12 && this.brave > 0.15) {
       const closer = g.ants.filter((a) => a !== e && a.alive && hyp(a, m) < dm).length;
       if (closer < 2) {
-        if (dm < m.radius + 1.2) {
+        if (dm < m.radius + 1.1) {
           face(e, inp, m, dt);
-          inp.mz = 0.3;
-          inp.presses = Math.random() < dt * 4 ? 1 : 0;
+          inp.interact = true; // segurar mordendo; cooldown no game
+          inp.target = { kind: 'bite', target: m };
         } else this.go(e, g, m, 'bite', 0.4, inp, dt);
         inp.sprint = e.stamina > 1;
         return inp;
@@ -158,7 +167,7 @@ export class AntBot {
         this.repath = 0;
         // às vezes foge para um esconderijo em vez de correr
         this.hideGoal = null;
-        if (Math.random() < 0.55 - this.brave * 0.25 && dm > 4) {
+        if (this.R() < 0.55 - this.brave * 0.25 && dm > 4) {
           let bd = 16;
           for (const h of g.hides) {
             const d = hyp(h, e);
@@ -173,9 +182,9 @@ export class AntBot {
       const h = this.hideGoal;
       if (h.ant) this.hideGoal = null;
       else if (hyp(h, e) < 1.4) {
-        inp.presses = 1;
+        inp.interact = true;
         inp.target = { kind: 'hide', target: h };
-        this.hideT = 6 + Math.random() * 9;
+        this.hideT = 6 + this.R() * 9;
         this.hideGoal = null;
         return inp;
       } else {
@@ -191,7 +200,7 @@ export class AntBot {
       if (++this.stuckN >= 3 && this.egg) { this.egg.avoid = g.now + 25; this.egg.claim = null; this.egg = null; this.stuckN = 0; }
     } else if (this.stuck.t === 0) {
       this.stuckN = 0;
-      e.yaw += Math.PI * (Math.random() - 0.5);
+      e.yaw += Math.PI * (this.R() - 0.5);
     }
 
     if (this.flee > 0) {
@@ -204,7 +213,7 @@ export class AntBot {
       if (!this.pf.follow(e, inp, dt, 9)) this.repath = 0;
       inp.sprint = dm < 9 || e.state === 'hurt';
       // monstro colado e armando o golpe: desliza
-      if (dm < 2.6 && Math.abs(m.y - e.y) < 1.2 && (m.atkT >= 0 || m.lungeT > 0) && Math.random() < 0.5) inp.slide = true;
+      if (dm < 2.6 && Math.abs(m.y - e.y) < 1.2 && (m.windupT > 0 || m.lungeT > 0) && this.R() < 0.6) inp.slide = true;
       return inp;
     }
 
@@ -235,7 +244,7 @@ export class AntBot {
 
     // fim de jogo: saída aberta / escotilha / cavar uma saída
     const goal = this.endGoal(e, g);
-    if (goal) {
+    if (goal && (goal.open || goal.kind === 'hatch' || g.objectiveSlot(e))) {
       if (goal.kind === 'exit' && !goal.open && hyp2(e, goal) < 1.5 && Math.abs(goal.y - e.y) < 1.2) {
         face(e, inp, goal, dt);
         inp.interact = true;
@@ -251,15 +260,15 @@ export class AntBot {
     if (!e.item) {
       const it = g.items.find((i) => !i.gone && hyp(i, e) < 7 && Math.abs(i.y - e.y) < 1.2);
       if (it) {
-        if (hyp(it, e) < 1.1) { inp.presses = 1; inp.target = { kind: 'pick', target: it }; return inp; }
+        if (hyp(it, e) < 1.1) { inp.interact = true; inp.target = { kind: 'pick', target: it }; return inp; }
         this.go(e, g, it, 'item', 1.5, inp, dt);
         return inp;
       }
     }
 
-    // ovo dourado ou geleia real por perto: vale a corrida
+    // geleia por perto vale a corrida; ovo dourado só com vaga de objetivo
     for (const p of [g.events.gold, g.events.jelly]) {
-      if (p && p.on && !e.egg && hyp(p, e) < 30 && hyp(p, m) > 8) {
+      if (p && p.on && !e.egg && hyp(p, e) < 22 && hyp(p, m) > 8 && (p === g.events.jelly || g.objectiveSlot(e))) {
         this.go(e, g, p, 'bonus', 1.5, inp, dt);
         return inp;
       }
@@ -269,6 +278,20 @@ export class AntBot {
     if (e.egg) {
       const h = g.map.hall;
       this.go(e, g, { x: h.x, y: h.f, z: h.z }, 'queen', 1.5, inp, dt);
+      return inp;
+    }
+    // teto: no máximo 2 bots em objetivo; sem vaga, espera/vaga perto da rainha ou de fungos
+    if (!g.objectiveSlot(e)) {
+      if (this.egg) { if (this.egg.claim === e) this.egg.claim = null; this.egg = null; }
+      if (!this.wander || hyp(this.wander, e) < 1.5 || this.repath <= -6) {
+        const h = g.map.hall;
+        this.wander = this.personality === 'cautious' && (g.map.fungusSpots || []).length
+          ? g.map.fungusSpots[(this.R() * g.map.fungusSpots.length) | 0]
+          : { x: h.x + (this.R() - 0.5) * 10, y: h.f, z: h.z + (this.R() - 0.5) * 10 };
+        this.repath = 0;
+      }
+      this.go(e, g, this.wander, 'wander', 4, inp, dt);
+      inp.mz *= 0.7;
       return inp;
     }
     if (!this.egg || this.egg.taken) {
@@ -300,6 +323,8 @@ export class AntBot {
   }
 
   pickVictim(e, g) {
+    // resgate tem prioridade, mas limitada: cautious não entra na boca do monstro
+    const risk = this.personality === 'cautious' ? 10 : this.personality === 'helper' ? 6 : 7;
     let best = null, bs = 1e9;
     for (const v of g.ants) {
       if (v === e) continue;
@@ -310,10 +335,10 @@ export class AntBot {
       if (heal && (d > 5 || hyp(p, g.monster) < 14 || e.state === 'hurt')) continue; // só cura se estiver perto e calmo
       const dm = hyp(p, g.monster);
       const urgent = v.state === 'buried' && v.buryT < 14;
-      if (dm < 7 && !urgent) continue; // monstro vigiando de perto
+      if (dm < risk && !urgent) continue; // monstro vigiando de perto
       // só a colega de pé mais próxima vai (ou mais uma se for urgente)
       const closer = g.ants.filter((a) => a !== e && a.alive && hyp(a, p) < d).length;
-      if (closer > (urgent ? 1 : 0)) continue;
+      if (closer > (urgent ? 1 : 0)) continue; // 1 resgatadora (2 se urgente)
       const s = d - (urgent ? 20 : 0) + (heal ? 6 : 0);
       if (s < bs) { bs = s; best = v; }
     }
@@ -326,7 +351,7 @@ export class AntBot {
     const cands = [];
     for (const s of g.map.shortcuts.filter((s) => s.crack || (g.monster.def.size || 2) > 1))
       for (const q of [s.pts[0], s.pts[s.pts.length - 1]]) cands.push({ x: q.x, y: q.f, z: q.z, narrow: true });
-    for (let i = 0; i < 28; i++) cands.push(g.map.randomPoint());
+    for (let i = 0; i < 24; i++) cands.push(g.map.randomPoint(this.R));
     for (const p of cands) {
       const d = hyp(p, e);
       if (d < 3 || d > 18) continue;
@@ -334,12 +359,15 @@ export class AntBot {
       const s = hyp(p, m) - d * 0.3 + away * 7 + (p.narrow ? 7 : 0);
       if (s > bs) { bs = s; best = p; }
     }
-    return best || g.map.randomPoint();
+    return best || g.map.randomPoint(this.R);
   }
 }
 
 export class MonsterBot {
-  constructor() {
+  constructor(R = Math.random) {
+    this.R = R;
+    this.react = 0.45 + R() * 0.45;
+    this.reactUntil = 0;
     this.pf = new PathFollower();
     this.repath = 0;
     this.target = null;
@@ -383,7 +411,7 @@ export class MonsterBot {
     if (m.carrying) {
       // muitas mordidas: larga e bate em quem está mordendo
       if (m.type === 'escorpiao' && m.bites > 0 && g.now >= m.ability2Ready) inp.ability2 = true;
-      if (m.bites >= 11 && g.ants.some((a) => a.alive && hyp(a, m) < 2.2)) { inp.attack = true; return inp; }
+      if (m.bites >= Math.max(3, g.bitesToDrop() - 2) && g.ants.some((a) => a.alive && hyp(a, m) < 2.2)) { inp.attack = true; return inp; }
       // lugar que não dá para alcançar: desiste dele e tenta outro
       this.badSpots = this.badSpots || new Set();
       const s = g.nearestFreeSpot(m, Infinity, this.badSpots);
@@ -396,9 +424,10 @@ export class MonsterBot {
       this.go(m, g, s.stand, 'carry', 1.5, inp, dt);
       return inp;
     }
-    // formiga caída por perto e ninguém de pé encostado: pegar
-    let down = null, dd = 30;
-    for (const a of g.ants) if (a.state === 'down' && hyp(a, m) < dd && !g.map.antOnlyAt(a.x, a.y, a.z)) { dd = hyp(a, m); down = a; }
+    // formiga caída só se viu/ouviu de perto (sem saber o mapa todo)
+    let down = null, dd = 14;
+    for (const a of g.ants)
+      if (a.state === 'down' && hyp(a, m) < dd && !g.map.antOnlyAt(a.x, a.y, a.z) && (hyp(a, m) < 5 || g.map.sees(m, a))) { dd = hyp(a, m); down = a; }
     const threat = g.ants.some((a) => a.alive && !a.hidden && hyp(a, m) < 3 && g.now > a.safeUntil);
     if (down && !threat) {
       if (dd < 1.4) {
@@ -418,20 +447,29 @@ export class MonsterBot {
       if (!a.alive || a.hidden) continue;
       const d = hyp(a, m);
       // no escuro só enxerga perto; formiga correndo/presa/roubando ovo é sentida de longe
-      const vis = (d < 10 && g.map.sees(m, a)) || (g.now < a.revealUntil && d < 18) || (g.now < a.pingUntil && d < 20) || d < 2.5 || g.senses(m, a);
+      const heard = (a.running && d < 10) || (a.collecting && d < 7) || (a.heavyEgg && d < 12);
+      const vis = (d < 9 && g.map.sees(m, a)) || (g.now < a.revealUntil && d < 14) || d < 2.2 || heard || g.senses(m, a);
       if (g.now < a.safeUntil - 1) continue; // depois de acertar, dá um respiro para a presa
       if (g.map.antOnlyAt(a.x, a.y, a.z) && d > 2.5) continue; // entrou numa passagem estreita: perde de vista
       if ((this.ignore.get(a) || 0) > g.now) continue;
       const dd2 = a === this.target ? d - 3 : d;
       if (vis && dd2 < bd) { bd = dd2; best = a; }
     }
+    if (best && best !== prev) this.reactUntil = g.now + this.react; // troca de alvo tem reação
     this.target = best;
     // viu a presa sumir num monte de folhas
     if (!best && prev && prev.hidden && hyp(prev, m) < 12) this.searchGoal = prev.hidden;
-    if (best) { this.lastKnown = pt(best); this.lkT = g.now; }
+    if (best) {
+      // memória com erro: última posição conhecida não é verdade absoluta
+      this.lastKnown = { x: best.x + (this.R() - 0.5) * 2, y: best.y, z: best.z + (this.R() - 0.5) * 2 };
+      this.lkT = g.now;
+    }
     if (g.eggEvent && g.eggEvent.t > this.lastEggT) {
       this.lastEggT = g.eggEvent.t;
-      if (!best) { this.lastKnown = pt(g.eggEvent); this.lkT = g.now; }
+      if (!best && hyp(g.eggEvent, m) < 26) {
+        this.lastKnown = { x: g.eggEvent.x + (this.R() - 0.5) * 6, y: g.eggEvent.y, z: g.eggEvent.z + (this.R() - 0.5) * 6 };
+        this.lkT = g.now;
+      }
     }
 
     if (best) {
@@ -448,23 +486,24 @@ export class MonsterBot {
         this.pf.follow(m, inp, dt, 6);
       }
       const fa = Math.abs(angDiff(m.yaw, yawTo(best.x - m.x, best.z - m.z)));
-      if (d < def.range + best.radius - 0.15 && fa < 0.5) inp.attack = true;
+      const canAct = g.now >= this.reactUntil;
+      if (canAct && d < def.range + LUNGE_BOT && fa < 0.35) inp.attack = true;
       const los = d < 10 && Math.abs(best.y - m.y) < 1.2 && g.map.sees(m, best);
-      if (m.type === 'sapo' && los && d > 3 && d < 8.5 && fa < 0.1) inp.ability = true;
-      if (m.type === 'grilo' && clear && d > 4.5 && d < 9.5 && fa < 0.15) inp.ability = true;
-      if (m.type === 'louva' && m.camo && d < 2.6) inp.attack = true;
-      if (g.now >= m.abilityReady) {
+      if (canAct && m.type === 'sapo' && los && d > 3 && d < 8.5 && fa < 0.1) inp.ability = true;
+      if (canAct && m.type === 'grilo' && clear && d > 4.5 && d < 9.5 && fa < 0.15) inp.ability = true;
+      if (canAct && m.type === 'louva' && m.camo && d < 2.4) inp.attack = true;
+      if (canAct && g.now >= m.abilityReady) {
         if (m.type === 'lacraia' && clear && d > 3 && d < 10 && fa < 0.12) inp.ability = true;
         if (m.type === 'vespa' && los && d > 2.4 && d < 6.8 && fa < 0.1) inp.ability = true;
         if (m.type === 'escorpiao' && d < 2.7 && fa < 0.25) { inp.ability = true; inp.attack = false; }
       }
       // segunda habilidade
-      if (g.now >= m.ability2Ready) {
+      if (canAct && g.now >= m.ability2Ready) {
         if (m.type === 'louva' && clear && d > 2.6 && d < 5 && fa < 0.15) inp.ability2 = true;
-        if (m.type === 'sapo' && d < 8 && Math.abs(best.y - m.y) < 2) inp.ability2 = true;
+        if (m.type === 'sapo' && d < 7 && Math.abs(best.y - m.y) < 2) inp.ability2 = true;
         if (m.type === 'grilo' && d > 5) inp.ability2 = true;
         if (m.type === 'lacraia' && d < 6) inp.ability2 = true;
-        if (m.type === 'vespa' && d < 12) inp.ability2 = true;
+        if (m.type === 'vespa' && d < 9) inp.ability2 = true;
       }
     } else {
       if (this.searchGoal) {
@@ -472,8 +511,8 @@ export class MonsterBot {
         if (hyp(h, m) < 1.9) { face(m, inp, h, dt); inp.interact = true; if (g.now >= m.actReady) this.searchGoal = null; return inp; }
         this.go(m, g, h.stand, 'search', 1, inp, dt);
         if (this.pf.failed) this.searchGoal = null;
-      } else if (g.hatch.open) {
-        // fecha a escotilha antes que a última fuja
+      } else if (g.hatch.open && hyp(g.hatch, m) < 18) {
+        // fecha a escotilha se estiver por perto (ela reabre em 20 s)
         if (hyp(g.hatch, m) < 1.8) { face(m, inp, g.hatch, dt); inp.interact = true; return inp; }
         this.go(m, g, g.hatch, 'hatch', 1.5, inp, dt);
       } else if (this.lastKnown) {
@@ -481,9 +520,9 @@ export class MonsterBot {
         if (hyp(this.lastKnown, m) < 1.5) {
           // chegou e não achou ninguém: às vezes vasculha o esconderijo mais perto
           const h = g.hides.filter((h) => hyp(h, m) < 5).sort((a, b) => hyp(a, m) - hyp(b, m))[0];
-          if (h && Math.random() < 0.6) this.searchGoal = h;
+          if (h && this.R() < 0.5) this.searchGoal = h;
           this.lastKnown = null;
-        } else if (g.now - (this.lkT || 0) > 14) this.lastKnown = null;
+        } else if (g.now - (this.lkT || 0) > 8) this.lastKnown = null; // memória expira
         else {
           if (this.mode !== 'hunt' || this.repath <= 0) {
             this.mode = 'hunt';
@@ -505,8 +544,8 @@ export class MonsterBot {
         inp.mz *= 0.85;
       }
       if (m.type === 'louva' && !m.camo) inp.ability = true;
-      if (m.type === 'aranha' && g.now >= m.ability2Ready && Math.random() < dt * 0.15) inp.ability2 = true;
-      if (m.type === 'aranha' && g.map.field(m.x, m.y + 1, m.z) < 1.6 && Math.random() < dt * 0.25) inp.ability = true;
+      if (m.type === 'aranha' && g.now >= m.ability2Ready && this.R() < dt * 0.08) inp.ability2 = true;
+      if (m.type === 'aranha' && g.map.field(m.x, m.y + 1, m.z) < 1.6 && this.R() < dt * 0.2) inp.ability = true;
     }
     return inp;
   }

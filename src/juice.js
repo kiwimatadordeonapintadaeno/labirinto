@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-// Recompensa na tela: pontos que pulam, faixas grandes nos momentos marcantes e o placar por categoria.
+import { settings } from './settings.js';
+// Pontos contam em silêncio durante a partida (só aparecem no fim) e a faixa
+// discreta marca só as fases. Sem pops, sem sequência/bônus de rapidez.
 const CATS = {
   ant: { obj: ['Objetivo', '#ffd34d'], alt: ['Resgate', '#58ffc8'], cor: ['Coragem', '#ff8a5a'], sob: ['Sobrevivência', '#8ab8ff'] },
   monster: { caca: ['Caça', '#ff5a4a'], bru: ['Brutalidade', '#ff9a3a'], sac: ['Enterro', '#c88aff'], dev: ['Pressão', '#ffd34d'] },
@@ -13,40 +15,28 @@ export class Juice {
     this.total = 0;
     this.pops = document.getElementById('pops');
     this.ban = document.getElementById('banner');
-    this.pops.innerHTML = '';
+    if (this.pops) this.pops.innerHTML = '';
     this.ban.className = '';
-    this.streak = 0;
-    this.streakT = 0;
   }
 
-  // pontos para quem está jogando
-  add(cat, pts, text) {
+  // pontos para quem está jogando: só somam, sem nada na tela durante a partida
+  add(cat, pts, _text) {
     const c = CATS[this.role][cat];
-    if (!c) return;
-    // sequência rápida rende bônus
-    const now = performance.now();
-    this.streak = now - this.streakT < 6000 ? this.streak + 1 : 1;
-    this.streakT = now;
-    const mult = this.streak >= 3 ? 1.5 : 1;
-    pts = Math.round(pts * mult);
+    if (!c || !Number.isFinite(pts)) return;
+    pts = Math.round(pts);
     this.cats[cat] += pts;
     this.total += pts;
-    const d = document.createElement('div');
-    d.innerHTML = `<b style="color:${c[1]}">+${pts}</b> ${text}${mult > 1 ? ` <i>x${this.streak}</i>` : ''}`;
-    this.pops.prepend(d);
-    while (this.pops.children.length > 5) this.pops.lastChild.remove();
-    setTimeout(() => d.remove(), 2600);
   }
 
-  // faixa grande no meio da tela
+  // faixa discreta de fase (CSS menor, sem escala gigante)
   banner(text, color = '#ffd34d', small = '') {
     const b = this.ban;
     b.innerHTML = `<span style="color:${color}">${text}</span>${small ? `<small>${small}</small>` : ''}`;
     b.className = '';
     void b.offsetWidth;
-    b.className = 'on';
+    b.className = settings.reduceEffects ? 'on reduced' : 'on';
     clearTimeout(this.banT);
-    this.banT = setTimeout(() => (b.className = ''), 2200);
+    this.banT = setTimeout(() => (b.className = ''), settings.reduceEffects ? 2600 : 2200);
   }
 
   summary() {
@@ -75,6 +65,9 @@ export class Burst {
   }
 
   emit(x, y, z, color, n = 30, speed = 4, up = 2.5) {
+    if (settings.reduceEffects) return; // sem partículas
+    if (settings.quality === 'low' || settings.quality === 'retro') n = Math.ceil(n / 3);
+    else if (settings.quality === 'med') n = Math.ceil(n * 0.7);
     const c = new THREE.Color(color);
     for (let k = 0; k < n; k++) {
       const i = this.i;

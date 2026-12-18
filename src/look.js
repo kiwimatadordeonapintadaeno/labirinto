@@ -1,14 +1,29 @@
-// Visual do jogo: aplica um estilo de styles.js (hoje o "Retrô de 32 bits") na partida.
+// Visual do jogo: padrão limpo e escuro ("terror"), sem pixelização forçada.
+// A qualidade (settings.quality) decide resolução e filtro:
+//   low   -> altura menor, imagem limpa, sem bloom/granulado (celular fraco)
+//   med   -> limpo equilibrado (teto de altura, AA leve)
+//   high  -> resolução nativa, AA cheio, brilho suave
+//   retro -> PS1: 300 linhas, nearest, posterize/scanline/granulado
+// Materiais são convertidos na criação/registro (character/sweep/mapMesh);
+// NÃO há varredura periódica da cena no render.
 import * as THREE from 'three';
 import { STYLES, convert, makeEyes } from './styles.js';
 import { Post } from './post.js';
 import { glowTexture } from './map.js';
+import { settings, onSettings } from './settings.js';
 
-export const LOOK_ID = 'ps1';
-const LOW_H = 300; // linhas de imagem (o PS1 tinha 240)
+export const LOOK_ID = 'terror';
+const RETRO_H = 300; // linhas de imagem do modo retro (o PS1 tinha 240)
 const ICO = new THREE.IcosahedronGeometry(1, 1);
-// dentro dos túneis não há a luz do salão da vitrine: mais luz ambiente e lanterna mais forte
-const GAME = { hemi: 3, lamp: 12, fog: 0x241c14, mapTint: 0xf4e8cc };
+// dentro dos túneis a luz é localizada: ambiente baixo, lanterna é a luz principal
+const GAME = { hemi: 0.55, lamp: 10, fog: 0x140d07, fogDensity: 0.042, mapTint: 0xffffff };
+
+export const QUALITY_PROFILES = {
+  low: { height: 480, nearest: false, samples: 0, grain: 0, bloom: 0, poster: 0, scan: 0, pixel: 1 },
+  med: { height: 900, nearest: false, samples: 2, grain: 0.01, bloom: 0, poster: 0, scan: 0, pixel: 1 },
+  high: { height: 0, nearest: false, samples: 4, grain: 0.012, bloom: 0.14, poster: 0, scan: 0, pixel: 1 },
+  retro: { height: RETRO_H, nearest: true, samples: 0, grain: 0.03, bloom: 0, poster: 12, scan: 0.18, pixel: 1 },
+};
 
 export class Look {
   constructor(renderer, st = STYLES.find((s) => s.id === LOOK_ID)) {
@@ -16,26 +31,74 @@ export class Look {
     this.renderer = renderer;
     this.cache = new Map();
     this.glow = glowTexture();
+    this.monsterView = false;
+    this.th = null;
+    this.baseVig = undefined;
     const sz = renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.post = new Post(renderer, sz.x, sz.y, LOW_H);
-    this.post.set({ exposure: st.exposure ?? 1.15, ...(st.post || {}), pixel: 1 });
-    this.sweepT = 0;
+    const prof = this.profile();
+    this.post = new Post(renderer, sz.x, sz.y, this.targetHeight(sz.y, prof), { nearest: prof.nearest, samples: prof.samples });
+    this.applyPost();
+    // qualidade/reduzir efeitos podem mudar no menu, no meio da partida
+    if (typeof onSettings === 'function') {
+      this.unsub = onSettings(() => {
+        this.resize();
+        this.applyPost();
+        if (this._setupArgs) this.setup(...this._setupArgs);
+      });
+    }
   }
 
-  // luz e neblina do estilo
+  profile() {
+    return QUALITY_PROFILES[settings?.quality] || QUALITY_PROFILES.med;
+  }
+
+  // altura do alvo de render: nunca acima do nativo (não inventa pixel)
+  targetHeight(nativeH, prof = this.profile()) {
+    return prof.height ? Math.min(prof.height, nativeH) : 0;
+  }
+
+  // filtro de tela do estilo + qualidade + visão do monstro + reduzir efeitos
+  applyPost() {
+    const st = this.st, prof = this.profile(), reduce = !!settings?.reduceEffects;
+    const base = { exposure: st.exposure ?? 1.15, ...(st.post || {}) };
+    // o estilo não manda mais em pixelização: quem manda é a qualidade
+    const p = {
+      ...base,
+      pixel: prof.pixel,
+      poster: prof.poster,
+      scan: reduce ? prof.scan * 0.4 : prof.scan,
+      grain: reduce ? 0 : prof.grain,
+      bloom: reduce ? 0 : prof.bloom,
+    };
+    if (this.monsterView) {
+      // visão do monstro legível, sem raio-x: mundo dessaturado e frio,
+      // vermelho (formiga/ovo à vista) continua saltando. Nada de depthTest
+      // desligado: revelar através da parede é decisão do gameplay.
+      Object.assign(p, {
+        sat: 0.55, tint: 0xdfe6f2, aberr: reduce ? 0 : 1.4,
+        vignette: 0.85, contrast: 1.14, keepRed: 0.85,
+      });
+    }
+    this.post.set(p);
+    this.baseVig = this.post.uniforms.vignette.value;
+  }
+
+  // luz e neblina do tema (ambiente baixo; fungos/rainha/saída são luzes do mapa)
   setup(scene, hemi, lamp, monsterView, th) {
     const st = this.st;
+    this._setupArgs = [scene, hemi, lamp, monsterView, th];
     this.th = th;
-    // visão do monstro: mundo quase sem cor, esverdeado e com borda colorida; as formigas em vermelho saltam
-    if (monsterView) this.post.set({ exposure: st.exposure ?? 1.15, ...(st.post || {}), pixel: 1, sat: 0.62, tint: 0xeaffe4, aberr: 2, vignette: 0.85, contrast: 1.15, keepRed: 1 });
+    this.monsterView = !!monsterView;
+    this.applyPost();
     scene.fog.color.set(th ? th.fog : GAME.fog);
+    if (scene.fog.isFogExp2) scene.fog.density = (th?.fogDensity ?? GAME.fogDensity) * (monsterView ? 0.9 : 1);
     scene.background = new THREE.Color(th ? th.fog : GAME.fog);
     hemi.color.set(th ? th.hemiSky : st.hemi[0]);
     hemi.groundColor.set(th ? th.hemiGround : st.hemi[1]);
     hemi.intensity = th ? th.hemi : GAME.hemi;
-    lamp.color.set(monsterView ? 0xe0d4ff : th ? th.lamp : st.lamp ? st.lamp[0] : 0xffffff);
+    lamp.color.set(monsterView ? 0xd8dcff : th ? th.lamp : st.lamp ? st.lamp[0] : 0xffffff);
     lamp.intensity = th ? th.lampI : GAME.lamp;
-    lamp.distance = st.lamp ? st.lamp[2] : 28;
+    lamp.distance = st.lamp ? st.lamp[2] : 26;
   }
 
   material(m, role) {
@@ -49,8 +112,9 @@ export class Look {
     return c;
   }
 
+  // registro de um mesh recém-criado: converte o material uma única vez
   mesh(o, role) {
-    if (o.userData.looked) return;
+    if (o.userData.looked || o.userData.noLook) return;
     o.userData.looked = true;
     if (Array.isArray(o.material)) return;
     const nm = this.material(o.material, role);
@@ -61,23 +125,26 @@ export class Look {
     if (role !== 'prop' && this.st.lowPoly !== undefined && o.geometry && o.geometry.type === 'SphereGeometry' && o.geometry.parameters.radius === 1) o.geometry = ICO;
   }
 
-  // troca os materiais de tudo que ainda não passou pelo estilo
+  // converte tudo sob root AGORA (chamar na criação: boneco, viewmodel, prop).
+  // Não é chamado por frame; objetos criados depois devem se registrar aqui
+  // ou simplesmente manter o material padrão (que já é o visual limpo).
   sweep(root, role = 'prop') {
     root.traverse((o) => o.isMesh && this.mesh(o, role));
   }
 
-  // bonecos: materiais, bolinhas facetadas e olhos (acesos só nos monstros)
+  // bonecos: materiais e olhos (acesos só nos monstros no padrão terror)
   character(model, kind, role) {
     this.sweep(model.root, role);
     const st = this.st;
-    if (st.eyes && !(kind === 'ant' && st.antEyes === false) && model.body) {
+    if (st.eyes && !(kind === 'ant' && st.antEyes === false) && model.body && !model._eyesAdded) {
+      model._eyesAdded = true;
       const eyes = makeEyes(kind, st, this.glow);
       model.body.add(eyes);
-      eyes.traverse((o) => { if (o.isMesh || o.isSprite) o.userData.looked = true; });
+      eyes.traverse((o) => { if (o.isMesh || o.isSprite) { o.userData.looked = true; o.userData.noLook = true; } });
     }
   }
 
-  // o chão e as paredes
+  // o chão e as paredes (cores por vértice do tema, textura de terra por cima)
   mapMesh(mesh) {
     const mp = this.st.map;
     if (!mp) return;
@@ -87,7 +154,7 @@ export class Look {
     mesh.userData.looked = true;
   }
 
-  // luzes do mapa (fungos): guarda a força de cada uma para poderem piscar
+  // luzes do mapa (fungos/rainha/água/saída): guarda a força para poderem piscar
   mapLights(scene, before) {
     const out = [];
     for (const o of scene.children) {
@@ -106,23 +173,27 @@ export class Look {
   // perigo (formiga): vermelho que pulsa, mais forte quanto mais perto
   danger(k, pulse) {
     const u = this.post.uniforms;
-    const r = Math.min(1, k * (0.55 + 0.45 * pulse));
-    u.tint.value.setRGB(1, 1 - r * 0.6, 1 - r * 0.65);
+    const cap = settings?.reduceEffects ? 0.45 : 1;
+    const r = Math.min(1, k * (0.55 + 0.45 * pulse)) * cap;
+    if (!this.monsterView) u.tint.value.setRGB(1, 1 - r * 0.6, 1 - r * 0.65);
     if (this.baseVig === undefined) this.baseVig = u.vignette.value;
     u.vignette.value = this.baseVig + r * 0.5;
   }
 
   resize() {
     const sz = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    const prof = this.profile();
+    this.post.setResolution(this.targetHeight(sz.y, prof), prof.nearest, prof.samples);
     this.post.resize(sz.x, sz.y);
   }
 
   render(scene, camera, dt, time) {
-    this.sweepT -= dt;
-    if (this.sweepT <= 0) {
-      this.sweepT = 0.5;
-      this.sweep(scene);
-    }
+    // sem sweep: nada de percorrer a cena a cada 0,5 s
     this.post.render(scene, camera, time);
+  }
+
+  dispose() {
+    if (this.unsub) this.unsub();
+    this.post.rt.dispose();
   }
 }

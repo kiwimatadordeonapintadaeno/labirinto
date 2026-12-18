@@ -5,7 +5,7 @@ import * as THREE from 'three';
 export const POST_DEFAULTS = {
   exposure: 1.15, contrast: 1, bright: 0, sat: 1, mode: 0, poster: 0, pixel: 1,
   edge: 0, edgeColor: 0x000000, edgeDepth: 0.06, edgeTint: 0, halftone: 0, hatch: 0,
-  paper: 0, grain: 0, vignette: 0.6, scan: 0, bloom: 0, aberr: 0, wobble: 0, scratch: 0, tint: 0xffffff, keepRed: 0,
+  paper: 0, grain: 0, vignette: 0.55, scan: 0, bloom: 0, aberr: 0, wobble: 0, scratch: 0, tint: 0xffffff, keepRed: 0,
 };
 
 const frag = /* glsl */ `
@@ -122,12 +122,18 @@ void main() {
 }`;
 
 export class Post {
-  // low: altura fixa (em pixels) da imagem desenhada; ela é ampliada sem suavizar (visual retrô e mais leve)
-  constructor(renderer, w, h, low = 0) {
+  // low: altura fixa (em pixels) da imagem desenhada (0 = resolução nativa).
+  // nearest=true amplia sem suavizar (só o retrô); sem nearest, reduzir a altura
+  // é só economia de GPU, com imagem limpa.
+  constructor(renderer, w, h, low = 0, opts = {}) {
     this.renderer = renderer;
     this.low = low;
+    this.nearest = !!opts.nearest;
+    this.samples = opts.samples ?? (low && this.nearest ? 0 : 4);
+    this.w = w; this.h = h;
     const [rw, rh] = this.size(w, h);
-    this.rt = new THREE.WebGLRenderTarget(rw, rh, low ? { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter } : { type: THREE.HalfFloatType, samples: 4 });
+    const filt = this.nearest ? THREE.NearestFilter : THREE.LinearFilter;
+    this.rt = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, minFilter: filt, magFilter: filt, samples: this.samples });
     this.rt.depthTexture = new THREE.DepthTexture(rw, rh);
     this.uniforms = {
       tColor: { value: this.rt.texture }, tDepth: { value: this.rt.depthTexture }, res: { value: new THREE.Vector2(w, h) },
@@ -154,14 +160,31 @@ export class Post {
   }
 
   resize(w, h) {
+    this.w = w; this.h = h;
     const [rw, rh] = this.size(w, h);
     this.rt.setSize(rw, rh);
     this.uniforms.res.value.set(w, h);
   }
 
+  // troca resolução/filtro/AA sem recriar o alvo (qualidade muda no menu)
+  setResolution(low = 0, nearest = false, samples = 4) {
+    if (this.low === low && this.nearest === nearest && this.samples === samples) return;
+    this.low = low;
+    this.nearest = nearest;
+    this.samples = samples;
+    const filt = nearest ? THREE.NearestFilter : THREE.LinearFilter;
+    this.rt.texture.minFilter = filt;
+    this.rt.texture.magFilter = filt;
+    this.rt.texture.needsUpdate = true;
+    this.rt.samples = samples;
+    this.resize(this.w, this.h);
+    this.rt.dispose(); // força realocar com o novo samples/filtro no próximo uso
+  }
+
   set(p) {
     const all = { ...POST_DEFAULTS, ...p };
     for (const [k, v] of Object.entries(all)) {
+      if (!this.uniforms[k]) continue;
       if (k === 'edgeColor' || k === 'tint') this.uniforms[k].value.set(v);
       else this.uniforms[k].value = v;
     }

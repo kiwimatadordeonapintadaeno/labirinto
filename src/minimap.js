@@ -1,7 +1,12 @@
-// Mapa: minimapa redondo no canto (gira junto com você, só o andar atual)
-// e mapa grande (M ou toque no minimapa) com os 3 andares e os nomes das câmaras.
-import { SIZE, LEVELS, LEVEL_NAMES, LANDMARKS } from './map.js';
+// Mapa grosseiro de propósito: minimapa pequeno (gira com você, só o andar
+// atual) e mapa grande simplificado (M ou toque). Mostra você, perigo/resgate
+// aproximado (posição arredondada) e rainha/saída quando relevante — nada de
+// colegas saudáveis nem ovos em posição exata.
+import { SIZE, LEVELS, LEVEL_NAMES } from './map.js';
 import { fwdX, fwdZ } from './util.js';
+import { settings } from './settings.js';
+
+const rough = (v) => Math.round(v / 4) * 4; // aproxima para uma grade de ~4 m
 
 const levelOf = (y) => (y < (LEVELS[0] + LEVELS[1]) / 2 ? 0 : y < (LEVELS[1] + LEVELS[2]) / 2 ? 1 : 2);
 
@@ -11,6 +16,7 @@ export class Minimap {
     this.big = big;
     this.map = null;
     this.open = false;
+    this.lastDraw = 0;
   }
 
   // desenha cada andar uma vez num bitmap 64x64 (1 pixel = 1 m)
@@ -43,20 +49,25 @@ export class Minimap {
   toggle(on = !this.open) {
     this.open = on;
     this.big.hidden = !on;
+    this.lastDraw = 0; // redesenha já ao abrir/fechar
   }
 
   pois(g, me) {
     const out = [];
     const monster = g.role === 'monster';
-    if (monster) for (const e of g.eggs) if (!e.taken) out.push({ x: e.x, y: e.y, z: e.z, c: '#ffd34d', r: 1.3 });
-    // colega em perigo pisca com um anel vermelho
-    const help = (a) => !monster && (a.state === 'down' || a.state === 'carried' || a.state === 'buried');
-    if (!monster)
-      for (const a of g.ants) if (a !== me && a.inGame && a.state !== 'buried') out.push({ x: a.x, y: a.y, z: a.z, c: '#' + a.color.toString(16).padStart(6, '0'), r: 1.1, alert: help(a) });
-    for (const a of g.ants) if (a.state === 'buried') out.push({ x: a.spot.x, y: a.spot.y, z: a.spot.z, c: '#ff5a4a', r: 1.3, alert: help(a) });
+    const danger = settings.colorblind ? '#ff8c1a' : '#ff5a4a';
+    const exitC = settings.colorblind ? '#4da3ff' : '#5fe0d0';
+    // só quem precisa de resgate (ou defender o enterro), em posição aproximada
+    for (const a of g.ants) {
+      if (a === me) continue;
+      if (a.state === 'down' || a.state === 'carried')
+        out.push({ x: rough(a.x), y: a.y, z: rough(a.z), c: danger, r: 1.6, alert: true });
+      else if (a.state === 'buried' && a.spot)
+        out.push({ x: rough(a.spot.x), y: a.spot.y, z: rough(a.spot.z), c: '#ffd34d', r: 1.6, alert: !monster });
+    }
     if (!monster && me.egg) out.push({ x: g.map.hall.x, y: g.map.hall.f, z: g.map.hall.z, c: '#ffd34d', r: 2.2, sq: true });
-    if (g.exitsPowered) for (const ex of g.exits) out.push({ x: ex.x, y: ex.y, z: ex.z, c: '#5fe0d0', r: 1.8, sq: true });
-    if (g.hatch.open) out.push({ x: g.hatch.x, y: g.hatch.y, z: g.hatch.z, c: '#5fe0d0', r: 1.5, sq: true });
+    if (g.exitsPowered) for (const ex of g.exits) out.push({ x: ex.x, y: ex.y, z: ex.z, c: exitC, r: 1.8, sq: true });
+    if (g.hatch.open) out.push({ x: g.hatch.x, y: g.hatch.y, z: g.hatch.z, c: exitC, r: 1.5, sq: true });
     return out;
   }
 
@@ -66,23 +77,29 @@ export class Minimap {
     if (p.sq) ctx.rect(p.x - p.r, p.z - p.r, p.r * 2, p.r * 2);
     else ctx.arc(p.x, p.z, p.r, 0, Math.PI * 2);
     ctx.fill();
-    if (p.alert && Math.sin(performance.now() / 120) > -0.2) {
-      ctx.strokeStyle = '#ff3a2a';
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.arc(p.x, p.z, p.r + 1.8 + Math.sin(performance.now() / 200) * 0.6, 0, Math.PI * 2);
-      ctx.stroke();
+    if (p.alert) {
+      const pulse = settings.reduceEffects ? 0 : Math.sin(performance.now() / 200) * 0.6;
+      if (settings.reduceEffects || Math.sin(performance.now() / 120) > -0.2) {
+        ctx.strokeStyle = settings.colorblind ? '#ff8c1a' : '#ff3a2a';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.arc(p.x, p.z, p.r + 1.8 + pulse, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
   }
 
   draw(g, me) {
     if (!this.map || !me) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastDraw < 125) return; // ~8 fps: minimapa não precisa de mais
+    this.lastDraw = nowMs;
     const L = levelOf(me.y);
     const pois = this.pois(g, me);
     // ---- minimapa: centrado em você, sua frente para cima ----
     {
       const c = this.mini, ctx = c.getContext('2d');
-      const W = c.width, s = W / 44; // mostra uns 44 m de diâmetro
+      const W = c.width, s = W / 52; // mostra uns 52 m: visão geral, sem precisão
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, W, W);
       ctx.fillStyle = 'rgba(10,6,4,.78)';
@@ -138,15 +155,6 @@ export class Minimap {
       for (const p of pois) if (levelOf(p.y) === k) this.dot(ctx, p, s);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.font = `bold ${Math.max(11, cell / 26)}px system-ui,sans-serif`;
-      ctx.textAlign = 'center';
-      for (const o of this.map.landmarks) {
-        if (levelOf(o.f + 0.5) !== k) continue;
-        ctx.fillStyle = 'rgba(0,0,0,.6)';
-        const t = LANDMARKS[o.landmark].name, w = ctx.measureText(t).width;
-        ctx.fillRect(ox + o.x * s - w / 2 - 3, oy + o.z * s - 9, w + 6, 15);
-        ctx.fillStyle = '#f1e6d4';
-        ctx.fillText(t, ox + o.x * s, oy + o.z * s + 2);
-      }
       ctx.textAlign = 'left';
       ctx.fillStyle = k === L ? '#ffd34d' : '#f1e6d4';
       ctx.fillText(LEVEL_NAMES[k] + (k === L ? ' (você)' : ''), ox + 8, oy + 18);

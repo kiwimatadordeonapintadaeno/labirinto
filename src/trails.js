@@ -1,9 +1,15 @@
-// Linha-guia: com o monstro carregando, uma faixa com setas correndo pelo chão até cada lugar de enterro.
+// Linha-guia: com o monstro carregando, uma faixa discreta com chevrons pelo
+// chão até cada lugar de enterro. Cheiro, não neon: estreita, translúcida e
+// sem blending aditivo. O melhor caminho se distingue por FORMA também
+// (mais largo, chevron duplo na textura, mais claro), não só por cor —
+// funciona para quem não distingue vermelho/verde.
 import * as THREE from 'three';
+import { settings } from './settings.js';
 
-const MAXQ = 3000;   // quads
-const STEP = 0.5;    // comprimento de cada pedaço da faixa
-const W = 0.22;      // meia largura
+const MAXQ = 1800;   // quads
+const STEP = 0.65;   // comprimento de cada pedaço da faixa
+const W = 0.13;      // meia largura (caminho comum)
+const W_BEST = 0.19; // meia largura do melhor caminho
 
 function arrowTexture() {
   const c = document.createElement('canvas');
@@ -11,18 +17,23 @@ function arrowTexture() {
   const x = c.getContext('2d');
   const gr = x.createLinearGradient(0, 0, 0, 32);
   gr.addColorStop(0, 'rgba(255,255,255,0)');
-  gr.addColorStop(0.5, 'rgba(255,255,255,0.55)');
+  gr.addColorStop(0.5, 'rgba(255,255,255,0.28)');
   gr.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = gr;
   x.fillRect(0, 0, 64, 32);
+  // chevron duplo + bordas tracejadas: direção legível sem depender de cor
   x.fillStyle = '#fff';
-  x.beginPath();
-  x.moveTo(18, 4); x.lineTo(40, 16); x.lineTo(18, 28); x.lineTo(28, 16);
-  x.closePath();
-  x.fill();
+  for (const ox of [6, 30]) {
+    x.beginPath();
+    x.moveTo(ox, 4); x.lineTo(ox + 20, 16); x.lineTo(ox, 28); x.lineTo(ox + 9, 16);
+    x.closePath();
+    x.fill();
+  }
+  x.fillRect(0, 1, 26, 3);
+  x.fillRect(38, 28, 26, 3);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = THREE.RepeatWrapping;
-  t.magFilter = THREE.NearestFilter;
+  t.magFilter = THREE.LinearFilter;
   return t;
 }
 
@@ -44,8 +55,8 @@ export class BurialTrails {
     geo.setDrawRange(0, 0);
     this.tex = arrowTexture();
     this.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-      map: this.tex, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -4,
+      map: this.tex, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide,
+      fog: true, polygonOffset: true, polygonOffsetFactor: -4,
     }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 7;
@@ -81,7 +92,10 @@ export class BurialTrails {
     let q = 0;
     paths.forEach((p, k) => {
       const best = k === 0;
-      const cr = 1, cg = best ? 0.35 : 0.12, cb = best ? 0.15 : 0.1, amp = best ? 1 : 0.5;
+      // melhor: âmbar claro e largo; outros: azul-acinzentado e estreito
+      const cr = best ? 1 : 0.45, cg = best ? 0.72 : 0.55, cb = best ? 0.3 : 0.85;
+      const amp = (best ? 0.75 : 0.4) * (settings?.reduceEffects ? 0.8 : 1) * (settings?.colorblind ? 1.3 : 1);
+      const wHalf = best ? W_BEST : W;
       // amostra a cada STEP, colando no chão
       const pts = [];
       let d = 0;
@@ -99,7 +113,7 @@ export class BurialTrails {
         const a = pts[i - 1], b = pts[i];
         if (a.d < 1) continue;
         const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1;
-        const sx = (-dz / l) * W, sz = (dx / l) * W;
+        const sx = (-dz / l) * wHalf, sz = (dx / l) * wHalf;
         const fadeA = Math.min(1, (a.d - 1) / 2.5) * amp, fadeB = Math.min(1, (b.d - 1) / 2.5) * amp;
         const P = this.pos, o = q * 12;
         P[o] = a.x + sx; P[o + 1] = a.y; P[o + 2] = a.z + sz;
@@ -128,7 +142,7 @@ export class BurialTrails {
     const on = g.local === m && !!m.carrying;
     this.mesh.visible = on;
     if (!on) { this.next = 0; return; }
-    if (g.now >= this.next) { this.next = g.now + 0.6; this.rebuild(); }
-    this.tex.offset.x -= dt * 2.2; // setas correm em direção ao enterro
+    if (g.now >= this.next) { this.next = g.now + 0.8; this.rebuild(); }
+    if (!settings?.reduceEffects) this.tex.offset.x -= dt * 1.4; // chevrons correm devagar p/ o enterro
   }
 }

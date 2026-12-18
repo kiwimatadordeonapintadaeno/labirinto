@@ -1,4 +1,5 @@
 // Vitrine dos estilos: todos os bonecos na mesma pose, no salão da rainha.
+// O padrão do jogo é o "terror limpo"; o PS1 aqui é a prévia da qualidade retro.
 import * as THREE from 'three';
 import { AntMap, glowTexture } from './map.js';
 import { makeAnt, builders } from './models.js';
@@ -199,6 +200,7 @@ export class Showcase {
       const meshes = [];
       model.root.traverse((m) => m.isMesh && meshes.push(m));
       for (const m of meshes) {
+        if (m.userData.isBlobShadow) continue;
         m.geometry = st.lowPoly !== undefined && m.userData.origGeo.type === 'SphereGeometry' ? ICO[st.lowPoly] : m.userData.origGeo;
         m.material = convert(m.userData.baseMat, st.chars || 'standard', st, ch.role);
         if (st.outline && !m.userData.baseMat.transparent) {
@@ -223,6 +225,9 @@ export class Showcase {
         }
       }
     }
+    // retro na vitrine também desenha em 300 linhas sem suavizar
+    const retro = st.id === 'ps1';
+    this.post.setResolution(retro ? 300 : 0, retro, retro ? 0 : 4);
     this.post.set({ exposure: st.exposure ?? 1.15, ...(st.post || {}) });
   }
 

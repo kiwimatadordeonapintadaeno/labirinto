@@ -11,9 +11,20 @@ import * as THREE from 'three';
 // post: filtro de tela
 export const STYLES = [
   {
-    id: 'atual', name: 'Atual (referência)', desc: 'Como o jogo está hoje.',
+    id: 'atual', name: 'Atual (referência)', desc: 'Referência antiga, só para comparar na vitrine.',
     chars: 'standard', map: { type: 'standard', tex: true }, props: 'standard',
     hemi: [0x6a5a50, 0x1a0e08, 0.6], lamp: [0xffcf9a, 4.5, 26], fog: [0x070403, 0.037], lampScale: 1, exposure: 1.15,
+  },
+  {
+    // padrão do jogo: imagem limpa (sem pixelização/scanline), escuro legível,
+    // luz localizada dos fungos/rainha/saída e olhos acesos só nos monstros.
+    // O visual PS1 virou a qualidade "retro" nas configurações.
+    id: 'terror', name: 'Terror limpo (padrão do jogo)', desc: 'Escuro e nítido: pouca luz ambiente, fungos e rainha iluminam o caminho, olhos do monstro acesos no breu.',
+    chars: 'standard', map: { type: 'lambert', tex: true, flat: false, tint: 0xffffff }, props: 'standard',
+    pal: { sat: 1.08, light: 0.02 }, eyes: 'glow', antEyes: false, eyeColor: 0xffc84a,
+    hemi: [0x8a6a4a, 0x2a1a0e, 0.55], key: { color: 0xffd9a8, intensity: 40, pos: 'front' }, lamp: [0xffd9a8, 10, 26],
+    fog: [0x140d07, 0.042], lampScale: 1, exposure: 1.18,
+    post: { contrast: 1.1, sat: 0.96, vignette: 0.72, grain: 0.012 },
   },
   {
     id: 'cartoon', name: 'Cartoon com contorno', desc: 'Sombras em faixas, contorno preto grosso, cores fortes e olhos grandes.',
@@ -56,7 +67,7 @@ export const STYLES = [
     post: { paper: 0.55, poster: 5, edge: 0.7, edgeColor: 0x2a160a, edgeDepth: 0.08 },
   },
   {
-    id: 'ps1', name: 'Retrô de 32 bits', desc: 'Visual de console antigo: pixelado, poucas cores, bichos facetados e neblina colorida.',
+    id: 'ps1', name: 'Retrô de 32 bits (qualidade retro)', desc: 'Só na qualidade retro das configurações: 300 linhas, pixelado, poucas cores, scanline e granulado.',
     chars: 'lambert', flatShade: true, lowPoly: 1, map: { type: 'lambert', tex: true, flat: true, tint: 0x8a9078 }, props: 'lambert',
     pal: { sat: 1.45, light: 0.14 }, eyes: 'glow', antEyes: false, eyeColor: 0xffe040,
     hemi: [0xe0d8c8, 0x3a3020, 1.5], key: { color: 0xfff0d8, intensity: 35, pos: 'front' }, lamp: [0xffe4b8, 8, 28], fog: [0x2a3220, 0.04], lampScale: 0.8, exposure: 1.4,
@@ -274,7 +285,7 @@ export const EYES = {
   vespa: [0.17, 1.36, -0.72, 0.09],
   escorpiao: [0.1, 0.62, -0.7, 0.06],
 };
-const SPH = new THREE.SphereGeometry(1, 20, 14);
+const SPH = new THREE.SphereGeometry(1, 14, 10);
 
 export function makeEyes(kind, st, glowTex) {
   const [x, y, z, r0] = EYES[kind];
@@ -325,8 +336,8 @@ export function makeEyes(kind, st, glowTex) {
       m.scale.setScalar(r * 0.8);
       e.add(m);
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: col, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-      sp.scale.setScalar(r * 3.2);
-      sp.material.opacity = 0.55;
+      sp.scale.setScalar(r * 2.6);
+      sp.material.opacity = 0.4;
       e.add(sp);
     }
     g.add(e);

@@ -1,8 +1,41 @@
 // Som 100% gerado (Web Audio): ambiente do subsolo, coração, passos e efeitos.
+// Silêncio é a base: música só entra no perigo/perseguição, baixa; passos,
+// respiração e arranhões ficam em destaque. Volumes vêm de settings.js
+// (buses master/music/sfx); legendas são opcionais via `onCaption(texto, dir)`.
+import { settings, onSettings } from './settings.js';
+
 export class Sfx {
   constructor() {
     this.ctx = null;
     this.beatT = 0;
+    this.volumes = { master: settings.volMaster, music: settings.volMusic, sfx: settings.volSfx, muted: settings.muted };
+    this.onCaption = null; // (texto, direçãoRelativaRad|undefined) => void
+    this._capAt = {};
+    onSettings(() => this.applySettings());
+  }
+
+  // API de volumes: aceita o objeto de settings ou {master, music, sfx, muted}
+  setVolumes(v = {}) {
+    if ('volMaster' in v || 'volMusic' in v || 'volSfx' in v) {
+      this.volumes = { master: v.volMaster ?? this.volumes.master, music: v.volMusic ?? this.volumes.music, sfx: v.volSfx ?? this.volumes.sfx, muted: !!v.muted };
+    } else {
+      this.volumes = { ...this.volumes, ...v };
+    }
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const cl = (x) => Math.min(1, Math.max(0, Number(x) || 0));
+    this.master.gain.setTargetAtTime(this.volumes.muted ? 0 : cl(this.volumes.master), t, 0.03);
+    this.musicBus.gain.setTargetAtTime(cl(this.volumes.music), t, 0.03);
+    this.sfxBus.gain.setTargetAtTime(cl(this.volumes.sfx), t, 0.03);
+  }
+  applySettings(s = settings) { this.setVolumes(s); }
+
+  caption(text) {
+    if (!this.onCaption || !settings.captions) return;
+    const now = performance.now();
+    if (now - (this._capAt[text] || 0) < 2200) return; // sem repetir a mesma legenda
+    this._capAt[text] = now;
+    try { this.onCaption(text, this._capDir); } catch {}
   }
 
   start() {
@@ -17,8 +50,12 @@ export class Sfx {
     }
     const c = this.ctx;
     this.master = c.createGain();
-    this.master.gain.value = 0.8;
     this.master.connect(c.destination);
+    this.musicBus = c.createGain();
+    this.musicBus.connect(this.master);
+    this.sfxBus = c.createGain();
+    this.sfxBus.connect(this.master);
+    this.applySettings();
     // ruído marrom em loop -> zumbido grave de terra
     const len = c.sampleRate * 4, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
     let last = 0;
@@ -35,7 +72,7 @@ export class Sfx {
     lp.frequency.value = 160;
     const g = c.createGain();
     g.gain.value = 0; // o zumbido de terra só toca dentro da partida
-    src.connect(lp).connect(g).connect(this.master);
+    src.connect(lp).connect(g).connect(this.sfxBus);
     src.start();
     this.amb = g;
     this.playing = false;
@@ -46,7 +83,7 @@ export class Sfx {
     this.playing = on;
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.amb.gain.setTargetAtTime(on ? 0.5 : 0, t, on ? 0.6 : 0.15);
+    this.amb.gain.setTargetAtTime(on ? 0.32 : 0, t, on ? 0.6 : 0.15);
     if (this.ten) this.ten.g.gain.setTargetAtTime(0, t, 0.15);
     if (!on) this.musicOff();
   }
@@ -57,6 +94,7 @@ export class Sfx {
     if (!this.ctx) return;
     const L = this.ctx.listener, p = cam.getWorldPosition(this._p || (this._p = cam.position.clone()));
     const d = cam.getWorldDirection(this._d || (this._d = cam.position.clone()));
+    this._ear = { x: p.x, z: p.z, fx: d.x, fz: d.z };
     if (L.positionX) {
       const t = this.ctx.currentTime;
       L.positionX.setValueAtTime(p.x, t); L.positionY.setValueAtTime(p.y, t); L.positionZ.setValueAtTime(p.z, t);
@@ -87,14 +125,19 @@ export class Sfx {
       f.connect(p);
       head = f;
     }
-    p.connect(this.master);
-    const prev = this.out;
+    p.connect(this.sfxBus);
+    const prev = this.out, prevDir = this._capDir;
     this.out = head;
-    try { fn(); } finally { this.out = prev; }
+    if (this._ear) {
+      // mesma convenção do game/ui.caption: atan2(dx,dz)-yaw (frente = π)
+      const yaw = Math.atan2(-this._ear.fx, -this._ear.fz);
+      this._capDir = Math.atan2(x - this._ear.x, z - this._ear.z) - yaw;
+    }
+    try { fn(); } finally { this.out = prev; this._capDir = prevDir; }
     setTimeout(() => { try { p.disconnect(); head !== p && head.disconnect(); } catch {} }, 5000);
   }
 
-  // ---------- música tensa: sempre tocando, mais alta quanto mais perto do monstro (k 0..1) ----------
+  // ---------- música tensa: só no perigo (k 0..1), silêncio como base ----------
   // trilha da partida: batida, baixo e arpejo em lá menor; acelera e sobe conforme o monstro chega perto (k 0..1)
   tension(dt, k) {
     if (!this.ctx || !this.playing) return;
@@ -105,14 +148,15 @@ export class Sfx {
       const comp = c.createDynamicsCompressor();
       comp.threshold.value = -18;
       comp.ratio.value = 4;
-      g.connect(comp).connect(this.master);
+      g.connect(comp).connect(this.musicBus);
       this.ten = { g, k: 0, next: c.currentTime + 0.1, step: 0, bar: 0 };
     }
     const m = this.ten;
     k = Math.min(1, Math.max(0, k || 0));
     m.k = Math.max(0, m.k + (k - m.k) * Math.min(1, dt * 1.2));
     const t = c.currentTime;
-    m.g.gain.setTargetAtTime(0.16 + m.k * 0.4, t, 0.3);
+    // silêncio como base: só entra com perigo de verdade, e baixo
+    m.g.gain.setTargetAtTime(m.k < 0.22 ? 0 : (m.k - 0.22) * 0.28, t, 0.3);
     const bpm = 112 + m.k * 56;
     const st = 60 / bpm / 4; // semicolcheia
     // acordes: Lám - Fá - Dó - Sol
@@ -149,17 +193,27 @@ export class Sfx {
 
   // respiração rouca do monstro
   growl() {
-    this.noise(0.9, 170, 0.35, 2.5);
-    this.tone(64, 0.9, 'sawtooth', 0.16, -18);
-    this.noise(0.6, 420, 0.12, 4, 0.5);
+    this.caption('[respiração do monstro]');
+    this.noise(0.9, 170, 0.45, 2.5);
+    this.tone(64, 0.9, 'sawtooth', 0.2, -18);
+    this.noise(0.6, 420, 0.16, 4, 0.5);
+  }
+  // antecipação audível do bote: dá tempo de deslizar/fugir
+  lungeWarn() {
+    this.caption('[o monstro vai dar o bote]');
+    this.noise(0.35, 500, 0.3, 1.2);
+    this.tone(180, 0.35, 'sawtooth', 0.16, 320);
+    this.noise(0.2, 1600, 0.14, 3, 0.18);
   }
   // arranhando a terra do outro lado da parede
   scratch() {
-    for (let i = 0; i < 7; i++) this.noise(0.08 + Math.random() * 0.08, 700 + Math.random() * 900, 0.16, 3, i * 0.13 + Math.random() * 0.05);
+    this.caption('[arranhões]');
+    for (let i = 0; i < 7; i++) this.noise(0.08 + Math.random() * 0.08, 700 + Math.random() * 900, 0.22, 3, i * 0.13 + Math.random() * 0.05);
     this.noise(1.2, 1600, 0.06, 1, 0.5);
   }
   // grito de uma formiga sendo pega
   antScream() {
+    this.caption('[grito de formiga]');
     this.tone(1700, 0.55, 'sawtooth', 0.22, -700);
     this.tone(2300, 0.45, 'square', 0.1, -1100, 0.05);
     this.noise(0.6, 2900, 0.25, 1.2);
@@ -182,7 +236,7 @@ export class Sfx {
     o.frequency.setValueAtTime(freq, t);
     if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t + dur);
     this.env(g, t, 0.005, vol, dur);
-    o.connect(g).connect(this.out || this.master);
+    o.connect(g).connect(this.out || this.sfxBus || this.master);
     o.start(t);
     o.stop(t + dur + 0.05);
   }
@@ -198,7 +252,7 @@ export class Sfx {
     f.Q.value = q;
     const g = c.createGain();
     this.env(g, t, 0.004, vol, dur);
-    s.connect(f).connect(g).connect(this.out || this.master);
+    s.connect(f).connect(g).connect(this.out || this.sfxBus || this.master);
     s.start(t, Math.random() * 3);
     s.stop(t + dur + 0.05);
   }
@@ -228,7 +282,7 @@ export class Sfx {
       const lp = c.createBiquadFilter();
       lp.type = 'lowpass';
       lp.frequency.value = 900;
-      g.connect(lp).connect(this.master);
+      g.connect(lp).connect(this.musicBus);
       for (const [f, type] of [[55, 'sawtooth'], [58.3, 'sawtooth'], [110, 'triangle'], [164.8, 'triangle'], [233.1, 'sine']]) {
         const o = c.createOscillator();
         o.type = type;
@@ -242,16 +296,19 @@ export class Sfx {
     }
     const m = this.mus;
     m.k += (k - m.k) * Math.min(1, dt * (k > m.k ? 3 : 0.6));
-    m.g.gain.setTargetAtTime(m.k * 0.1, c.currentTime, 0.1);
+    m.g.gain.setTargetAtTime(m.k < 0.3 ? 0 : (m.k - 0.3) * 0.12, c.currentTime, 0.1);
     m.lp.frequency.setTargetAtTime(400 + m.k * 2200, c.currentTime, 0.2);
-    if (m.k < 0.15) return;
+    if (m.k < 0.3) return;
     m.beatT -= dt;
     if (m.beatT <= 0) {
       m.beatT = 60 / (100 + m.k * 70) / 2;
       m.n++;
+      const prev = this.out;
+      this.out = m.g;
       if (m.n % 2) this.noise(0.12, 90, 0.25 * m.k, 0.8);
       else this.noise(0.05, 4500, 0.06 * m.k, 3);
       if (m.n % 8 === 0) this.tone(m.n % 16 ? 233 : 247, 0.5, 'sawtooth', 0.05 * m.k, -20);
+      this.out = prev;
     }
   }
 
@@ -289,6 +346,7 @@ export class Sfx {
 
   // susto: grito estridente
   scream() {
+    this.caption('[grito do monstro]');
     this.tone(1400, 0.7, 'sawtooth', 0.4, -900);
     this.tone(1900, 0.6, 'square', 0.25, -1300);
     this.noise(0.9, 2400, 0.6, 0.6);
@@ -296,8 +354,8 @@ export class Sfx {
   }
 
   step(monster) {
-    if (monster) this.noise(0.09, 300 + Math.random() * 120, 0.22, 2);
-    else this.noise(0.04, 2400 + Math.random() * 800, 0.05, 4);
+    if (monster) { this.caption('[passos pesados]'); this.noise(0.09, 300 + Math.random() * 120, 0.34, 2); }
+    else this.noise(0.04, 2400 + Math.random() * 800, 0.06, 4);
   }
   collectTick() { this.tone(900 + Math.random() * 200, 0.05, 'triangle', 0.04); }
   collect() {

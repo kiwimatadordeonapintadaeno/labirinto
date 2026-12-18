@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 import { rng, noise3, fbm, clamp, canvas } from './util.js';
 import { makeAnt } from './models.js';
-import { THEMES, pickTheme, themeDecor } from './themes.js';
+import { THEMES, pickTheme, themeDecor, qualityDensity } from './themes.js';
+import { settings } from './settings.js';
 
 export const SIZE = 64;              // largura do mapa (m)
 export const TOP = 20;               // altura do mapa (m)
@@ -15,7 +16,7 @@ const NX = SIZE / H + 1, NY = TOP / H + 1, NZ = NX;
 const SY = NX, SZ = NX * NY, CELLS = NX * NY * NZ;
 export const LEVELS = [1.5, 7, 12.5]; // altura do chão de cada andar
 export const LEVEL_NAMES = ['andar de baixo', 'andar do meio', 'andar de cima'];
-const TR = 1.55;                     // raio dos túneis
+const TR = 1.47;                     // raio dos túneis comuns (menos "catedral"; monstro grande ainda passa, verificado na geração)
 const NARROW_R = 0.74;               // raio das tocas (formiga e monstro pequeno)
 const CRACK_R = 0.55;                // raio das frestas (só formiga)
 export const STEP_UP = 0.45, STEP_DOWN = 0.6;
@@ -74,7 +75,7 @@ export class AntMap {
     const roomCount = [4, 5, 4], juncCount = [6, 6, 5];
     for (let L = 0; L < 3; L++) {
       for (let t = 0, n = 0; n < roomCount[L] && t < 3000; t++) {
-        const r = 3.1 + R() * 1.7, h = 3.3 + R() * 1.0;
+        const r = 3.1 + R() * 1.7, h = 2.9 + R() * 0.9;
         const x = R() * SIZE, z = R() * SIZE;
         if (!inBounds(x, z, r) || !awayHall(x, z, r, L)) continue;
         if (rooms.some((o) => o.level === L && Math.hypot(o.x - x, o.z - z) < o.r + r + 4.5)) continue;
@@ -82,7 +83,7 @@ export class AntMap {
         n++;
       }
       for (let t = 0, n = 0; n < juncCount[L] && t < 3000; t++) {
-        const r = 1.9, h = 3;
+        const r = 1.9, h = 2.6;
         const x = R() * SIZE, z = R() * SIZE;
         if (!inBounds(x, z, r) || !awayHall(x, z, r, L)) continue;
         if (rooms.some((o) => o.level === L && Math.hypot(o.x - x, o.z - z) < o.r + r + 4)) continue;
@@ -120,10 +121,20 @@ export class AntMap {
         inT.push(best.b);
         edges.push([best.a, best.b]);
       }
-      for (let k = 0, t = 0; k < 3 && t < 300; t++) {
-        const a = list[(R() * list.length) | 0], b = list[(R() * list.length) | 0];
-        if (a === b || has(a, b) || crossesHall(a, b) || d2(a, b) > 24) continue;
+      // 6-8 laços extras por andar: perseguição com volta, menos beco sem saída
+      const wantLoops = 6 + ((R() * 3) | 0);
+      const degree = new Map(list.map((o) => [o, 0]));
+      for (const [a, b] of edges) if (degree.has(a) && degree.has(b)) { degree.set(a, degree.get(a) + 1); degree.set(b, degree.get(b) + 1); }
+      for (let k = 0, t = 0; k < wantLoops && t < 900; t++) {
+        // metade das vezes parte do nó menos conectado (mata becos)
+        let a = list[(R() * list.length) | 0];
+        if (R() < 0.5) for (const o of list) if (degree.get(o) < degree.get(a)) a = o;
+        const b = list[(R() * list.length) | 0];
+        const d = d2(a, b);
+        if (a === b || has(a, b) || crossesHall(a, b) || d < 7 || d > 26) continue;
         edges.push([a, b]);
+        degree.set(a, degree.get(a) + 1);
+        degree.set(b, degree.get(b) + 1);
         k++;
       }
     }
@@ -149,27 +160,45 @@ export class AntMap {
     // papéis das câmaras
     const big = rooms.filter((o) => o.kind === 'room');
     const L0 = big.filter((o) => o.level === 0), L2 = big.filter((o) => o.level === 2);
-    this.spawnRoom = L0[(R() * L0.length) | 0];
+    // nascimento das formigas: câmara espaçosa do andar de baixo (cabem
+    // espalhadas, sem nascer grudadas umas nas outras)
+    this.spawnRoom = L0.slice().sort((a, b) => (b.r + R() * 0.8) - (a.r + R() * 0.8))[0];
+    if (this.spawnRoom.r < 3.9) {
+      this.spawnRoom.r = 3.9;
+      this.carveRoom(this.spawnRoom, R);
+    }
     const score = (o, p) => Math.hypot(o.x - p.x, o.z - p.z) + Math.abs(o.level - p.level) * 12;
     this.monsterRoom = big.filter((o) => o.level > 0).sort((a, b) => score(b, this.spawnRoom) - score(a, this.spawnRoom))[0];
-    this.exitRoom = L2.filter((o) => o !== this.monsterRoom).sort((a, b) => Math.min(score(b, this.spawnRoom), score(b, this.monsterRoom)) - Math.min(score(a, this.spawnRoom), score(a, this.monsterRoom)))[0];
+    // saída principal: longe do nascimento e do monstro, com jitter da seed
+    // (não é sempre a câmara mais distante: menos previsível entre partidas)
+    this.exitRoom = L2.filter((o) => o !== this.monsterRoom)
+      .sort((a, b) => (Math.min(score(b, this.spawnRoom), score(b, this.monsterRoom)) + R() * 14) - (Math.min(score(a, this.spawnRoom), score(a, this.monsterRoom)) + R() * 14))[0];
     this.spawnRoom.role = 'spawn';
     this.monsterRoom.role = 'monster';
     this.exitRoom.role = 'exit';
-    // segunda saída: no andar de cima, o mais longe possível da primeira
+    // segunda saída: andar de cima, longe da primeira (com jitter)
     const ex2 = rooms
       .filter((o) => o.level === 2 && !o.role && o.kind !== 'balcony')
-      .sort((a, b) => d2(b, this.exitRoom) - d2(a, this.exitRoom))[0];
+      .sort((a, b) => (d2(b, this.exitRoom) + R() * 12) - (d2(a, this.exitRoom) + R() * 12))[0];
     if (ex2) ex2.role = 'exit';
     this.exitRooms = [this.exitRoom, ex2].filter(Boolean);
-    this.exits = this.exitRooms.map((o) => ({ x: o.x, y: o.f, z: o.z }));
+    // ponto da saída fora do centro da câmara (varia por seed, dentro da sala)
+    const offPoint = (o, maxOff) => {
+      const a = R() * Math.PI * 2, d = R() * Math.min(maxOff, Math.max(0, o.r - 1.6));
+      return { x: o.x + Math.cos(a) * d, y: o.f, z: o.z + Math.sin(a) * d, room: o };
+    };
+    this.exits = this.exitRooms.map((o) => offPoint(o, 1.4));
     this.exit = this.exits[0];
     // chaminés até a superfície
-    for (const ex of this.exitRooms) this.carveCaps(this.base, ex.x, ex.f + 1, ex.z, ex.x, TOP + 3, ex.z, 1.5, null, null);
-    // escotilha: num salão dos andares de baixo, longe do começo
-    const hc = rooms.filter((o) => o.level < 2 && o.kind === 'room' && !o.role && o !== hall).sort((a, b) => d2(b, this.spawnRoom) - d2(a, this.spawnRoom));
-    const ho = hc[Math.min(hc.length - 1, (R() * 2) | 0)] || this.spawnRoom;
-    this.hatch = { x: ho.x, y: ho.f, z: ho.z };
+    for (const ex of this.exits) this.carveCaps(this.base, ex.x, ex.y + 1, ex.z, ex.x, TOP + 3, ex.z, 1.5, null, null);
+    // escotilha: câmara dos andares de baixo/meio longe do começo, andar e
+    // posição variam por seed (antes era quase sempre a mais distante)
+    const hc = rooms.filter((o) => o.level < 2 && o.kind === 'room' && !o.role && o !== hall)
+      .sort((a, b) => (d2(b, this.spawnRoom) + R() * 16) - (d2(a, this.spawnRoom) + R() * 16));
+    const ho = hc[0] || this.spawnRoom;
+    ho.role = ho.role || 'hatch';
+    const hp = offPoint(ho, 1.2);
+    this.hatch = { x: hp.x, y: ho.f, z: hp.z, room: ho };
 
     // câmaras marcantes
     hall.landmark = 'rainha';
@@ -227,6 +256,7 @@ export class AntMap {
     this.makeShortcuts(R);
     // ninguém pode nascer longe de tudo
     this.reach = this.flood(this.nearestNode(this.spawnRoom.x, this.spawnRoom.f, this.spawnRoom.z, 'mon'), true);
+    this.makeSpawnPoints(R);
   }
 
   makeNoise() {
@@ -716,7 +746,29 @@ export class AntMap {
     return seen;
   }
 
-  randomPoint(R = Math.random) {
+  // pontos de nascimento prontos p/ o gameplay: formigas espalhadas em anel
+  // na câmara inicial, monstro longe (na câmara dele). Retrocompatível:
+  // spawnRoom/monsterRoom continuam existindo.
+  makeSpawnPoints(R) {
+    const sp = this.spawnRoom, pts = [];
+    const a0 = R() * Math.PI * 2;
+    for (let i = 0; i < 8; i++) {
+      const a = a0 + (i / 8) * Math.PI * 2;
+      const rr = i % 2 ? 2.5 : 1.5;
+      const x = sp.x + Math.cos(a) * rr, z = sp.z + Math.sin(a) * rr;
+      const y = this.floorNear(x, z, sp.f + 0.4, 0.9, 1.4);
+      pts.push({ x, y: y ?? sp.f, z, yaw: a + Math.PI / 2 });
+    }
+    this.antSpawnPoints = pts;
+    this.spawnPoints = pts;
+    const ms = this.monsterRoom;
+    const my = this.floorNear(ms.x, ms.z, ms.f + 0.4, 0.9, 1.4);
+    this.monsterSpawn = { x: ms.x, y: my ?? ms.f, z: ms.z };
+    this.spawn = { ants: pts, monster: this.monsterSpawn };
+    return pts;
+  }
+
+  randomPoint(R = this.R) {
     for (let t = 0; t < 400; t++) {
       const n = this.nodes[(R() * this.nodes.length) | 0];
       if (n.mon && !n.narrow && (!this.reach || this.reach[n.i])) return { x: n.x, y: n.y, z: n.z };
@@ -730,9 +782,14 @@ export class AntMap {
     const s = this.nearestNode(a.x, a.y, a.z, cls), g = this.nearestNode(b.x, b.y, b.z, cls);
     if (!s || !g) return null;
     const nodes = this.nodes, N = nodes.length;
-    const cost = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+    // buffers reutilizados entre chamadas (A* roda toda hora; sem GC por busca)
+    if (!this._astar || this._astar.cost.length < N) {
+      this._astar = { cost: new Float32Array(N), came: new Int32Array(N), closed: new Uint8Array(N), heap: new Heap() };
+    }
+    const cost = this._astar.cost.fill(Infinity), came = this._astar.came.fill(-1), closed = this._astar.closed.fill(0);
     const h = (n) => Math.hypot(n.x - g.x, n.z - g.z, (n.y - g.y) * 1.3);
-    const heap = new Heap();
+    const heap = this._astar.heap;
+    heap.k.length = 0; heap.v.length = 0;
     cost[s.i] = 0;
     heap.push(h(s), s.i);
     let found = false, iter = 0;
@@ -854,6 +911,8 @@ export class AntMap {
     const nv = pos.length / 3;
     const position = new Float32Array(pos), normal = new Float32Array(nv * 3), color = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
     const roots = this.solids.filter((s) => s.kind === 'root' || s.kind === 'pillar');
+    const rootCol = new THREE.Color(this.theme.root);
+    const rootRGB = [rootCol.r * 1.6, rootCol.g * 1.6, rootCol.b * 1.6];
     for (let k = 0; k < nv; k++) {
       const x = position[k * 3], y = position[k * 3 + 1], z = position[k * 3 + 2];
       const g = this.grad(x, y, z, 0.25);
@@ -883,8 +942,7 @@ export class AntMap {
       }
       for (const s of roots) {
         if (segDist3(x, y, z, s) < s.r + 0.35) {
-          const rc = new THREE.Color(this.theme.root);
-          const k2 = s.kind === 'root' ? [rc.r * 1.6, rc.g * 1.6, rc.b * 1.6] : [0.3, 0.2, 0.14];
+          const k2 = s.kind === 'root' ? rootRGB : [0.3, 0.2, 0.14];
           r = k2[0] * (0.8 + n * 0.5); gg = k2[1] * (0.8 + n * 0.5); bl = k2[2] * (0.8 + n * 0.5);
         }
       }
@@ -917,8 +975,13 @@ export class AntMap {
     return out;
   }
 
-  decorate(scene) {
+  decorate(scene, opts = {}) {
     const R = rng(this.seed + 77);
+    // densidade de decoração e orçamento de luzes pela qualidade
+    const q = opts.quality || settings?.quality || 'med';
+    const density = (opts.density ?? qualityDensity()) * (this.theme.decorDensity ?? 1);
+    this._lightBudget = q === 'low' ? 4 : q === 'retro' ? 5 : q === 'high' ? 10 : 7;
+    this._lightsUsed = 0;
     const dummy = new THREE.Object3D();
     const nodes = this.nodes;
     const glowTex = glowTexture();
@@ -930,6 +993,7 @@ export class AntMap {
       return sp;
     };
     const inst = (geo, mat, max, fill) => {
+      max = Math.max(1, Math.round(max * density));
       const im = new THREE.InstancedMesh(geo, mat, max);
       let n = 0;
       fill((m) => { if (n < max) im.setMatrixAt(n++, m); });
@@ -942,7 +1006,7 @@ export class AntMap {
     const rootGeo = new THREE.CylinderGeometry(0.012, 0.05, 1, 5);
     rootGeo.translate(0, -0.5, 0);
     inst(rootGeo, new THREE.MeshStandardMaterial({ color: this.theme.root, roughness: 1 }), 320, (put) => {
-      for (let t = 0; t < 3000; t++) {
+      for (let t = 0, T = Math.round(3000 * density); t < T; t++) {
         const n = nodes[(R() * nodes.length) | 0];
         const x = n.x + (R() - 0.5), z = n.z + (R() - 0.5);
         const c = this.ceilAbove(x, n.y, z);
@@ -957,7 +1021,7 @@ export class AntMap {
 
     // pedrinhas perto das paredes
     inst(new THREE.IcosahedronGeometry(0.09, 0), new THREE.MeshStandardMaterial({ color: this.theme.rock, roughness: 0.9, flatShading: true }), 500, (put) => {
-      for (let t = 0; t < 6000; t++) {
+      for (let t = 0, T = Math.round(6000 * density); t < T; t++) {
         const n = nodes[(R() * nodes.length) | 0];
         const x = n.x + (R() - 0.5), z = n.z + (R() - 0.5);
         const y = this.floorNear(x, z, n.y);
@@ -985,7 +1049,8 @@ export class AntMap {
     const caps = [], stems = [];
     for (const c of clusters) {
       this.fungusSpots.push({ x: c.x, y: c.y, z: c.z });
-      for (let m = 0; m < c.n; m++) {
+      const fn = Math.round(c.n * (this.theme.fungusDensity ?? 1) * (0.45 + 0.55 * density));
+      for (let m = 0; m < fn; m++) {
         const x = c.x + (R() - 0.5) * 2.2, z = c.z + (R() - 0.5) * 2.2;
         const y = this.floorNear(x, z, c.y);
         if (y === null) continue;
@@ -1004,15 +1069,21 @@ export class AntMap {
     }
     inst(capGeo, new THREE.MeshStandardMaterial({ color: this.theme.glow, emissive: this.theme.glow, emissiveIntensity: 0.9, roughness: 0.5 }), caps.length || 1, (put) => caps.forEach(put));
     inst(stemGeo, new THREE.MeshStandardMaterial({ color: 0xcfe8d8, emissive: 0x1a5a48, roughness: 0.8 }), stems.length || 1, (put) => stems.forEach(put));
-    if (garden) this.light(scene, this.theme.glow, 9, 14, garden.x, garden.f + 2.2, garden.z);
+    if (garden) this.light(scene, this.theme.glow, 9 * (this.theme.fungusLight ?? 1), 14, garden.x, garden.f + 2.2, garden.z);
     // fungos espalhados também iluminam um pouco
     for (const c of clusters.filter((c) => !c.big).slice(0, 1)) this.light(scene, this.theme.glow, 4, 8, c.x, c.y + 0.6, c.z);
-    themeDecor(this, scene, R, this.theme, glow);
+    // saída: claridade localizada descendo a chaminé (dá p/ ler de longe)
+    for (const ex of this.exits || []) {
+      glow(ex.x, ex.y + 1.6, ex.z, 0xffeec4, 3.2, 0.3);
+      this.light(scene, 0xffe2ae, 6, 11, ex.x, ex.y + 2.4, ex.z);
+    }
+    if (this.hatch) glow(this.hatch.x, this.hatch.y + 0.8, this.hatch.z, 0xffb04a, 1.8, 0.22);
+    themeDecor(this, scene, R, this.theme, glow, density);
 
-    // trilha de feromônio nas passagens estreitas
-    const dotGeo = new THREE.CircleGeometry(0.07, 8);
+    // frestas (só formiga): triangulinhos violeta discretos — forma, não só cor
+    const dotGeo = new THREE.CircleGeometry(0.07, 3);
     dotGeo.rotateX(-Math.PI / 2);
-    inst(dotGeo, new THREE.MeshBasicMaterial({ color: 0xc9a2ff, transparent: true, opacity: 0.85 }), 700, (put) => {
+    inst(dotGeo, new THREE.MeshBasicMaterial({ color: 0x9a7ad8, transparent: true, opacity: settings?.colorblind ? 0.8 : 0.5 }), 700, (put) => {
       for (const n of nodes) {
         if (!n.narrow) continue;
         for (let k = 0; k < 4; k++) {
@@ -1029,8 +1100,10 @@ export class AntMap {
       }
     });
 
-    // tocas (formiga e monstro pequeno): trilha cor de âmbar
-    inst(dotGeo, new THREE.MeshBasicMaterial({ color: 0xffb04a, transparent: true, opacity: 0.8 }), 500, (put) => {
+    // tocas (formiga e monstro pequeno): anéis âmbar — forma diferente da fresta
+    const ringGeo = new THREE.RingGeometry(0.045, 0.085, 10);
+    ringGeo.rotateX(-Math.PI / 2);
+    inst(ringGeo, new THREE.MeshBasicMaterial({ color: 0xd89a3a, transparent: true, opacity: settings?.colorblind ? 0.85 : 0.55, side: THREE.DoubleSide }), 500, (put) => {
       for (const n of nodes) {
         if (!n.chain || n.narrow) continue;
         for (let k = 0; k < 3; k++) {
@@ -1064,7 +1137,7 @@ export class AntMap {
           }
         }
       }
-      for (let t = 0; t < 2000; t++) {
+      for (let t = 0, T = Math.round(2000 * density); t < T; t++) {
         const n = nodes[(R() * nodes.length) | 0];
         if (R() > 0.1) continue;
         dummy.position.set(n.x + (R() - 0.5), n.y + 0.015, n.z + (R() - 0.5));
@@ -1101,15 +1174,23 @@ export class AntMap {
         this.water = { x: o.x, z: o.z, r: o.r * 0.7, y: o.f + 0.12 };
         this.light(scene, 0x4a8cff, 7, 13, o.x, o.f + 2.5, o.z);
         for (let k = 0; k < 6; k++) glow(o.x + (R() - 0.5) * o.r, o.f + 0.2, o.z + (R() - 0.5) * o.r, 0x6aa8ff, 1.2, 0.2);
+        const dropM = new THREE.MeshStandardMaterial({ color: 0x7ab8e8, roughness: 0.05, transparent: true, opacity: 0.5 });
+        for (let k = 0; k < 3; k++) {
+          const a = R() * Math.PI * 2, dr = new THREE.Mesh(new THREE.SphereGeometry(0.32 + R() * 0.2, 12, 9), dropM);
+          dr.scale.y = 0.82;
+          dr.position.set(o.x + Math.cos(a) * o.r * 0.78, o.f + 0.28, o.z + Math.sin(a) * o.r * 0.78);
+          dr.userData.noLook = true;
+          scene.add(dr);
+        }
       }
       if (o.landmark === 'bercario') {
         const grub = new THREE.SphereGeometry(1, 12, 8);
-        const gm = new THREE.MeshStandardMaterial({ color: 0xf2e6c8, roughness: 0.6, emissive: 0x3a2a10, emissiveIntensity: 0.4 });
+        const gm = new THREE.MeshStandardMaterial({ color: 0xf2e6c8, roughness: 0.6, emissive: 0x5a3c14, emissiveIntensity: 0.55 });
         inst(grub, gm, 40, (put) => {
           for (const p of this.floorPoints(o, 40, R)) {
             dummy.position.set(p.x, p.y + 0.08, p.z);
             dummy.rotation.set(0, R() * 6, (R() - 0.5) * 0.4);
-            dummy.scale.set(0.09, 0.08, 0.2);
+            dummy.scale.set(0.13, 0.11, 0.28);
             dummy.updateMatrix();
             put(dummy.matrix);
           }
@@ -1126,19 +1207,115 @@ export class AntMap {
         shell.position.set(sh.x, o.f - 0.15, sh.z);
         shell.rotation.y = R() * 6;
         scene.add(shell);
+        // cabeça, linha entre as asas e barriga clara: lê como besouro morto
+        const headM = new THREE.Mesh(new THREE.SphereGeometry(sh.r * 0.42, 12, 8), shell.material);
+        headM.scale.set(1, 0.7, 0.8);
+        headM.position.set(sh.x + Math.sin(shell.rotation.y) * sh.r * 1.45, o.f + 0.18, sh.z + Math.cos(shell.rotation.y) * sh.r * 1.45);
+        scene.add(headM);
+        const seam = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, sh.r * 2.2), new THREE.MeshStandardMaterial({ color: 0x05080a, roughness: 0.6 }));
+        seam.position.set(sh.x, o.f + sh.r * 0.72, sh.z);
+        seam.rotation.y = shell.rotation.y;
+        scene.add(seam);
         const legM = new THREE.MeshStandardMaterial({ color: 0x111814, roughness: 0.4, metalness: 0.4 });
         for (let k = 0; k < 6; k++) {
           const a = shell.rotation.y + (k < 3 ? 0 : Math.PI) + (k % 3 - 1) * 0.6;
-          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.03, 1.6, 6), legM);
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.04, 1.7, 6), legM);
           leg.position.set(sh.x + Math.cos(a) * (sh.r + 0.4), o.f + 0.5, sh.z + Math.sin(a) * (sh.r + 0.4));
           leg.rotation.set(Math.cos(a) * 0.9, 0, -Math.sin(a) * 0.9);
           scene.add(leg);
         }
       }
     }
+    // objetos gigantes de escala de inseto perto dos marcos
+    this.giantProps(scene, R, density);
+  }
+
+  // escala de inseto: objetos humanos gigantes, poucos e perto de marcos.
+  // Decorativos encostados na parede/chão: não bloqueiam rota nem colisão.
+  giantProps(scene, R, density) {
+    const leafM = new THREE.MeshStandardMaterial({ color: 0x3d6626, roughness: 0.75, side: THREE.DoubleSide });
+    const dropM = new THREE.MeshStandardMaterial({ color: 0x7ab8e8, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.55 });
+    const sandM = new THREE.MeshStandardMaterial({ color: 0xb89a68, roughness: 1, flatShading: true });
+    const rootM = new THREE.MeshStandardMaterial({ color: this.theme.root, roughness: 1 });
+    const capM = new THREE.MeshStandardMaterial({ color: 0xb8281c, roughness: 0.35, metalness: 0.55 });
+    const coinM = new THREE.MeshStandardMaterial({ color: 0xd8a828, roughness: 0.25, metalness: 0.85 });
+    const woodM = new THREE.MeshStandardMaterial({ color: 0xd8b888, roughness: 0.85 });
+    const kinds = ['leaf', 'drop', 'sand', 'root', 'cap', 'coin', 'match', 'leaf', 'sand', 'drop'];
+    // embaralha com a seed e corta pela qualidade
+    for (let i = kinds.length - 1; i > 0; i--) { const j = (R() * (i + 1)) | 0; [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
+    const want = Math.max(4, Math.round(kinds.length * (0.5 + 0.5 * density)));
+    const spots = [];
+    const anchors = [this.spawnRoom, this.hall, ...(this.landmarks || []), ...this.rooms.filter((o) => o.kind === 'room')];
+    for (const o of anchors) {
+      if (spots.length >= want) break;
+      for (let t = 0; t < 14; t++) {
+        const a = R() * Math.PI * 2, d = o.r * (0.55 + R() * 0.25);
+        const x = o.x + Math.cos(a) * d, z = o.z + Math.sin(a) * d;
+        const y = this.floorNear(x, z, o.f + 0.4, 0.9, 1.4);
+        if (y === null || this.field(x, y + 0.8, z) < 0.45) continue;
+        if (spots.some((p) => Math.hypot(p.x - x, p.z - z) < 7)) continue;
+        spots.push({ x, y, z, a, room: o });
+        break;
+      }
+    }
+    spots.forEach((p, i) => {
+      const kind = kinds[i % kinds.length];
+      const g = new THREE.Group();
+      g.position.set(p.x, p.y, p.z);
+      g.rotation.y = R() * Math.PI * 2;
+      const add = (geo, mat, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.set(rx, ry, rz);
+        m.userData.noLook = true;
+        g.add(m);
+        return m;
+      };
+      const SPH = new THREE.SphereGeometry(1, 14, 10);
+      if (kind === 'leaf') {
+        // folha caída gigante (ponte/tapete): duas metades com vinco no meio
+        const geo = new THREE.CircleGeometry(1, 10);
+        add(geo, leafM, -0.55, 0.1, 0, 1.15, 1.7, 1, -Math.PI / 2, 0, 0.18);
+        add(geo, leafM, 0.55, 0.1, 0, 1.15, 1.7, 1, -Math.PI / 2, 0, -0.18);
+        add(new THREE.CylinderGeometry(0.035, 0.05, 2.6, 5), rootM, 0, 0.06, 0, 1, 1, 1, Math.PI / 2);
+      } else if (kind === 'drop') {
+        add(SPH, dropM, 0, 0.42, 0, 0.55, 0.48, 0.55);
+        add(SPH, new THREE.MeshBasicMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.7 }), -0.18, 0.72, -0.3, 0.1, 0.07, 0.05);
+      } else if (kind === 'sand') {
+        const geo = new THREE.IcosahedronGeometry(1, 0);
+        add(geo, sandM, 0, 0.3, 0, 0.55, 0.42, 0.5, R(), R() * 3, 0);
+        add(geo, sandM, 0.55, 0.16, 0.3, 0.3, 0.24, 0.28, R(), R() * 3, 0);
+        add(geo, sandM, -0.5, 0.12, 0.35, 0.22, 0.18, 0.2, R(), R() * 3, 0);
+      } else if (kind === 'root') {
+        // raiz grossa descendo pela parede da câmara
+        add(new THREE.CylinderGeometry(0.2, 0.3, 3.4, 7), rootM, 0, 1.4, 0, 1, 1, 1, 0.5, 0, 0.35);
+        add(new THREE.CylinderGeometry(0.08, 0.14, 1.6, 6), rootM, 0.5, 0.7, 0.2, 1, 1, 1, -0.4, 0, -0.7);
+      } else if (kind === 'cap') {
+        add(new THREE.CylinderGeometry(0.62, 0.68, 0.2, 18), capM, 0, 0.1, 0, 1, 1, 1);
+        add(new THREE.TorusGeometry(0.62, 0.05, 6, 20), capM, 0, 0.2, 0, 1, 1, 1, Math.PI / 2);
+        add(new THREE.CircleGeometry(0.5, 18), new THREE.MeshStandardMaterial({ color: 0xf0e6d0, roughness: 0.5 }), 0, 0.205, 0, 1, 1, 1, -Math.PI / 2);
+      } else if (kind === 'coin') {
+        add(new THREE.CylinderGeometry(0.55, 0.55, 0.07, 20), coinM, 0, 0.28, 0, 1, 1, 1, 0.9, 0, 0.25);
+        add(new THREE.TorusGeometry(0.4, 0.03, 6, 20), coinM, 0, 0.28, 0.02, 1, 1, 1, 0.9, 0, 0.25);
+      } else { // match: palito de fósforo encostado
+        add(new THREE.BoxGeometry(0.14, 0.14, 2.4), woodM, 0, 0.35, 0, 1, 1, 1, 0.32);
+        add(SPH, new THREE.MeshStandardMaterial({ color: 0xa81810, roughness: 0.5 }), 0, 0.72, -1.12, 0.16, 0.18, 0.22);
+      }
+      g.traverse((o) => { o.userData.noLook = true; });
+      scene.add(g);
+    });
+    return spots.length;
   }
 
   light(scene, color, intensity, range, x, y, z) {
+    // orçamento de luzes por qualidade: estourou, fica só o brilho (sprite)
+    if (this._lightBudget !== undefined && this._lightsUsed >= this._lightBudget) {
+      const sp0 = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }));
+      sp0.position.set(x, y, z);
+      sp0.scale.set(2.6, 2.6, 2.6);
+      scene.add(sp0);
+      return sp0;
+    }
+    this._lightsUsed = (this._lightsUsed || 0) + 1;
     const l = new THREE.PointLight(color, intensity, range, 1.4);
     l.position.set(x, y, z);
     scene.add(l);
@@ -1205,7 +1382,9 @@ function shuffle(a, R) {
   return a;
 }
 
+let _dirt;
 export function dirtTexture() {
+  if (_dirt) return _dirt;
   const R = rng(1234);
   const c = canvas(256, 256, (g, w, h) => {
     g.fillStyle = '#8a8a8a';
@@ -1232,7 +1411,7 @@ export function dirtTexture() {
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  return (_dirt = t);
 }
 
 let _glow;

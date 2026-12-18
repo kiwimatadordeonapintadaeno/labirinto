@@ -1,4 +1,6 @@
-// A partida: entidades, regras, habilidades dos monstros, ovos, enterro/resgate, saída e câmera.
+// A partida: 5 formigas x 1 monstro, 4 ovos para a rainha, maioria escapada vence.
+// Segurar é a regra (apertar repetido não acelera nada); sem revelação global, sem x-ray de ovo,
+// sem bônus escondidos. Simulação em passo fixo de 1/60 com RNG semeado.
 //
 // Estados da formiga:
 //   ok -> hurt (1 golpe) -> down (2º golpe, caída) -> carried (monstro carregando)
@@ -8,11 +10,11 @@ import * as THREE from 'three';
 import { AntMap, TOP, LANDMARKS, LEVEL_NAMES, glowTexture } from './map.js';
 import { makeAnt, makeCocoon, makeWallMound, builders, makeViewmodel, animateViewmodel, setXray, setAlpha } from './models.js';
 import {
-  MON_SPRINT, PING_EVERY, PING_TIME, MISS_CD, LUNGE_RANGE, LUNGE_SPEED, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME,
+  MON_SPRINT, MISS_CD, LUNGE_RANGE, LUNGE_SPEED, LUNGE_WINDUP, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME, BREAK_CD,
   ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, ANT_COUNT, MONSTERS,
-  BURY_TIME, MAX_BURIALS, WIGGLE_PRESS, WIGGLE_DECAY, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
+  BURY_TIME, MAX_BURIALS, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
-  ITEMS, ITEM_COUNT, SAP_SLOW, SAP_TIME, SPORE_STUN, HIDES, HIDE_REACH, SEARCH_MISS_CD, LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN, BREAK_CD,
+  ITEMS, ITEM_COUNT, SAP_SLOW, SAP_TIME, SPORE_STUN, HIDES, HIDE_REACH, SEARCH_MISS_CD, LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN,
   EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, HATCH_REACH,
 } from './config.js';
 import { AntBot, MonsterBot } from './ai.js';
@@ -23,13 +25,19 @@ import { BurialTrails } from './trails.js';
 import { Ambience } from './themes.js';
 import { Juice, Burst } from './juice.js';
 
-// deslizar, ovo pesado e fúria do monstro
-const SLIDE = { time: 0.6, cd: 2.2, mult: 1.75, cost: 0.8 };
+// deslizar (sem invulnerabilidade: só sai do cone), ovo na mão e ovo dourado pesado
+const SLIDE = { time: 0.5, cd: 3, mult: 1.55, cost: 1.0 };
 const EGG_SLOW = 0.85;
-const DOWN_RECOVER = 40; // segundos caída até levantar sozinha
-const FURY = { wait: 25, full: 60, max: 0.25 };
+const HEAVY_EGG_SLOW = 0.68;
+const BOT_PROGRESS = 0.55; // bots progridem objetivos/resgates mais devagar que um humano
+const BOT_OBJECTIVE_MAX = 2; // no máx. 2 bots formiga em objetivo ao mesmo tempo
+const MONSTER_WAKE = 6; // predador acorda 6 s depois do início (anunciado)
+const STEP = 1 / 60;
 import { clamp, fwdX, fwdZ, yawTo, angDiff, rng, canvas } from './util.js';
 import { emptyInput } from './controls.js';
+import { settings } from './settings.js'; // contrato: objeto vivo (reduceEffects/colorblind/captions/quality)
+
+export const distLabel = (d) => (d < 8 ? 'perto' : d < 20 ? 'longe' : 'muito longe');
 
 const hyp = (a, b) => Math.hypot(a.x - b.x, (a.y || 0) - (b.y || 0), a.z - b.z);
 const hyp2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -37,10 +45,15 @@ const hyp2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export class Game {
   constructor({ renderer, ui, sfx, controls, role, monsterType, seed, onEnd, tutorial = false, balance = 0, coarse = false, themeId = null }) {
     Object.assign(this, { renderer, ui, sfx, controls, role, onEnd });
+    this.seed = seed;
     this.now = 0;
+    this.acc = 0; // acumulador do passo fixo
+    this.danger = { angle: 0, intensity: 0, fear: 0 }; // heartbeat direcional p/ UI
+    this.objSlots = new Map(); // bot -> desde quando está em objetivo
+    this.lastKnownEgg = null;
     this.over = false;
     this.eggsTaken = 0;
-    this.exitsPowered = false; // 7 ovos pegos: dá para cavar as saídas
+    this.exitsPowered = false; // 4 ovos entregues: dá para cavar as saídas
     this.collapseEnd = null;   // hora em que o formigueiro desaba
     this.collapseLen = 0;
     this.rumbleT = 0;
@@ -86,13 +99,26 @@ export class Game {
     // ---- entidades ----
     const map = this.map, sp = map.spawnRoom;
     this.ants = [];
+    // formigas espalhadas: local no spawn, as outras em câmaras vizinhas (duplas/pontos, sem amontoar)
+    const spreadRooms = map.rooms
+      .filter((o) => o !== sp && o.role !== 'exit' && o.kind !== 'balcony' && Math.abs(o.f - sp.f) < 3)
+      .map((o) => ({ o, d: Math.hypot(o.x - sp.x, o.z - sp.z) }))
+      .filter(({ d }) => d > 5 && d < 20)
+      .sort((a, b) => a.d - b.d)
+      .map(({ o }) => o);
+    const spawnPts = [{ x: sp.x, y: sp.f, z: sp.z }];
+    for (const o of spreadRooms) {
+      if (spawnPts.length >= ANT_COUNT) break;
+      if (spawnPts.every((q) => Math.hypot(q.x - o.x, q.z - o.z) > 5)) spawnPts.push({ x: o.x, y: o.f, z: o.z });
+    }
+    while (spawnPts.length < ANT_COUNT) {
+      const a = (spawnPts.length / ANT_COUNT) * Math.PI * 2;
+      spawnPts.push({ x: sp.x + Math.cos(a) * 2.6, y: sp.f, z: sp.z + Math.sin(a) * 2.6 });
+    }
     for (let i = 0; i < ANT_COUNT; i++) {
       const name = role === 'ant' && i === 0 ? 'Você' : ANT_NAMES[i];
       const a = this.makeEntity('ant', { name, color: ANT_COLORS[i], idx: i });
-      // duas rodas: 4 perto do centro, o resto em volta
-      const inner = i < 4, ang = inner ? (i / 4) * Math.PI * 2 : ((i - 4) / (ANT_COUNT - 4)) * Math.PI * 2 + 0.4;
-      const rr = inner ? 1.5 : 2.7;
-      this.place(a, sp.x + Math.cos(ang) * rr, sp.f, sp.z + Math.sin(ang) * rr);
+      this.place(a, spawnPts[i].x, spawnPts[i].y, spawnPts[i].z);
       a.yaw = this.R() * Math.PI * 2;
       a.model = makeAnt(ANT_COLORS[i]);
       look.character(a.model, 'ant', 'ant');
@@ -111,25 +137,26 @@ export class Game {
     m.lastBite = -99;
     m.stamina = MON_SPRINT.stamina;
     m.slideVX = m.slideVZ = 0;
-    // monstro nasce perto das formigas (12–22 m, fora da vista delas), num lugar onde ele cabe
+    m.sleepUntil = MONSTER_WAKE; // acorda depois, anunciado
+    this.wakeAnnounced = false;
+    // monstro nasce longe (>= 26 m se possível), fora da vista, onde ele cabe
     const sp0 = { x: sp.x, y: sp.f + 0.5, z: sp.z };
-    const near = map.rooms.filter((o) => {
-      if (o === sp || o.role === 'exit' || o.kind === 'balcony') return false;
-      const d = Math.hypot(o.x - sp.x, o.f - sp.f, o.z - sp.z);
-      if (d < 12 || d > 22) return false;
-      const n = map.nearestNode(o.x, o.f, o.z, 'mon', 3);
-      return n && map.reach[n.i] && !map.los(sp0.x, sp0.y, sp0.z, o.x, o.f + 0.5, o.z);
-    });
-    const mr = near.length ? near[(this.R() * near.length) | 0] : ms;
+    const farRooms = map.rooms
+      .filter((o) => o !== sp && o.role !== 'exit' && o.kind !== 'balcony')
+      .map((o) => ({ o, d: Math.hypot(o.x - sp.x, o.f - sp.f, o.z - sp.z) }))
+      .filter(({ o }) => { const n = map.nearestNode(o.x, o.f, o.z, 'mon', 3); return n && map.reach[n.i] && !map.los(sp0.x, sp0.y, sp0.z, o.x, o.f + 0.5, o.z); })
+      .sort((a, b) => b.d - a.d);
+    const farEnough = farRooms.filter(({ d }) => d >= 26);
+    const pool = farEnough.length ? farEnough.slice(0, Math.min(6, farEnough.length)) : farRooms.slice(0, 1);
+    const mr = pool.length ? pool[(this.R() * pool.length) | 0].o : ms;
     this.place(m, mr.x, mr.f, mr.z);
-    this.nextPing = PING_EVERY;
     m.model = builders[monsterType]();
     look.character(m.model, monsterType, 'mon');
     scene.add(m.model.root);
     this.entities = [...this.ants, m];
 
     this.local = role === 'ant' ? this.ants[0] : m;
-    for (const e of this.entities) if (e !== this.local) e.ctrl = e.kind === 'ant' ? new AntBot() : new MonsterBot();
+    for (const e of this.entities) if (e !== this.local) e.ctrl = e.kind === 'ant' ? new AntBot(this.R) : new MonsterBot(this.R);
     this.viewmodel = makeViewmodel(role === 'ant' ? 'ant' : monsterType);
     look.sweep(this.viewmodel, role === 'ant' ? 'ant' : 'mon');
     this.camera.add(this.viewmodel);
@@ -137,12 +164,7 @@ export class Game {
 
     this.makeEggs();
     this.events = new MatchEvents(this);
-    this.monster.calmSince = 0;
-    this.furyStep = 0;
-    // equilíbrio automático: quem vem perdendo seguido ganha um bônus pequeno (nível -3..3)
-    this.balance = tutorial ? 0 : balance;
-    this.balAnt = 1 + Math.max(0, this.balance) * 0.04;
-    this.balMon = 1 + Math.max(0, -this.balance) * 0.04;
+    // parâmetro balance é ignorado de propósito: sem bônus escondido de velocidade
     this.makeExits();
     this.makeHatch();
     this.makeSpots();
@@ -155,11 +177,12 @@ export class Game {
     this.trails = new BurialTrails(this);
     this.juice = new Juice(role);
     this.burst = new Burst(this.scene, glowTexture());
+    const burstEmit = this.burst.emit.bind(this.burst);
+    this.burst.emit = (x, y, z, color, n = 30, speed, up) => burstEmit(x, y, z, color, Math.max(4, Math.round(n * (settings.quality === 'low' ? 0.5 : settings.quality === 'retro' ? 0.35 : 1))), speed, up);
     this.downs = [];
     setTimeout(() => ui.place(this.theme.name), 600);
     if (!tutorial) document.getElementById('tut').hidden = true;
-    if (this.balance > 0) ui.toast(`Equilíbrio: o monstro ganhou ${this.balance + 1} seguidas · formigas ${Math.round((this.balAnt - 1) * 100)}% mais rápidas`, role === 'ant' ? 'good' : 'bad', 4);
-    if (this.balance < 0) ui.toast(`Equilíbrio: as formigas ganharam ${-this.balance + 1} seguidas · monstro ${Math.round((this.balMon - 1) * 100)}% mais rápido`, role === 'monster' ? 'good' : 'bad', 4);
+    ui.toast(role === 'monster' ? `Você acorda em ${MONSTER_WAKE} s. São 5 formigas e 4 ovos.` : `O predador acorda em ${MONSTER_WAKE} s. Levem 4 ovos à rainha!`, '', 4);
   }
 
   makeEntity(kind, o) {
@@ -169,7 +192,7 @@ export class Game {
       stamina: ANT.stamina, exhausted: false, boostUntil: -1e9, safeUntil: -1e9, stuckUntil: -1e9, revealUntil: -1e9, shieldUntil: -1e9,
       atkReady: 0, recoverUntil: 0, atkT: -1, abilityReady: 3, camo: false, camoUntil: 0,
       dashT: 0, dashDur: 0.55, dashLift: 0.9, ability2Ready: 8, sprintUntil: -1e9, chargeUntil: -1e9, venomUntil: -1e9, armorUntil: -1e9, poisonUntil: -1e9, dazeUntil: -1e9, pullT: 0, stunUntil: -1e9, slowUntil: -1e9, item: null, tongueT: -1, tongueLen: 0, stepT: 0, speedNow: 0,
-      rescue: 0, heal: 0, wiggle: 0, hidden: null, buryT: 0, burials: 0, spot: null, action: null, biteReady: 0,
+      rescue: 0, heal: 0, hidden: null, buryT: 0, burials: 0, spot: null, action: null, biteReady: 0, slideT: 0, slideReady: 0, heavyEgg: false, prevInteract: false, windupT: 0, lungeT: 0, collecting: null,
       // de pé e jogando (pode andar, coletar, ser atacada)
       get alive() { return this.state === 'ok' || this.state === 'hurt'; },
       // ainda na partida (pode ser salva)
@@ -190,6 +213,36 @@ export class Game {
       }
     const n = this.map.nearestNode(x, y, z, mon ? 'mon' : 'any', 6);
     if (n) { e.x = n.x; e.y = n.y; e.z = n.z; }
+  }
+
+  reduceFx() { return !!settings.reduceEffects; }
+  caption(text, dir) { if (settings.captions !== false) this.ui.caption?.(text, dir); }
+  // revelar sempre avisa a formiga local (toast + legenda)
+  reveal(a, dur, why, quiet = false) {
+    const was = this.now < a.revealUntil;
+    a.revealUntil = Math.max(a.revealUntil, this.now + dur);
+    if (!quiet && a === this.local && this.role === 'ant' && !was) {
+      this.ui.toast(`Você foi revelada: ${why}`, 'bad', 2.5);
+      this.caption(`[revelada: ${why}]`);
+    }
+  }
+  // teto de bots em objetivo (coletar/carregar ovo/cavar): no máximo 2 ao mesmo tempo
+  objectiveSlot(e) {
+    if (!e.ctrl) return true; // humano nunca é barrado
+    for (const [bot, since] of this.objSlots)
+      if (!bot.alive || this.now - since > 60) this.objSlots.delete(bot);
+    if (this.objSlots.has(e)) return true;
+    if (this.objSlots.size >= BOT_OBJECTIVE_MAX) return false;
+    this.objSlots.set(e, this.now);
+    return true;
+  }
+  releaseObjective(e) { this.objSlots.delete(e); }
+  makeEggMesh(a) {
+    const em = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshStandardMaterial({ color: 0xf4ecd6, emissive: 0x6a5c3a, emissiveIntensity: 0.6, roughness: 0.35 }));
+    em.scale.set(0.14, 0.19, 0.14);
+    em.position.set(0, 0.42, -0.5);
+    a.model.root.add(em);
+    a.model.eggMesh = em;
   }
 
   // ---------- ovos ----------
@@ -260,7 +313,7 @@ export class Game {
       if (egg.taken) continue;
       let s = hyp(egg, e) + Math.abs(egg.y - e.y) * 2;
       if (egg.claim && egg.claim !== e && egg.claim.alive) s += 25;
-      s += hyp(egg, this.monster) < 8 ? 15 : 0;
+      s += hyp(egg, this.monster) < 8 ? 10 : 0;
       if (egg.avoid > this.now) s += 40;
       if (s < bs) { bs = s; best = egg; }
     }
@@ -278,12 +331,12 @@ export class Game {
       const b = buried[(R() * buried.length) | 0];
       return { ...b.spot.stand };
     }
-    if (this.exitsPowered && R() < 0.6) {
+    if (this.exitsPowered && R() < 0.5) {
       const ex = this.exits[(R() * this.exits.length) | 0];
       return { x: ex.x, y: ex.y, z: ex.z };
     }
     const left = this.eggs.filter((e) => !e.taken);
-    if (left.length && R() < 0.65) {
+    if (left.length && R() < 0.45) { // patrulha ovos às vezes, sem saber onde as formigas estão
       const e = left[(R() * left.length) | 0];
       return { x: e.x, y: e.floor, z: e.z };
     }
@@ -311,7 +364,7 @@ export class Game {
   //   bite (morder o monstro que carrega alguém), lift, dig, heal (colega), selfheal (fungo)
   helpTarget(e) {
     const m = this.monster;
-    if (m.carrying && m.carrying !== e && hyp(m, e) < m.radius + 1.4) return { kind: 'bite', target: m };
+    if (m.carrying && m.carrying !== e && hyp(m, e) < m.radius + 1.2) return { kind: 'bite', target: m };
     let best = null, bd = RESCUE_REACH;
     for (const a of this.ants) {
       if (a === e || a.hidden) continue;
@@ -324,6 +377,8 @@ export class Game {
       if (d < bd) { bd = d; best = { kind, target: a }; }
     }
     if (best) return best;
+    const rub = this.blockers.find((b) => b.kind === 'rubble' && !b.broken && hyp(b, e) < 1.9);
+    if (rub) return { kind: 'break', target: rub };
     const tw = this.twigNear(e);
     if (tw) return { kind: 'twig', target: tw };
     const it = this.itemNear(e);
@@ -348,31 +403,26 @@ export class Game {
     egg.claim = null;
     e.egg = egg;
     this.eggEvent = { t: this.now, x: egg.x, y: egg.floor, z: egg.z };
-    e.revealUntil = this.now + 3;
+    this.reveal(e, 1.5, 'pegou um ovo');
     if (e === this.local) this.sfx.collect();
     else this.sfx.collectTick();
-    if (!e.model.eggMesh) {
-      const em = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshStandardMaterial({ color: 0xf4ecd6, emissive: 0x6a5c3a, emissiveIntensity: 0.6, roughness: 0.35 }));
-      em.scale.set(0.14, 0.19, 0.14);
-      em.position.set(0, 0.42, -0.5);
-      e.model.root.add(em);
-      e.model.eggMesh = em;
-    }
+    if (!e.model.eggMesh) this.makeEggMesh(e);
     e.model.eggMesh.visible = true;
     this.pts(e, 'obj', 150, 'Ovo pego');
     this.burst.emit(egg.x, egg.floor + 0.4, egg.z, 0xffe9a8, 40, 2.5, 3.5);
-    if (!this.firstEgg) { this.firstEgg = true; this.juice.banner('PRIMEIRO OVO!', this.role === 'ant' ? '#ffd34d' : '#ff6a50'); }
     if (this.role === 'monster') this.ui.toast('Um ovo foi roubado! A formiga está revelada.', 'bad');
     else this.ui.toast(e === this.local ? 'Você pegou um ovo! Leve até a Câmara da Rainha' : `${e.name} pegou um ovo`);
+    this.releaseObjective(e); // entregando libera a vaga de objetivo para outra bot
   }
 
   // entregou na Câmara da Rainha
   deliverEgg(e) {
     const egg = e.egg;
     e.egg = null;
+    e.heavyEgg = false;
     egg.delivered = true;
     e.model.eggMesh && (e.model.eggMesh.visible = false);
-    this.eggsTaken++;
+    this.eggsTaken = Math.min(this.eggs.length, this.eggsTaken + 1);
     if (e === this.local) this.sfx.collect();
     if (this.role === 'monster') this.ui.toast(`Um ovo chegou na rainha (${this.eggsTaken}/${this.eggs.length})`, 'bad');
     else this.ui.toast(e === this.local ? `Ovo entregue à rainha! (${this.eggsTaken}/${this.eggs.length})` : `${e.name} entregou um ovo (${this.eggsTaken}/${this.eggs.length})`, 'good');
@@ -380,7 +430,7 @@ export class Game {
     this.burst.emit(e.x, e.y + 0.6, e.z, 0xffd34d, 60, 3, 5);
     if (this.eggsTaken >= this.eggs.length) {
       this.powerExits();
-      this.juice.banner(this.role === 'ant' ? 'SAÍDAS LIBERADAS!' : 'ELAS VÃO FUGIR!', this.role === 'ant' ? '#58ffc8' : '#ff5a4a', 'cavem uma saída no andar de cima');
+      this.juice.banner(this.role === 'ant' ? 'SAÍDAS LIBERADAS!' : 'ELAS VÃO FUGIR!', settings.colorblind ? '#ff8c1a' : this.role === 'ant' ? '#58ffc8' : '#ff5a4a', 'cavem uma saída no andar de cima; maioria escapada vence');
     }
   }
 
@@ -389,6 +439,8 @@ export class Game {
     const egg = a.egg;
     if (!egg) return;
     a.egg = null;
+    a.heavyEgg = false;
+    if (egg.heavy) { a.model.eggMesh && (a.model.eggMesh.visible = false); this.events.dropGold(a); return; }
     a.model.eggMesh && (a.model.eggMesh.visible = false);
     const f = this.map.floorNear(a.x, a.z, a.y + 0.3, 1, 2) ?? a.y;
     Object.assign(egg, { x: a.x, z: a.z, floor: f, y: f + 0.27, taken: false, progress: 0, claim: null });
@@ -426,10 +478,10 @@ export class Game {
         }
         mound.visible = false;
         // marcação que só o monstro vê (através das paredes)
-        const mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xff3a20, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+        const mark = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xff3a20, transparent: true, opacity: 0.9, depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
         mark.position.set(s.x + s.nx * 0.4, s.y + 1.3, s.z + s.nz * 0.4);
         mark.scale.set(1.6, 1.6, 1.6);
-        mark.renderOrder = 20;
+        mark.renderOrder = 2;
         mark.visible = false;
         this.scene.add(pit, mound, mark);
         this.spots.push({ ...s, pit, mound, mark, ant: null });
@@ -584,13 +636,13 @@ export class Game {
       if (a === this.local) this.ui.toast('Seiva no chão: o monstro gruda se pisar', 'good', 2);
     } else if (k === 'esporo') {
       this.sfx.spore();
-      if (a === this.local) this.ui.flashWhite?.();
+      if (a === this.local && !this.reduceFx()) this.ui.flashWhite?.();
       const vx = m.x - a.x, vz = m.z - a.z, d = Math.hypot(vx, vz);
       const facing = (vx * fwdX(a.yaw) + vz * fwdZ(a.yaw)) / Math.max(d, 0.01) > 0.55;
       if (d < 4.5 && facing && Math.abs(m.y - a.y) < 2 && this.map.sees(a, m) && !this.stunImmune(m, false)) {
         m.stunUntil = this.now + SPORE_STUN;
         if (m.camo) this.endCamo(m);
-        if (m === this.local) this.ui.flashWhite?.();
+        if (m === this.local && !this.reduceFx()) this.ui.flashWhite?.();
         let msg = `${a === this.local ? 'Você ofuscou' : a.name + ' ofuscou'} o monstro!`;
         if (m.carrying) {
           const c = m.carrying;
@@ -813,9 +865,8 @@ export class Game {
     } else if (hitM) {
       m.stunUntil = this.now + TWIG_STUN;
       if (m.camo) this.endCamo(m);
-      if (m === this.local) this.ui.flash();
+      if (m === this.local && !this.reduceFx()) this.ui.flash();
       this.pts(by, 'cor', 350, 'Graveto na cabeça!');
-      if (by === this.local) this.juice.banner('NA CABEÇA!', '#ffd34d');
       let msg = `${by === this.local ? 'Você derrubou' : by.name + ' derrubou'} o graveto no monstro!`;
       if (m.carrying) {
         const c = m.carrying;
@@ -835,6 +886,7 @@ export class Game {
   hitBlocker(m, b) {
     if (this.now < b.nextHit) return;
     b.nextHit = this.now + BREAK_CD;
+    m.atkReady = Math.max(m.atkReady, this.now + BREAK_CD);
     b.hp -= m.type === 'lacraia' ? 2 : 1; // passiva Muitas patas
     m.atkT = 0;
     this.near(b) && (b.kind === 'leaf' ? this.sfx.web() : this.sfx.swing());
@@ -845,7 +897,7 @@ export class Game {
     b.group.visible = false;
     this.near(b) && this.sfx.hit();
     m.recoverUntil = this.now + 0.4;
-    if (m === this.local) this.ui.toast(b.kind === 'leaf' ? 'Porta de folha rasgada' : 'Graveto quebrado', 'good', 1.5);
+    if (m === this.local) this.ui.toast(b.kind === 'leaf' ? 'Porta de folha rasgada' : b.kind === 'rubble' ? 'Pedras quebradas' : 'Graveto quebrado', 'good', 1.5);
   }
 
   // ---------- saídas (2), escotilha e desabamento ----------
@@ -885,7 +937,7 @@ export class Game {
     this.exitsPowered = true;
     for (const ex of this.exits) ex.fx.ring.visible = true;
     this.sfx.exit();
-    this.ui.toast(this.role === 'monster' ? 'Os 7 ovos foram levados! Elas vão cavar uma das 2 saídas, vigie!' : 'Todos os ovos! Cavem uma das 2 saídas no andar de cima (segure E embaixo do tampão).', 'good', 5);
+    this.ui.toast(this.role === 'monster' ? 'Os 4 ovos foram levados! Elas vão cavar uma das 2 saídas; maioria escapada vence.' : 'Todos os 4 ovos! Cavem uma saída no andar de cima (segure E). Maioria escapada vence!', 'good', 5);
   }
 
   openExit(ex) {
@@ -936,51 +988,68 @@ export class Game {
     glow.visible = false;
     g.add(hole, glow, lid);
     this.scene.add(g);
-    this.hatch = { kind: 'hatch', ...p, open: false, closed: false, fx: { glow, lid } };
+    this.hatch = { kind: 'hatch', ...p, open: false, closed: false, reopenAt: 0, fx: { glow, lid } };
   }
 
   setHatch(open) {
     const h = this.hatch;
-    if (h.open === open || h.closed) return;
+    if (h.open === open) return;
     h.open = open;
     h.fx.glow.visible = open;
     h.fx.lid.visible = !open;
     if (open) {
       this.sfx.hatch();
-      this.ui.toast(this.role === 'monster' ? 'A escotilha abriu! Feche antes que a última fuja (E).' : 'A escotilha abriu! Ache e pule nela para escapar.', this.role === 'monster' ? 'bad' : 'good', 4);
+      this.juice.banner('ESCOTILHA ABERTA!', settings.colorblind ? '#2a7fff' : '#9fe8ff', this.role === 'monster' ? 'dá para fechar por 20 s (E)' : 'pule nela para escapar');
+      this.ui.toast(this.role === 'monster' ? 'A escotilha abriu! Fechar só atrasa: reabre em 20 s.' : 'A escotilha abriu! Ache e pule nela para escapar.', this.role === 'monster' ? 'bad' : 'good', 4);
     }
   }
 
   closeHatch(m) {
     const h = this.hatch;
+    if (!h.open) return;
     h.open = false;
-    h.closed = true;
+    h.reopenAt = this.now + 20; // atrasa, nunca nega para sempre
     h.fx.glow.visible = false;
     h.fx.lid.visible = true;
     this.sfx.hatch();
-    this.ui.toast(this.role === 'monster' ? 'Escotilha fechada!' : 'O monstro fechou a escotilha! Agora só pelas saídas.', this.role === 'monster' ? 'good' : 'bad', 4);
-    // como no fim normal: saídas liberadas e o formigueiro desaba
-    this.powerExits();
-    this.startCollapse(COLLAPSE_TIME, 'O formigueiro começou a desabar!');
+    this.ui.toast(this.role === 'monster' ? 'Escotilha fechada por 20 s' : 'O monstro fechou a escotilha! Ela reabre em 20 s.', this.role === 'monster' ? 'good' : 'bad', 4);
+    this.caption('[escotilha fechada por 20 s]');
+    if (!this.exitsPowered) this.powerExits();
+    this.startCollapse(COLLAPSE_TIME, 'O formigueiro vai desabar');
   }
 
   startCollapse(t, msg) {
     if (this.collapseEnd !== null) return;
-    this.collapseEnd = this.now + t;
+    // aviso prévio claro antes de começar a contar
+    this.collapseWarnUntil = this.now + 8;
+    this.collapseEnd = this.collapseWarnUntil + t;
     this.collapseLen = t;
-    this.sfx.rumble(0.6);
-    this.ui.toast(`${msg} ${t} s para sair.`, 'bad', 4);
+    this.collapseStarted = false;
+    this.sfx.rumble(0.4);
+    this.ui.toast(`${msg}: desabamento em 8 s, depois ${t} s para sair!`, 'bad', 5);
+    this.caption('[aviso: desabamento em 8 s]');
   }
 
   updateEndgame(dt) {
-    // partida longa demais
+    // partida longa demais: avisa 15 s antes de armar o desabamento
+    if (this.collapseEnd === null && !this.lateWarned && this.now > LATE_COLLAPSE_AT - 15) {
+      this.lateWarned = true;
+      this.ui.toast('O formigueiro está cedendo: desabamento em breve!', 'bad', 4);
+      this.caption('[aviso: o formigueiro está cedendo]');
+    }
     if (this.collapseEnd === null && this.now > LATE_COLLAPSE_AT) {
-      this.startCollapse(LATE_COLLAPSE_TIME, 'O formigueiro está cedendo!');
+      this.startCollapse(LATE_COLLAPSE_TIME, 'O formigueiro está cedendo');
       this.lateCollapse = true;
     }
-    // escotilha: abre para a última formiga, ou no desabamento por tempo
+    if (this.collapseEnd !== null && !this.collapseStarted && this.now >= this.collapseWarnUntil) {
+      this.collapseStarted = true;
+      this.juice.banner('DESABAMENTO!', settings.colorblind ? '#ff8c1a' : '#ff5a4a', `${this.collapseLen} s para sair`);
+      this.sfx.rumble(0.7);
+      this.caption('[desabamento começou]');
+    }
+    // escotilha: abre para a última formiga, no desabamento por tempo, ou reabre após fechar
     const left = this.ants.filter((a) => a.inGame);
-    if (!this.hatch.closed && !this.hatch.open && ((left.length === 1 && left[0].alive) || this.lateCollapse)) this.setHatch(true);
+    if (!this.hatch.open && this.now >= this.hatch.reopenAt && ((left.length === 1 && left[0].alive) || this.lateCollapse || this.hatch.reopenAt > 0)) this.setHatch(true);
     // fuga pelas saídas abertas e pela escotilha
     for (const a of this.ants) {
       if (!a.alive) continue;
@@ -990,15 +1059,15 @@ export class Game {
       a.model.root.visible = false;
       if (a === this.local) this.controls.stopSprint();
       this.pts(a, 'sob', 1000, 'ESCAPOU!');
-      if (a === this.local) this.juice.banner('ESCAPOU!', '#58ffc8', 'você chegou à superfície');
-      else if (this.role === 'monster') this.juice.banner('UMA ESCAPOU!', '#ff5a4a', a.name);
-      this.ui.toast(a === this.local ? 'Você escapou para a superfície!' : `${a.name} escapou!`, this.role === 'ant' ? 'good' : 'bad');
+      this.releaseObjective(a);
+      const eg = this.escapeGoal();
+      this.ui.toast(a === this.local ? `Você escapou! (${eg.escaped}/${eg.need} para a maioria)` : `${a.name} escapou! (${eg.escaped}/${eg.need})`, this.role === 'ant' ? 'good' : 'bad', 3.5);
     }
-    if (this.collapseEnd === null || !isFinite(this.collapseEnd)) return;
+    if (this.collapseEnd === null || !isFinite(this.collapseEnd) || !this.collapseStarted) return;
     const left2 = this.collapseEnd - this.now;
     this.rumbleT -= dt;
     if (this.rumbleT <= 0) {
-      this.rumbleT = 4 + Math.random() * 5 * Math.max(left2 / this.collapseLen, 0.2);
+      this.rumbleT = 4 + this.R() * 5 * Math.max(left2 / this.collapseLen, 0.2);
       this.sfx.rumble(0.25 + 0.4 * (1 - left2 / this.collapseLen));
     }
     if (left2 > 0) return;
@@ -1014,35 +1083,43 @@ export class Game {
 
   // ---------- combate ----------
   attack(m) {
-    if (this.now < m.stunUntil) return;
+    if (this.now < m.stunUntil || this.now < (m.sleepUntil || 0)) return;
+    if (m.windupT > 0 || m.lungeT > 0) return;
+    if (this.now < m.atkReady) return;
     const blk = this.blockerAhead(m);
     if (blk) return this.hitBlocker(m, blk);
-    if (this.now < m.atkReady) return;
     // carregando: atacar solta a formiga no chão (para se livrar de quem está mordendo)
     if (m.carrying) return this.dropCarried(m);
-    if (m.lungeT > 0) return;
     m.atkT = 0;
     this.near(m) && this.sfx.swing();
     const range = this.reach(m);
+    // golpe normal: só acerta quem já está no cone à frente (sem girar para o alvo)
     const best = this.swingTarget(m, range, 0.35);
     if (best) {
-      m.yaw = yawTo(best.x - m.x, best.z - m.z);
       this.finishSwing(m, best);
-      m.slideVX = fwdX(m.yaw) * 3.5;
-      m.slideVZ = fwdZ(m.yaw) * 3.5;
+      m.slideVX = fwdX(m.yaw) * 2.5;
+      m.slideVZ = fwdZ(m.yaw) * 2.5;
     } else {
-      // bote: formiga um pouco mais longe, na frente -> o monstro avança sozinho até ela
+      // bote: telegraph de 0,35 s, depois trajetória reta na direção inicial
       const far = this.swingTarget(m, range + LUNGE_RANGE, 0.55, true);
-      m.lungeTarget = far;
-      m.lungeT = m.lungeDur = far ? 0.5 : 0.2;
-      m.atkReady = this.now + 10; // resolvido quando o bote terminar
-      if (far) m.yaw = yawTo(far.x - m.x, far.z - m.z);
+      if (far) {
+        m.windupT = LUNGE_WINDUP;
+        m.lungeTarget = far;
+        m.lungeDX = fwdX(m.yaw);
+        m.lungeDZ = fwdZ(m.yaw);
+        m.atkReady = this.now + 10; // resolvido quando o bote terminar
+        this.near(m) && this.sfx.lungeWarn?.();
+        if (this.role === 'ant' && this.local.alive && hyp(this.local, m) < 8)
+          this.caption('[monstro preparando o bote]', Math.atan2(m.x - this.local.x, m.z - this.local.z) - this.local.yaw);
+      } else {
+        this.finishSwing(m, null); // golpe no vazio: cooldown de erro
+      }
     }
     if (m.camo) this.endCamo(m);
   }
 
   reach(m) {
-    return m.def.range + (m.camo ? 0.9 : 0);
+    return m.def.range + (m.camo ? 0.4 : 0);
   }
 
   swingTarget(m, range, cone, lunge = false) {
@@ -1062,14 +1139,15 @@ export class Game {
 
   finishSwing(m, a) {
     m.lungeT = 0;
+    m.windupT = 0;
     m.lungeTarget = null;
     if (a) {
       this.damage(a, m);
       m.atkReady = this.now + HIT_CD;
       m.recoverUntil = this.now + 0.7;
     } else {
-      m.atkReady = this.now + MISS_CD;
-      m.recoverUntil = this.now + 0.2;
+      m.atkReady = this.now + MISS_CD; // errar custa mais: dá janela para a formiga
+      m.recoverUntil = this.now + 0.45;
     }
   }
 
@@ -1082,7 +1160,7 @@ export class Game {
       this.tracks = [];
       const glow = glowTexture();
       for (let i = 0; i < 240; i++) {
-        const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+        const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: settings.colorblind ? 0x2a7fff : 0xff2a1a, transparent: true, opacity: 0, depthWrite: false, fog: false }));
         mesh.visible = false;
         mesh.renderOrder = 5;
         this.scene.add(mesh);
@@ -1102,7 +1180,7 @@ export class Game {
     tr.mesh.rotation.y = a.yaw;
     tr.puff.position.copy(tr.mesh.position);
     tr.y0 = tr.mesh.position.y;
-    tr.wob = Math.random() * 6;
+    tr.wob = this.R() * 6;
     tr.t = this.now;
     tr.run = a.running;
   }
@@ -1110,18 +1188,20 @@ export class Game {
   damage(a, m) {
     if (this.now < a.safeUntil || !a.alive) return;
     if (a.slideT > 0) {
-      // deslizando por baixo do golpe
-      a.safeUntil = this.now + 0.5;
-      this.pts(a, 'sob', 250, 'Desvio!');
-      if (a === this.local) this.juice.banner('POR UM TRIZ!', '#8ab8ff');
-      this.ui.toast(a === this.local ? 'Desviou deslizando!' : `${a.name} desviou`, a === this.local ? 'good' : '', 1.5);
-      return;
+      // deslizar só salva se sair do cone: deslizando para longe e já fora do alcance curto
+      const away = (fwdX(a.slideYaw) * (a.x - m.x) + fwdZ(a.slideYaw) * (a.z - m.z)) / Math.max(hyp2(a, m), 0.01);
+      if (away > 0.5 && hyp(a, m) > this.reach(m) * 0.75) {
+        a.safeUntil = this.now + 0.4;
+        this.pts(a, 'sob', 250, 'Desvio!');
+        this.ui.toast(a === this.local ? 'Desviou deslizando!' : `${a.name} desviou`, a === this.local ? 'good' : '', 1.5);
+        return;
+      }
+      // senão o golpe pega mesmo deslizando
     }
     if (a === this.local) this.ui.hitFrom(Math.atan2(m.x - a.x, m.z - a.z) - a.yaw);
-    a.safeUntil = this.now + 2;
-    // depois de acertar, o monstro fica um instante limpando o golpe (dá tempo de fugir)
-    m.atkReady = Math.max(m.atkReady, this.now + 2.1);
-    m.recoverUntil = Math.max(m.recoverUntil || 0, this.now + 1.3);
+    a.safeUntil = this.now + 1; // proteção pós-golpe curta
+    m.atkReady = Math.max(m.atkReady, this.now + 1.4);
+    m.recoverUntil = Math.max(m.recoverUntil || 0, this.now + 0.9);
     if (this.now < a.shieldUntil) {
       a.shieldUntil = 0;
       this.pts(a, 'sob', 150, 'Escudo segurou');
@@ -1131,15 +1211,14 @@ export class Game {
       return;
     }
     a.hp--;
-    if (a === this.local) this.ui.flash();
+    if (a === this.local && !this.reduceFx()) this.ui.flash();
     this.pts(m, 'bru', 200, 'Golpe certeiro');
-    this.burst.emit(a.x, a.y + 0.4, a.z, 0xff4a2a, 36, 4, 3);
+    this.burst.emit(a.x, a.y + 0.4, a.z, settings.colorblind ? 0xff8c1a : 0xff4a2a, 36, 4, 3);
     if (m === this.local) this.ui.hitMark();
-    this.hitstop(m === this.local || a === this.local ? 0.09 : 0);
     if (m.type === 'lacraia' && this.now < m.venomUntil) {
-      a.poisonUntil = this.now + 30;
-      a.revealUntil = this.now + 8;
-      if (a === this.local) this.ui.toast('Envenenada! Sem cura por 30 s', 'bad', 3);
+      a.poisonUntil = this.now + 20;
+      this.reveal(a, 1, 'veneno da lacraia'); // depois revela só de vez em quando (simulação)
+      if (a === this.local) this.ui.toast('Envenenada! Sem cura por 20 s', 'bad', 3);
     }
     if (this.near(a)) this.sfx.hit();
     if (a.hp <= 0) return this.knockDown(a);
@@ -1161,19 +1240,17 @@ export class Game {
     // a perseguição só "acaba" depois de 4 s sem ver
     if (!on) { this.lostT = (this.lostT || 0) + dt; if (this.lostT > 4) this.inChase = false; return; }
     this.lostT = 0;
-    if (!this.inChase) { this.inChase = true; this.chaseT = 0; if (L !== m && this.now - (this.chaseBan || -99) > 20) { this.chaseBan = this.now; this.juice.banner('PERSEGUIÇÃO!', '#ff8a5a'); } }
+    if (!this.inChase) { this.inChase = true; this.chaseT = 0; }
     this.chaseT = (this.chaseT || 0) + dt;
     if (this.chaseT >= 6) { this.chaseT = 0; this.pts(L, L === m ? 'dev' : 'cor', L === m ? 80 : 120, L === m ? 'Pressão' : 'Fugindo do monstro'); }
   }
 
-  // pontos só para quem está jogando
+  // pontos contam em silêncio para o fim de partida: sem pop na tela, sem bônus de sequência
   pts(e, cat, n, text) {
-    if (e && e === this.local) this.juice.add(cat, n, text);
-  }
-
-  // congela um instante no golpe (sensação de impacto)
-  hitstop(t) {
-    if (t > 0) this.freezeUntil = performance.now() + t * 1000;
+    if (!e || e !== this.local || !this.juice) return;
+    if (this.juice.cats[cat] === undefined) return;
+    this.juice.cats[cat] += n;
+    this.juice.total += n;
   }
 
   // aviso para as formigas com a direção e a distância de quem precisa de ajuda
@@ -1184,7 +1261,7 @@ export class Game {
     const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
     const rel = angDiff(v.yaw, yawTo(a.x - v.x, a.z - v.z));
     const i = (Math.round(-rel / (Math.PI / 4)) + 16) % 8;
-    this.ui.toast(`${text} ${ARROWS[i]} ${Math.round(hyp(a, v))} m`, 'bad', 4);
+    this.ui.toast(`${text} ${ARROWS[i]} ${distLabel(hyp(a, v))}`, 'bad', 4);
     return true;
   }
 
@@ -1193,22 +1270,15 @@ export class Game {
     a.downT = 0;
     this.pts(this.monster, 'caca', 400, `Derrubou ${a.name}`);
     this.burst.emit(a.x, a.y + 0.4, a.z, 0xffd34d, 50, 5, 4);
-    this.downs = this.downs.filter((t) => this.now - t < 12);
-    this.downs.push(this.now);
-    if (!this.firstDown) { this.firstDown = true; this.juice.banner('PRIMEIRA QUEDA!', '#ff5a4a', a.name); }
-    else if (this.downs.length === 2) this.juice.banner('QUEDA DUPLA!', '#ff5a4a');
-    else if (this.downs.length === 3) { this.juice.banner('MASSACRE!', '#ff5a4a'); this.downs = []; }
     this.dropEgg(a);
-    this.monster.calmSince = this.now;
-    if (this.furyStep > 0 && this.role === 'monster') this.ui.toast('A fúria passou', '', 1.5);
-    this.furyStep = 0;
+    this.releaseObjective(a);
     a.rescue = 0;
     a.heal = 0;
     for (const egg of this.eggs) if (egg.claim === a) egg.claim = null;
     if (a === this.local) {
       this.jumpscare();
       this.controls.stopSprint();
-      this.ui.toast(`Você caiu! Rasteje até uma colega ou aguente ${DOWN_RECOVER} s para levantar sozinha.`, 'bad', 4);
+      this.ui.toast('Você caiu! Rasteje até uma colega: só ela pode te levantar (segurando E).', 'bad', 4);
     } else {
       if (this.role === 'monster') this.sfx.sting();
       else this.soundAt(a, () => this.sfx.antScream());
@@ -1235,12 +1305,11 @@ export class Game {
       m.carrying = best;
       m.bites = 0;
       best.state = 'carried';
-      best.wiggle = 0;
       best.rescue = 0;
       m.actReady = this.now + 0.6;
       if (m.camo) this.endCamo(m);
       if (!this.teamAlert(best, `${best.name} foi pega! Mordam o monstro`))
-        this.ui.toast(best === this.local ? 'O monstro te pegou! Só uma colega mordendo ele pode te soltar.' : `Carregando ${best.name}. Leve até uma parede marcada.`, m === this.local ? 'good' : 'bad', 3.5);
+        this.ui.toast(best === this.local ? 'O monstro te pegou! Só uma colega mordendo ele (segurando E perto) te solta.' : `Carregando ${best.name}. Leve até uma parede marcada.`, m === this.local ? 'good' : 'bad', 3.5);
       if (best !== this.local && this.role === 'ant') this.soundAt(best, () => this.sfx.antScream());
       return;
     }
@@ -1282,7 +1351,7 @@ export class Game {
     a.x = s.stand.x; a.y = s.stand.y; a.z = s.stand.z;
     this.standUp(a, by);
     a.shieldUntil = this.now + SHIELD_TIME;
-    if (a === this.local) this.ui.toast(`Escudo: você aguenta 1 golpe nos próximos ${SHIELD_TIME} s`, 'good', 3.5);
+    if (a === this.local) this.ui.toast(`Escudo pós-resgate: aguenta 1 golpe por ${SHIELD_TIME} s`, 'good', 3);
   }
 
   standUp(a, by) {
@@ -1291,11 +1360,12 @@ export class Game {
     a.rescue = 0;
     a.heal = 0;
     a.air = false;
-    a.safeUntil = this.now + 4;
+    a.safeUntil = this.now + 1;
+    a.shieldUntil = this.now + SHIELD_TIME; // escudo pós-resgate
     a.boostUntil = this.now + ANT.hurtBoostTime;
     a.stamina = ANT.stamina;
     a.exhausted = false;
-    if (by === this.local) { this.sfx.collect(); this.juice.banner('RESGATE!', '#58ffc8', a.name); }
+    if (by === this.local) this.sfx.collect();
     if (by && by !== a) this.pts(by, 'alt', 400, `Salvou ${a.name}`);
     this.burst.emit(a.x, a.y + 0.4, a.z, 0x58ffc8, 40, 3, 4);
     this.ui.toast(by ? `${by.name === 'Você' ? 'Você salvou' : by.name + ' salvou'} ${a === this.local ? 'você' : a.name}!` : `${a === this.local ? 'Você se soltou' : a.name + ' se soltou'}!`, this.role === 'monster' ? 'bad' : 'good');
@@ -1335,7 +1405,8 @@ export class Game {
     else this.sfx.sting();
     this.pts(this.monster, 'sac', 700, 'Eliminada!');
     const standing = this.ants.filter((x) => x.inGame).length;
-    if (standing === 1) this.juice.banner('ÚLTIMA FORMIGA!', '#ff5a4a', 'a escotilha vai abrir');
+    if (standing === 1) this.juice.banner('ÚLTIMA FORMIGA!', settings.colorblind ? '#ff8c1a' : '#ff5a4a', 'a escotilha vai abrir');
+    this.releaseObjective(a);
     this.ui.toast(msg || (a === this.local ? 'Você foi eliminada. Assistindo as outras...' : `${a.name} foi eliminada!`), this.role === 'monster' ? 'good' : 'bad', 4);
   }
 
@@ -1350,11 +1421,10 @@ export class Game {
     }
     m.bites++;
     this.pts(a, 'cor', 60, 'Mordida');
-    // combo: duas formigas mordendo juntas valem mais
-    if (m.lastBiter && m.lastBiter !== a && this.now - m.lastBite < 0.9) {
+    // combo: duas formigas mordendo juntas (segurando) contam uma extra, sem exigir apertar rápido
+    if (m.lastBiter && m.lastBiter !== a && this.now - m.lastBite < 1.2) {
       m.bites++;
-      if (a === this.local || m.lastBiter === this.local) this.ui.toast('Combo! Mordida dupla', 'good', 1.2);
-      this.pts(a, 'cor', 150, 'Combo!');
+      this.pts(a, 'cor', 150, 'Mordida dupla');
     }
     m.lastBiter = a;
     m.lastBite = this.now;
@@ -1364,7 +1434,6 @@ export class Game {
       const c = m.carrying;
       this.dropFree(c);
       this.pts(a, 'alt', 500, `Libertou ${c.name}`);
-      if (this.role === 'ant') this.juice.banner('SOLTOU!', '#58ffc8', c.name);
       this.ui.toast(`${a === this.local ? 'Você mordeu' : a.name + ' mordeu'} o monstro e ele soltou ${c === this.local ? 'você' : c.name}!`, this.role === 'monster' ? 'bad' : 'good', 3);
     } else if (a === this.local) this.ui.toast(`Mordida ${m.bites}/${this.bitesToDrop()}`, 'good', 1.2);
   }
@@ -1449,8 +1518,10 @@ export class Game {
 
   // susto: a câmera vira para a cara do monstro, grito e tela tremendo
   jumpscare() {
-    this.scareUntil = this.now + 0.75;
     this.sfx.scream();
+    this.caption('[grito]');
+    if (this.reduceFx()) return; // sem câmera de susto/flash
+    this.scareUntil = this.now + 0.75;
     this.ui.scare();
   }
 
@@ -1472,12 +1543,12 @@ export class Game {
     return best;
   }
 
-  bitesToDrop() { return this.monster.type === 'sapo' ? 21 : BITES_TO_DROP; }
+  bitesToDrop() { return this.monster.type === 'sapo' ? 11 : BITES_TO_DROP; }
   terrorRadius() { return TERROR_RADIUS * (this.monster.type === 'louva' ? 0.55 : 1); }
   // grilo sente formigas perto mesmo através das paredes
-  senses(m, a) { return m.type === 'grilo' && hyp(m, a) < 7; }
+  senses(m, a) { return m.type === 'grilo' && hyp(m, a) < 4.5; }
 
-  // segunda habilidade (R / botão do meio / botão Hab. 2)
+  // segunda habilidade (R / botão Hab. 2)
   ability2(m) {
     if (this.now < m.ability2Ready || (m.carrying && m.type !== 'escorpiao')) return;
     const d = m.def.ability2;
@@ -1486,36 +1557,35 @@ export class Game {
     const youAnt = this.role === 'ant' && this.local.alive;
     if (m.type === 'aranha') {
       let n = 0;
-      for (const a of this.ants) if (a.alive && !a.hidden && hyp(a, m) < 24) { a.revealUntil = this.now + 4; n++; }
+      for (const a of this.ants) if (a.alive && !a.hidden && hyp(a, m) < 14) { this.reveal(a, 2, 'vibração da aranha'); n++; }
       this.sfx.vibrate();
       if (m === this.local) this.ui.toast(n ? `Sentiu ${n} formiga${n > 1 ? 's' : ''} pelos fios` : 'Nada nos fios...', n ? 'good' : '', 2);
-      else if (youAnt && hyp(this.local, m) < 24) this.ui.toast('A aranha sentiu você pelos fios!', 'bad', 2);
     } else if (m.type === 'louva') {
       if (m.camo) this.endCamo(m);
-      m.dashT = m.dashDur = 0.32;
+      m.dashT = m.dashDur = 0.3;
       m.dashLift = 0.15;
-      m.dashVX = fx * 16;
-      m.dashVZ = fz * 16;
+      m.dashVX = fx * 11;
+      m.dashVZ = fz * 11;
       this.near(m) && this.sfx.swing();
     } else if (m.type === 'sapo') {
       this.sfx.croak();
       for (const a of this.ants) {
-        if (!a.alive || hyp(a, m) > 11 || Math.abs(a.y - m.y) > 3) continue;
-        a.slowUntil = this.now + 3;
-        a.revealUntil = this.now + 3;
+        if (!a.alive || hyp(a, m) > 8 || Math.abs(a.y - m.y) > 3) continue;
+        a.slowUntil = this.now + 2;
+        this.reveal(a, 2, 'coaxo do sapo');
         if (a === this.local) this.ui.toast('Coaxo! O chão treme e você ficou lenta', 'bad', 2);
       }
     } else if (m.type === 'lacraia') {
-      m.venomUntil = this.now + 10;
+      m.venomUntil = this.now + 8;
       this.near(m) && this.sfx.camo();
-      if (m === this.local) this.ui.toast('Garras com veneno por 10 s', 'good', 2);
+      if (m === this.local) this.ui.toast('Garras com veneno por 8 s', 'good', 2);
     } else if (m.type === 'vespa') {
       this.sfx.buzz();
       for (const a of this.ants) {
-        if (!a.alive || a.hidden || hyp(a, m) > 14) continue;
-        a.dazeUntil = this.now + 4;
-        a.slowUntil = this.now + 2;
-        a.revealUntil = this.now + 4;
+        if (!a.alive || a.hidden || hyp(a, m) > 10) continue;
+        a.dazeUntil = this.now + 2.5;
+        a.slowUntil = this.now + 1.5;
+        this.reveal(a, 2, 'zumbido da vespa');
         if (a === this.local) this.ui.toast('Zumbido! Você ficou tonta', 'bad', 2);
       }
     } else if (m.type === 'escorpiao') {
@@ -1694,29 +1764,31 @@ export class Game {
         e.stamina = Math.min(ANT.stamina, e.stamina + dt * ANT.staminaRegen);
         e.exhausted = e.stamina < 1.2 && e.exhausted;
         e.speedNow = 0;
-        if (inp.presses) this.leaveHide(e);
+        if (inp.interact && !e.prevInteract) this.leaveHide(e);
+        e.prevInteract = !!inp.interact;
         return;
       }
       if (inp.use && e.alive) this.useItem(e);
       e.collecting = null;
       e.action = null;
+      const botFactor = e.ctrl ? BOT_PROGRESS : 1;
       if (e.state === 'down') {
+        // caída NÃO levanta sozinha: rasteja até uma colega levantar (bots resgatam)
         sp = ANT.crawl;
         e.running = false;
-        // ninguém veio: depois de um tempo ela se levanta sozinha (se o monstro não estiver em cima)
         e.downT = (e.downT || 0) + dt;
-        if (e.downT >= DOWN_RECOVER && hyp(e, this.monster) > 6) { e.downT = 0; this.standUp(e, null); return; }
       } else {
-        if (inp.interact || inp.presses) {
+        // tudo segurando E: apertar repetido não acelera nem dispara nada
+        if (inp.interact) {
           const t = inp.target || this.helpTarget(e) || this.aimEgg(e);
-          if (t && t.kind === 'twig') { if (inp.presses) this.dropTwig(t.target, e); }
-          else if (t && t.kind === 'pick') { if (inp.presses) this.pickItem(e, t.target); }
-          else if (t && t.kind === 'hide') { if (inp.presses) this.enterHide(e, t.target); }
-          else if (t && t.kind === 'egg' && !t.taken && (inp.interact || inp.presses)) { e.collecting = t; mx = mz = 0; }
-          else if (t && t.kind === 'bite') { if (inp.presses) this.bite(e, t.target); }
+          const rising = !e.prevInteract;
+          if (t && t.kind === 'twig') { e.action = { kind: 'twigdrop', target: t.target || t }; mx = mz = 0; }
+          else if (t && t.kind === 'pick') { if (rising) this.pickItem(e, t.target); }
+          else if (t && t.kind === 'hide') { if (rising) this.enterHide(e, t.target); }
+          else if (t && t.kind === 'egg' && !t.taken) { e.collecting = t; mx = mz = 0; }
+          else if (t && t.kind === 'bite') { this.bite(e, t.target); mx = mz = 0; } // segurar perto, cooldown BITE_CD
           else if (t && t.kind === 'ant') e.action = this.helpFor(e, t);
-          else if (t && t.kind && (inp.interact || inp.presses)) e.action = t;
-          if (e.action && !inp.interact && !inp.presses) e.action = null;
+          else if (t && t.kind) e.action = t;
           if (e.action) mx = mz = 0;
         }
         const moving = Math.hypot(mx, mz) > 0.1;
@@ -1728,65 +1800,85 @@ export class Game {
             e.exhausted = true;
             if (e === this.local) this.controls.stopSprint();
           }
-          e.revealUntil = Math.max(e.revealUntil, this.now + 0.6);
+          // corrida só revela de perto (<10 m) e por um instante
+          if (hyp(e, this.monster) < 10) e.revealUntil = Math.max(e.revealUntil, this.now + 0.5);
         } else {
           e.stamina = Math.min(ANT.stamina, e.stamina + dt * ANT.staminaRegen);
           if (e.stamina > 1.2) e.exhausted = false;
         }
         e.running = running;
         sp = running ? ANT.sprint : ANT.walk;
-        // deslizar: correndo, aperta C (ou o botão)
-        if (inp.slide && running && e.slideT <= 0 && this.now > (e.slideReady || 0) && e.stamina > SLIDE.cost) {
+        // deslizar: custa vigor, cooldown visível no estado (slideReady), som + rastro de pegadas
+        if (inp.slide && running && e.slideT <= 0 && this.now >= e.slideReady && e.stamina > SLIDE.cost) {
           e.slideT = SLIDE.time;
           e.slideReady = this.now + SLIDE.cd;
           e.slideYaw = e.yaw;
           e.stamina -= SLIDE.cost;
           this.near(e) && this.sfx.noise(0.5, 700, 0.18, 0.8);
+          if (this.role === 'monster') this.footprint(e);
+          this.caption(e === this.local ? '[deslizando]' : '[formiga deslizando]');
         }
-        if (e.egg) sp *= EGG_SLOW;
-        sp *= this.balAnt;
+        if (e.egg) sp *= e.heavyEgg ? HEAVY_EGG_SLOW : EGG_SLOW;
         if (e.egg && this.atQueen(e)) this.deliverEgg(e);
         if (this.now < e.boostUntil) sp *= ANT.hurtBoost;
         if (this.now < e.stuckUntil) sp *= 0.15;
         if (this.now < e.slowUntil) sp *= 0.5;
         sp *= this.events.slow(e);
-        // apertar várias vezes acelera (segurar também funciona, mais devagar)
-        const mash = Math.min(inp.presses || 0, 3) * 0.022;
         if (e.collecting) {
           const eg = e.collecting;
-          eg.progress += dt / EGG_TIME + mash;
-          if (mash && e === this.local) this.sfx.collectTick();
-          if (e === this.local && Math.random() < dt * 4) this.sfx.collectTick();
+          eg.progress += (dt / EGG_TIME) * botFactor; // segurar eficiente; sem bônus de apertos
+          eg.progressAt = this.now;
+          if (e === this.local && this.R() < dt * 4) this.sfx.collectTick();
           if (eg.progress >= 1) this.takeEgg(eg, e);
         }
         if (e.action) {
           const { kind, target: t } = e.action;
-          if (e === this.local && Math.random() < dt * 4) this.sfx.collectTick();
+          if (e === this.local && this.R() < dt * 4) this.sfx.collectTick();
           if (kind === 'lift' || kind === 'dig') {
-            t.rescue += (dt / (kind === 'dig' ? DIG_TIME : LIFT_TIME) + mash * 0.8) * (kind === 'dig' && e.item === 'pa' ? 2 : 1);
+            t.rescue += (dt / (kind === 'dig' ? DIG_TIME : LIFT_TIME)) * botFactor * (kind === 'dig' && e.item === 'pa' ? 1.6 : 1);
+            t.rescueAt = this.now;
             if (t.rescue >= 1) kind === 'dig' ? this.unbury(t, e) : this.standUp(t, e);
           } else if (kind === 'heal') {
-            t.heal += dt / HEAL_TIME + mash * 0.8;
+            t.heal += (dt / HEAL_TIME) * botFactor;
+            t.healAt = this.now;
             if (t.heal >= 1) this.heal(t, e);
           } else if (kind === 'exitdig') {
             if (!t.open) {
-              t.dig += (dt / EXIT_DIG_TIME + mash * 0.5) * (e.item === 'pa' ? 2 : 1);
+              t.dig += (dt / EXIT_DIG_TIME) * botFactor * (e.item === 'pa' ? 1.6 : 1);
               t.fx.plug.scale.setScalar(1).multiply(new THREE.Vector3(1.8 * (1 - t.dig * 0.6), 1 - t.dig * 0.6, 1.8 * (1 - t.dig * 0.6)));
               t.fx.plug.position.y = t.y + 4.6 - t.dig * 1.5;
               if (t.dig >= 1) this.openExit(t);
             }
           } else if (kind === 'selfheal') {
-            t.heal += dt / SELF_HEAL_TIME;
+            // autocura nos fungos: lenta e barulhenta (monstro ouve / revela de perto)
+            t.heal += (dt / SELF_HEAL_TIME) * botFactor;
+            t.healAt = this.now;
+            if (this.now >= (e.selfHealNoiseAt || 0)) {
+              e.selfHealNoiseAt = this.now + 2;
+              this.eggEvent = { t: this.now, x: e.x, y: e.y, z: e.z, noise: true };
+              if (hyp(e, this.monster) < 12) this.reveal(e, 1, 'barulho se curando nos fungos');
+              this.near(e) && this.sfx.collectTick();
+            }
             if (t.heal >= 1) this.heal(t, null);
+          } else if (kind === 'twigdrop') {
+            // derrubar graveto segurando, com progresso (sem spam)
+            t.dropProg = (t.dropProg || 0) + (dt / 1.2) * botFactor;
+            t.dropAt = this.now;
+            if (t.dropProg >= 1 && t.up) { t.dropProg = 0; this.dropTwig(t, e); }
+          } else if (kind === 'break') {
+            // quebrar pedras de desabamento segurando
+            t.hp -= dt * botFactor;
+            if (t.hp <= 0 && !t.broken) { t.broken = true; t.group.visible = false; this.near(t) && this.sfx.hit(); }
           }
         }
       }
+      e.prevInteract = !!inp.interact;
     } else {
+      const asleep = this.now < (e.sleepUntil || 0);
       sp = e.def.speed * (e.ctrl ? BOT_MONSTER_SPEED : PLAYER_MONSTER_SPEED);
-      if (e.carrying) sp *= CARRY_SPEED * (e.type === 'escorpiao' ? 1 : 1 - 0.025 * Math.min(e.bites, 12));
-      sp *= (1 + this.fury() * FURY.max) * this.events.slow(e) * this.balMon;
-      // correr (Shift): gasta fôlego, não dá carregando
-      const run = inp.sprint && (mx || mz) && !e.carrying && !e.exhausted && e.stamina > 0;
+      if (e.carrying) sp *= CARRY_SPEED * (e.type === 'escorpiao' ? 1 : 1 - 0.02 * Math.min(e.bites, 8));
+      sp *= this.events.slow(e);
+      const run = inp.sprint && (mx || mz) && !e.carrying && !e.exhausted && e.stamina > 0 && !asleep;
       if (run) {
         e.stamina -= dt;
         if (e.stamina <= 0) { e.stamina = 0; e.exhausted = true; }
@@ -1800,33 +1892,33 @@ export class Game {
       if (e.camo) sp *= 0.92;
       if (this.now < e.slowUntil) sp *= SAP_SLOW;
       const stunned = this.now < e.stunUntil;
-      if (stunned) { sp = 0; if (e.lungeT > 0) this.finishSwing(e, null); }
-      if (inp.attack) this.attack(e);
-      if (inp.ability && !stunned) this.ability(e);
-      if (inp.ability2 && !stunned) this.ability2(e);
-      if (this.now < e.sprintUntil) sp *= 1.35;
-      if (this.now < e.chargeUntil) {
-        // investida: anda sempre para frente, rasga barreiras, atropela
-        sp *= 2;
-        inp.mz = 1;
-        inp.mx = 0;
+      if (stunned) { sp = 0; if (e.lungeT > 0 || e.windupT > 0) this.finishSwing(e, null); }
+      if (asleep) sp = 0;
+      if (e.windupT > 0) sp *= 0.15; // telegraph: quase parado, dá para ler
+      if (!asleep && inp.attack) this.attack(e);
+      if (!asleep && inp.ability && !stunned) this.ability(e);
+      if (!asleep && inp.ability2 && !stunned) this.ability2(e);
+      if (this.now < e.sprintUntil) sp *= 1.3;
+      if (this.now < e.chargeUntil && !asleep) {
+        sp *= 1.9;
         mx = 0; mz = 1;
-        const b = this.blockerAhead(e, 1.2);
-        if (b) { b.hp = 1; b.nextHit = 0; this.hitBlocker(e, b); }
+        const blk = this.blockerAhead(e, 1.2);
+        if (blk) { blk.hp = 1; blk.nextHit = 0; this.hitBlocker(e, blk); }
         const a = this.lineTarget(e, e.radius + 0.9, 0.7);
         if (a) { this.damage(a, e); e.chargeUntil = 0; e.recoverUntil = this.now + 1.2; }
       }
-      if ((inp.interact || inp.presses) && !stunned) this.monsterAct(e);
+      if (!asleep && inp.interact && !stunned) this.monsterAct(e);
       if (e.camo && this.now > e.camoUntil) this.endCamo(e);
       if (e.atkT >= 0) { e.atkT += dt / 0.3; if (e.atkT >= 1) e.atkT = -1; }
       if (e.tongueT >= 0) { e.tongueT += dt / 0.4; if (e.tongueT >= 1) e.tongueT = -1; }
+      e.prevInteract = !!inp.interact;
     }
     const fx = fwdX(e.yaw), fz = fwdZ(e.yaw), rx = -fz, rz = fx;
     let vx = (fx * mz + rx * mx) * sp, vz = (fz * mz + rz * mx) * sp;
     if (e.slideT > 0) {
       e.slideT -= dt;
       const k = Math.max(0, e.slideT) / SLIDE.time;
-      const ssp = ANT.sprint * (1 + (SLIDE.mult - 1) * k) * (e.egg ? EGG_SLOW : 1);
+      const ssp = ANT.sprint * (1 + (SLIDE.mult - 1) * k) * (e.heavyEgg ? HEAVY_EGG_SLOW : e.egg ? EGG_SLOW : 1);
       vx = fwdX(e.slideYaw) * ssp;
       vz = fwdZ(e.slideYaw) * ssp;
       if (!e.alive) e.slideT = 0;
@@ -1838,33 +1930,52 @@ export class Game {
       e.lift = Math.sin(Math.PI * (1 - Math.max(e.dashT, 0) / e.dashDur)) * e.dashLift;
       if (e.dashT <= 0) this.land(e);
     }
+    if (e.windupT > 0) {
+      e.windupT -= dt;
+      vx = vz = 0;
+      if (e.windupT <= 0) {
+        e.lungeT = e.lungeDur = LUNGE_RANGE / LUNGE_SPEED;
+        this.near(e) && this.sfx.swing();
+      }
+    }
     if (e.lungeT > 0) {
-      // bote do ataque: vai na direção da formiga (segue ela) e acerta ao alcançar
+      // bote reto na direção inicial; curva mínima (0,3 rad/s) e hitbox menor
       e.lungeT -= dt;
       const t = e.lungeTarget;
-      const range = this.reach(e);
-      // arranca rápido e vai desacelerando (sem parar seco)
-      const p = 1 - Math.max(e.lungeT, 0) / e.lungeDur;
-      const ease = Math.min(1, 0.55 + p * 4) * Math.pow(1 - p, 1.4);
-      let dx = fwdX(e.yaw), dz = fwdZ(e.yaw), sp2 = 9 * ease;
-      if (t) {
-        const d = hyp2(t, e);
-        dx = (t.x - e.x) / Math.max(d, 0.01);
-        dz = (t.z - e.z) / Math.max(d, 0.01);
-        // vira suave na direção da formiga
-        e.yaw += angDiff(e.yaw, yawTo(dx, dz)) * Math.min(1, dt * 18);
-        sp2 = Math.max(LUNGE_SPEED * ease, 3);
-        if (d < range * 0.7 + t.radius) e.lungeT = 0;
+      if (t && t.alive) {
+        const want = yawTo(t.x - e.x, t.z - e.z);
+        const cur = yawTo(e.lungeDX, e.lungeDZ);
+        const turn = clamp(angDiff(cur, want), -0.3 * dt, 0.3 * dt);
+        const na = cur + turn;
+        e.lungeDX = fwdX(na);
+        e.lungeDZ = fwdZ(na);
       }
-      vx = dx * sp2;
-      vz = dz * sp2;
-      if (e.lungeT <= 0) {
-        // o embalo continua um pouquinho e some aos poucos
-        e.slideVX = vx * 0.8 + dx * 2;
-        e.slideVZ = vz * 0.8 + dz * 2;
-        vx = vz = 0; // daqui em diante só o embalo
-        const hit = t && t.alive && !t.hidden && hyp(t, e) < range + t.radius + 0.3 && this.map.sees(e, t) ? t : this.swingTarget(e, range, 0.35);
+      vx = e.lungeDX * LUNGE_SPEED;
+      vz = e.lungeDZ * LUNGE_SPEED;
+      const range = this.reach(e);
+      const lungeHit = () => {
+        let best = null, bd = 1e9;
+        for (const a of this.ants) {
+          if (!a.alive || a.hidden || Math.abs(a.y - e.y) > 1.6) continue;
+          const d = hyp(a, e);
+          if (d > range * 0.85 + a.radius) continue;
+          const dot = ((a.x - e.x) * e.lungeDX + (a.z - e.z) * e.lungeDZ) / Math.max(hyp2(a, e), 0.01);
+          if (dot < 0.45 || !this.map.sees(e, a)) continue;
+          if (d < bd) { bd = d; best = a; }
+        }
+        return best;
+      };
+      const hit = lungeHit();
+      if (hit) {
+        e.slideVX = vx * 0.25;
+        e.slideVZ = vz * 0.25;
         this.finishSwing(e, hit);
+        vx = vz = 0;
+      } else if (e.lungeT <= 0) {
+        e.slideVX = vx * 0.3;
+        e.slideVZ = vz * 0.3;
+        vx = vz = 0;
+        this.finishSwing(e, lungeHit());
       }
     }
     if (e.slideVX || e.slideVZ) {
@@ -1940,48 +2051,80 @@ export class Game {
     return this.spectate;
   }
 
-  // fúria: muito tempo sem derrubar ninguém deixa o monstro mais rápido (0..1)
-  fury() {
-    if (this.monster.ctrl) return 0; // só o monstro jogador fica furioso
-    return clamp((this.now - this.monster.calmSince - FURY.wait) / FURY.full, 0, 1);
+  // passo fixo com acumulador (máx. 5 passos; excesso é descartado, sem espiral)
+  update(frameDt) {
+    this.acc += Math.min(Math.max(frameDt, 0), 0.25);
+    const raw = this.controls.read();
+    // acumula bordas/giro até o próximo passo fixo (telas >60 Hz não perdem clique)
+    const pend = this.pendingInp || (this.pendingInp = { ...raw, dyaw: 0, dpitch: 0, attack: false, ability: false, ability2: false, use: false, slide: false, next: false });
+    Object.assign(pend, raw, {
+      dyaw: pend.dyaw + (raw.dyaw || 0), dpitch: pend.dpitch + (raw.dpitch || 0),
+      attack: pend.attack || raw.attack, ability: pend.ability || raw.ability,
+      ability2: pend.ability2 || raw.ability2, use: pend.use || raw.use,
+      slide: pend.slide || raw.slide, next: pend.next || raw.next,
+    });
+    let steps = 0;
+    while (this.acc >= STEP && steps < 5) {
+      const inp = steps === 0 ? { ...pend } : { ...pend, attack: false, ability: false, ability2: false, use: false, slide: false, next: false, presses: 0, dyaw: 0, dpitch: 0 };
+      if (steps === 0) { pend.dyaw = pend.dpitch = 0; pend.attack = pend.ability = pend.ability2 = pend.use = pend.slide = pend.next = false; }
+      this.sim(STEP, inp);
+      this.acc -= STEP;
+      steps++;
+    }
+    if (this.acc >= STEP) this.acc = 0;
+    this.render(Math.min(frameDt, 0.05));
+    return this.danger;
   }
 
-  update(dt) {
-    dt = Math.min(dt, 0.05);
-    if (this.freezeUntil && performance.now() < this.freezeUntil) dt *= 0.08; // impacto
+  sim(dt, inpL) {
     this.now += dt;
     this.events.update(dt);
     this.trails.update(dt);
     this.burst.update(dt);
     this.ambience.update(dt, this.map, this.viewer(), this.now);
     this.tut && this.tut.update(dt);
-    const fu = this.fury(), step = fu >= 1 ? 2 : fu >= 0.5 ? 1 : 0;
-    if (step > this.furyStep) {
-      this.furyStep = step;
-      if (this.role === 'monster') this.ui.toast(step === 2 ? 'Fúria total: você está bem mais rápido' : 'Fúria: você está ficando mais rápido', 'good', 2.5);
-      else this.ui.toast(step === 2 ? 'O monstro está furioso e muito rápido!' : 'O monstro está ficando furioso...', 'bad', 2.5);
-    }
     this.chasePoints(dt);
-    const inpL = this.controls.read();
+    if (!this.wakeAnnounced && this.now >= this.monster.sleepUntil) {
+      this.wakeAnnounced = true;
+      this.ui.toast(this.role === 'monster' ? 'Você acordou. Caçe as 5 formigas!' : 'O predador acordou!', this.role === 'monster' ? 'good' : 'bad', 3);
+      this.caption('[o predador acordou]');
+      this.sfx.growl?.();
+    }
     if (!this.local.inGame && this.local.kind === 'ant' && inpL.next) {
       const list = this.ants.filter((a) => a.inGame);
       if (list.length) this.spectate = list[(list.indexOf(this.spectate) + 1) % list.length];
-    }
-    // de tempos em tempos o monstro sente onde estão todas as formigas
-    if (this.now >= this.nextPing) {
-      this.nextPing += PING_EVERY;
-      let n = 0;
-      for (const a of this.ants) if (a.alive && !a.hidden && a.state !== 'carried') { a.pingUntil = this.now + PING_TIME; n++; }
-      if (n) {
-        if (this.role === 'monster') { this.ui.toast('Você sente onde estão as formigas!', 'good', 2.5); this.sfx.vibrate(); }
-        else if (this.local.alive && !this.local.hidden) { this.ui.toast('O monstro sentiu onde vocês estão!', 'bad', 2.5); this.sfx.vibrate(); }
-      }
     }
     for (const e of this.entities) {
       if (e.kind === 'ant' && !e.inGame) continue;
       const inp = e === this.local ? inpL : e.ctrl ? e.ctrl.update(e, this, dt) : emptyInput();
       this.step(e, inp, dt);
     }
+    // separação suave entre formigas (sem amontoar nem atravessar)
+    for (let i = 0; i < this.ants.length; i++)
+      for (let j = i + 1; j < this.ants.length; j++) {
+        const a = this.ants[i], b = this.ants[j];
+        if (!a.alive || !b.alive || a.hidden || b.hidden) continue;
+        const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+        if (d > 0.01 && d < 0.55 && Math.abs(a.y - b.y) < 1) {
+          const push = ((0.55 - d) / 2) * Math.min(1, dt * 8);
+          this.move(a, (-dx / d) * push, (-dz / d) * push);
+          this.move(b, (dx / d) * push, (dz / d) * push);
+        }
+      }
+    // progressos abandonados decaem devagar; veneno/ovo pesado revelam de vez em quando
+    for (const egg of this.eggs)
+      if (!egg.taken && egg.progress > 0 && this.now - (egg.progressAt || 0) > 1.5) egg.progress = Math.max(0, egg.progress - dt * 0.03);
+    for (const a of this.ants) {
+      if (a.rescue > 0 && this.now - (a.rescueAt || 0) > 1.5) a.rescue = Math.max(0, a.rescue - dt * 0.1);
+      if (a.heal > 0 && this.now - (a.healAt || 0) > 2) a.heal = Math.max(0, a.heal - dt * 0.05);
+      if (a.alive && this.now < a.poisonUntil && this.now % 4 < dt) this.reveal(a, 1, 'veneno da lacraia', true);
+      if (a.alive && a.heavyEgg) {
+        if (this.now % 3 < dt) this.reveal(a, 1, 'ovo dourado barulhento', true);
+        if (this.now >= (a.heavyNoiseAt || 0)) { a.heavyNoiseAt = this.now + 4; this.eggEvent = { t: this.now, x: a.x, y: a.y, z: a.z, noise: true }; }
+      }
+    }
+    for (const b of this.blockers)
+      if (b.dropProg > 0 && this.now - (b.dropAt || 0) > 1) b.dropProg = Math.max(0, b.dropProg - dt * 0.5);
     // formiga carregada acompanha a boca do monstro
     const m = this.monster;
     if (m.carrying) {
@@ -2001,26 +2144,30 @@ export class Game {
         this.ui.toast(m === this.local ? 'Seiva! Você está grudado' : 'O monstro pisou na seiva!', m === this.local ? 'bad' : 'good', 2);
       }
     }
-    // teias
+    // teias: prendem e revelam por pouco tempo, com aviso
     for (const w of [...this.webs])
       for (const a of this.ants) {
         if (!a.alive || a.hidden || hyp(a, w) > 0.85) continue;
-        a.stuckUntil = this.now + 3.5;
-        a.revealUntil = this.now + 4;
+        a.stuckUntil = this.now + 2.5;
+        this.reveal(a, 1.5, 'presa na teia');
         this.removeWeb(w);
         this.near(a) && this.sfx.web();
         this.ui.toast(a === this.local ? 'Você está presa na teia!' : `${a.name} ficou presa na teia`, a === this.local || this.role === 'ant' ? 'bad' : 'good');
         break;
       }
     this.updateEndgame(dt);
-    // fim: ninguém mais de pé para salvar ninguém
-    // fim: ninguém de pé e ninguém caída que possa levantar
-    if (!this.over && !this.ants.some((a) => a.alive || a.state === 'down')) {
-      this.over = true;
-      setTimeout(() => this.onEnd(this.results()), 2200);
+    // fim sem travar: maioria decidida (escapadas ou capturadas) ou ninguém mais pode ser salvo
+    if (!this.over) {
+      const eg = this.escapeGoal();
+      const decided = eg.escaped >= eg.need || eg.caught >= eg.need;
+      const nobodyLeft = !this.ants.some((a) => a.alive || a.state === 'down' || a.state === 'carried' || a.state === 'buried');
+      if (decided || nobodyLeft) {
+        this.over = true;
+        this.juice.banner(eg.escaped >= eg.need ? 'MAIORIA ESCAPOU!' : 'O PREDADOR VENCEU', settings.colorblind ? '#2a7fff' : eg.escaped >= eg.need ? '#58ffc8' : '#ff5a4a', `${eg.escaped} escaparam · ${eg.caught} capturadas`);
+        setTimeout(() => this.onEnd(this.results()), 2200);
+      }
     }
     this.announceArea();
-    this.render(dt);
   }
 
   // avisa quando entra numa câmara marcante ou muda de andar (ajuda a se orientar)
@@ -2038,55 +2185,70 @@ export class Game {
     this.ui.place(text);
   }
 
-  // meta de fuga: todas as formigas que ainda estão vivas (de pé ou já fora) precisam escapar
+  // vitória das formigas: maioria escapada (3 de 5). Maioria capturada = monstro vence.
   escapeGoal() {
     const escaped = this.ants.filter((a) => a.state === 'escaped').length;
-    const need = escaped + this.ants.filter((a) => a.alive).length;
-    return { escaped, need };
+    const caught = this.ants.filter((a) => a.state === 'caught').length;
+    const need = Math.floor(this.ants.length / 2) + 1;
+    return { escaped, caught, need, alive: this.ants.filter((a) => a.inGame).length };
   }
 
   results() {
-    const { escaped, need } = this.escapeGoal();
-    const caught = this.ants.length - escaped;
-    return { points: this.juice.total, cats: this.juice.summary(), escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped > 0 && escaped >= need, role: this.role, monster: this.monster.def.name, you: this.local.state };
+    const { escaped, caught, need } = this.escapeGoal();
+    return { points: this.juice.total, cats: this.juice.summary(), escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= need, role: this.role, monster: this.monster.def.name, you: this.local.state };
   }
 
   // marcadores na tela (nome + tempo) para quem precisa de ajuda / onde enterrar
   markers(v) {
     const out = [];
+    const cb = settings.colorblind;
+    const icon = (cls) => (cb ? { down: '▲ ', buried: '● ', spot: '◆ ', exit: '■ ' }[cls] || '' : '');
+    const push = (x, y, z, text, cls) => out.push({ x, y, z, text: icon(cls) + text, cls: cb ? cls + ' cb' : cls });
     if (this.role === 'monster') {
       const m = this.local;
-      if (m.carrying) for (const s of this.spots) if (!s.ant) out.push({ x: s.x + s.nx * 0.4, y: s.y + 1.3, z: s.z + s.nz * 0.4, text: `enterrar · ${Math.round(hyp(s, m))} m${arrow(s.y - m.y)}`, cls: 'spot' });
+      if (m.carrying) {
+        const spots = this.spots.filter((sp) => !sp.ant).sort((a, b) => hyp(a, m) - hyp(b, m)).slice(0, 3);
+        for (const sp of spots) push(sp.x + sp.nx * 0.4, sp.y + 1.3, sp.z + sp.nz * 0.4, `enterrar · ${distLabel(hyp(sp, m))}${arrow(sp.y - m.y)}`, 'spot');
+      }
       if (this.eggEvent && this.now - this.eggEvent.t < 4) {
         const n = this.eggEvent;
-        out.push({ x: n.x, y: n.y + 0.8, z: n.z, text: `barulho · ${Math.round(hyp(n, m))} m${arrow(n.y - m.y)}`, cls: 'spot' });
+        push(n.x, n.y + 0.8, n.z, `barulho · ${distLabel(hyp(n, m))}${arrow(n.y - m.y)}`, 'spot');
       }
       for (const a of this.ants) {
-        if (this.now < a.pingUntil && a.state !== 'down') out.push({ x: a.x, y: a.y + 0.9, z: a.z, text: `${a.name} · ${Math.round(hyp(a, m))} m${arrow(a.y - m.y)}`, cls: 'spot' });
-        if (a.state === 'down') out.push({ x: a.x, y: a.y + 0.6, z: a.z, text: `${a.name} caída`, cls: 'down' });
-        if (a.state === 'buried') out.push({ x: a.spot.x, y: a.spot.y + 1.4, z: a.spot.z, text: `${a.name} · ${Math.ceil(a.buryT)} s`, cls: 'buried' });
+        if (a.state === 'down' && hyp(a, m) < 20) push(a.x, a.y + 0.6, a.z, `${a.name} caída · ${distLabel(hyp(a, m))}`, 'down');
+        if (a.state === 'buried') push(a.spot.x, a.spot.y + 1.4, a.spot.z, `${a.name} · ${Math.ceil(a.buryT)} s`, 'buried');
       }
     } else {
+      // só quem precisa de ajuda; colega saudável não tem marcador; sem distância exata
       for (const a of this.ants) {
         if (a === v) continue;
-        if (a.state === 'down') out.push({ x: a.x, y: a.y + 0.6, z: a.z, text: `${a.name} caída · ${Math.round(hyp(a, v))} m${arrow(a.y - v.y)}`, cls: 'down' });
-        if (a.state === 'carried') out.push({ x: a.x, y: a.y + 0.6, z: a.z, text: `${a.name} carregada${arrow(a.y - v.y)}`, cls: 'down' });
-        if (a.state === 'buried') out.push({ x: a.spot.x, y: a.spot.y + 1.4, z: a.spot.z, text: `${a.name} · ${Math.ceil(a.buryT)} s${arrow(a.spot.y - v.y)}`, cls: 'buried' });
+        if (a.state === 'down') push(a.x, a.y + 0.6, a.z, `${a.name} caída · ${distLabel(hyp(a, v))}${arrow(a.y - v.y)}`, 'down');
+        if (a.state === 'carried') push(a.x, a.y + 0.6, a.z, `${a.name} carregada · ${distLabel(hyp(a, v))}${arrow(a.y - v.y)}`, 'down');
+        if (a.state === 'buried') push(a.spot.x, a.spot.y + 1.4, a.spot.z, `${a.name} enterrada · ${Math.ceil(a.buryT)} s${arrow(a.spot.y - v.y)}`, 'buried');
       }
-    }
-    // ovo na mão: mostra a Câmara da Rainha
-    if (this.role === 'ant' && v.egg) {
-      const h = this.map.hall;
-      out.push({ x: h.x, y: h.f + 2.2, z: h.z, text: `rainha · ${Math.round(hyp(h, v))} m${arrow(h.f - v.y)}`, cls: 'exit' });
+      if (v.egg) {
+        const h = this.map.hall;
+        push(h.x, h.f + 2.2, h.z, `rainha · ${distLabel(hyp(h, v))}${arrow(h.f - v.y)}`, 'exit');
+      } else if (!this.exitsPowered) {
+        // ovo: só próximo/visto recentemente (último lugar conhecido), nunca através do mapa todo
+        for (const egg of this.eggs) {
+          if (egg.taken) continue;
+          const d = hyp(egg, v);
+          if (d < 9 && this.map.sees(v, egg)) this.lastKnownEgg = { x: egg.x, y: egg.floor, z: egg.z, t: this.now };
+        }
+        const lk = this.lastKnownEgg;
+        if (lk && this.now - lk.t < 20) push(lk.x, lk.y + 1, lk.z, `ovo · ${distLabel(hyp(lk, v))}${arrow(lk.y - v.y)}`, 'exit');
+      }
     }
     out.push(...this.events.markers(v));
     if (this.tut) out.push(...this.tut.markers());
-    // saídas e escotilha (os dois lados veem)
+    // saídas/escotilha: direção grosseira, sem metros
     const me = this.role === 'monster' ? this.local : v;
-    if (this.exitsPowered)
-      for (const ex of this.exits)
-        out.push({ x: ex.x, y: ex.y + 2.4, z: ex.z, text: `${ex.open ? 'saída aberta' : `saída · cavada ${Math.round(ex.dig * 100)}%`} · ${Math.round(hyp(ex, me))} m${arrow(ex.y - me.y)}`, cls: 'exit' });
-    if (this.hatch.open) out.push({ x: this.hatch.x, y: this.hatch.y + 1, z: this.hatch.z, text: `escotilha · ${Math.round(hyp(this.hatch, me))} m${arrow(this.hatch.y - me.y)}`, cls: 'exit' });
+    if (this.exitsPowered) {
+      const ex = [...this.exits].sort((a, b) => hyp(a, me) - hyp(b, me))[0];
+      if (ex) push(ex.x, ex.y + 2.4, ex.z, `${ex.open ? 'saída aberta' : `saída · cavada ${Math.round(ex.dig * 100)}%`} · ${distLabel(hyp(ex, me))}${arrow(ex.y - me.y)}`, 'exit');
+    }
+    if (this.hatch.open) push(this.hatch.x, this.hatch.y + 1, this.hatch.z, `escotilha · ${distLabel(hyp(this.hatch, me))}${arrow(this.hatch.y - me.y)}`, 'exit');
     return out;
   }
 
@@ -2097,12 +2259,12 @@ export class Game {
     const d = hyp(v, m);
     this.growlT = (this.growlT ?? 2) - dt;
     if (d < 18 && this.growlT <= 0) {
-      this.growlT = 2.5 + Math.random() * 2.5;
+      this.growlT = 2.5 + this.R() * 2.5;
       this.soundAt(m, () => this.sfx.growl());
     }
     this.scratchT = (this.scratchT ?? 5) - dt;
     if (d > 4 && d < 15 && this.scratchT <= 0 && !this.map.sees(m, v)) {
-      this.scratchT = 6 + Math.random() * 6;
+      this.scratchT = 6 + this.R() * 6;
       this.soundAt(m, () => this.sfx.scratch());
       if (d < 10) this.dirtFall(v);
     }
@@ -2166,7 +2328,7 @@ export class Game {
     }
     const lamp = this.lamp;
     if (this.role === 'monster') { lamp.intensity = lamp.userData.base; return; }
-    const k = m.camo || !v.inGame ? 0 : clamp(1 - hyp(v, m) / 12, 0, 1);
+    const k = m.camo || !v.inGame || this.reduceFx() ? 0 : clamp(1 - hyp(v, m) / 12, 0, 1);
     if (k > 0.45 && now > this.blackNext) {
       this.blackUntil = now + 0.7 + Math.random() * 1.3;
       this.blackNext = now + 9 + Math.random() * 10;
@@ -2185,26 +2347,29 @@ export class Game {
       mdl.root.visible = e !== v && !e.hidden;
       mdl.root.position.set(e.x, e.y + (e.lift || 0), e.z);
       mdl.root.rotation.y = e.yaw;
-      mdl.animate(dt, e.speedNow, e.kind === 'ant' ? 9 : 3.5, e.kind === 'ant' ? 0.45 : 0.35);
+      // fase do ataque p/ pose legível: windup do bote (0..0.35) -> golpe (0.35..1)
+      const atkPhase = e.kind === 'monster'
+        ? e.windupT > 0 ? (1 - e.windupT / LUNGE_WINDUP) * 0.35
+        : e.atkT >= 0 ? 0.35 + Math.min(e.atkT, 1) * 0.65 : -1
+        : -1;
+      mdl.animate(dt, e.speedNow, e.kind === 'ant' ? 9 : 3.5, e.kind === 'ant' ? 0.45 : 0.35, atkPhase);
       if (e.kind === 'ant') {
-        setXray(mdl, monsterLocal && ((this.now < e.revealUntil && hyp(e, v) < 30) || this.now < e.pingUntil || e.state === 'down' || (e.alive && !e.hidden && this.senses(v, e))));
+        setXray(mdl, monsterLocal && ((this.now < e.revealUntil && hyp(e, v) < 18) || (e.state === 'down' && hyp(e, v) < 14) || (e.alive && !e.hidden && this.senses(v, e))));
         mdl.root.rotation.z = e.state === 'down' ? 1.3 : e.state === 'carried' ? 1.6 + Math.sin(this.now * 14) * 0.25 : e.collecting || e.action ? Math.sin(this.now * 18) * 0.05 : 0;
         if (e.state === 'carried') mdl.root.rotation.y = this.monster.yaw + Math.PI / 2;
       } else {
         setAlpha(mdl, !monsterLocal && e.camo ? 0.06 : 1);
         mdl.root.rotation.z = this.now < e.stunUntil ? Math.sin(this.now * 22) * 0.12 : 0;
-        const s = e.atkT >= 0 ? Math.sin(e.atkT * Math.PI) : 0;
-        if (mdl.arms) mdl.arms.forEach((a) => (a.rotation.x = s * 1.2));
-        mdl.body.rotation.x = -s * 0.15;
+        // braços/corpo/cauda do ataque vêm de mdl.animate(..., atkPhase)
         if (mdl.tongue) mdl.tongue.userData.set(e.tongueT >= 0 ? Math.sin(e.tongueT * Math.PI) * e.tongueLen : 0);
-        if (mdl.hind) mdl.hind.forEach((h) => (h.rotation.x = e.dashT > 0 ? -0.8 : 0));
+        if (mdl.hind && atkPhase < 0) mdl.hind.forEach((h) => (h.rotation.x = e.dashT > 0 ? -0.8 : 0));
         if (mdl.wings) mdl.wings.forEach((w, i) => (w.rotation.z = Math.sin(this.now * 60 + i * Math.PI) * 0.35));
-        if (mdl.tail) mdl.tail.rotation.x = e.atkT >= 0 ? -Math.sin(e.atkT * Math.PI) * 0.5 : 0;
       }
     }
     // lugares de enterro: marcação vermelha só para o monstro jogador
     for (const s of this.spots) {
-      s.mark.visible = monsterLocal && !s.ant;
+      s.mark.visible = monsterLocal && !!this.local.carrying && !s.ant;
+      s.mark.material.color.set(settings.colorblind ? 0xff8c1a : 0xff3a20);
       s.mark.material.opacity = this.local.carrying ? 0.75 + Math.sin(this.now * 6) * 0.2 : 0.25;
     }
     for (const it of this.items) if (!it.gone) it.mesh.rotation.y += dt * 1.5;
@@ -2243,11 +2408,11 @@ export class Game {
       if (v.state === 'carried') eye = 0.15;
       if (v.slideT > 0) eye -= 0.17 * Math.min(1, v.slideT / 0.15);
       cam.position.set(v.x, v.y + (v.lift || 0) + eye + bob, v.z);
-      if (this.now < (this.shakeUntil || 0)) { cam.position.x += (Math.random() - 0.5) * 0.08; cam.position.y += (Math.random() - 0.5) * 0.08; }
+      if (!this.reduceFx() && this.now < (this.shakeUntil || 0)) { cam.position.x += (Math.random() - 0.5) * 0.08; cam.position.y += (Math.random() - 0.5) * 0.08; }
       if (v.hidden) { cam.position.x += v.hidden.nx * 0.35; cam.position.z += v.hidden.nz * 0.35; }
     }
     // desabamento: a terra treme cada vez mais
-    if (this.collapseEnd !== null && this.collapseEnd > this.now) {
+    if (!this.reduceFx() && this.collapseStarted && this.collapseEnd !== null && this.collapseEnd > this.now) {
       const k = 0.012 + 0.04 * (1 - (this.collapseEnd - this.now) / this.collapseLen);
       cam.position.x += (Math.random() - 0.5) * k;
       cam.position.y += (Math.random() - 0.5) * k;
@@ -2258,11 +2423,10 @@ export class Game {
     cam.rotation.z = 0;
     // velocidade: o campo de visão abre correndo e deslizando; impacto treme
     if (this.baseFov === undefined) this.baseFov = cam.fov;
-    const fast = v === this.local && v.inGame ? (v.slideT > 0 ? 14 : v.running && v.speedNow > 2 ? 7 : 0) + (this.now < (v.boostUntil || 0) ? 4 : 0) : 0;
+    const fast = !this.reduceFx() && v === this.local && v.inGame ? (v.slideT > 0 ? 8 : v.running && v.speedNow > 2 ? 4 : 0) : 0;
     const fov = cam.fov + (this.baseFov + fast - cam.fov) * Math.min(1, dt * 6);
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
-    if (this.freezeUntil && performance.now() < this.freezeUntil + 120) { cam.position.x += (Math.random() - 0.5) * 0.12; cam.position.y += (Math.random() - 0.5) * 0.12; }
-    if (this.scareUntil > this.now && v === this.local) {
+    if (!this.reduceFx() && this.scareUntil > this.now && v === this.local) {
       // cara a cara com o monstro, bem de perto
       const m = this.monster, k = (this.scareUntil - this.now) / 0.75;
       const hx = m.x + fwdX(m.yaw) * (m.radius + 0.5), hz = m.z + fwdZ(m.yaw) * (m.radius + 0.5);
@@ -2284,7 +2448,7 @@ export class Game {
     if (showVm) {
       if (v.kind === 'ant') animateViewmodel(this.viewmodel, v.collecting || v.action ? (this.now * 3) % 1 : v.biteReady > this.now ? (v.biteReady - this.now) / BITE_CD : 0, bob * 0.5);
       else {
-        animateViewmodel(this.viewmodel, v.atkT >= 0 ? v.atkT : 0, bob * 0.5);
+        animateViewmodel(this.viewmodel, v.windupT > 0 ? (1 - v.windupT / LUNGE_WINDUP) * 0.35 : v.atkT >= 0 ? 0.35 + Math.min(v.atkT, 1) * 0.65 : 0, bob * 0.5);
         if (this.viewmodel.userData.tongue) this.viewmodel.userData.tongue.userData.set(v.tongueT >= 0 ? Math.sin(v.tongueT * Math.PI) * v.tongueLen : 0);
       }
     }
@@ -2295,12 +2459,12 @@ export class Game {
     const aim = this.role === 'ant' && L.alive && (!help || help.kind === 'selfheal') ? this.aimEgg(L) : null;
     for (const egg of this.eggs) {
       if (egg.taken) continue;
-      // monstro jogador vê os ovos através das paredes
-      const xr = this.role === 'monster';
-      egg.outline.visible = egg === aim || xr;
-      egg.outline.material.depthTest = !xr;
-      egg.outline.renderOrder = xr ? 9 : 0;
-      egg.halo.material.depthTest = !xr;
+      // sem x-ray de ovo para ninguém: contorno/halo sempre com depthTest
+      egg.outline.visible = egg === aim;
+      egg.outline.material.depthTest = true;
+      egg.outline.material.color.set(settings.colorblind ? 0xff8c1a : 0xffd34d);
+      egg.outline.renderOrder = 0;
+      egg.halo.material.depthTest = true;
       egg.halo.material.opacity = 0.35 + Math.sin(this.now * 2 + egg.x) * 0.15;
     }
 
@@ -2333,7 +2497,19 @@ export class Game {
     else if (v.inGame) dm = hyp(v, this.monster);
     this.sfx.tension(dt, Math.max(clamp(1 - dm / 45, 0, 1) ** 1.3, this.now < this.events.frenzyUntil ? 0.85 : 0));
     if (!monsterLocal) this.monsterSounds(dt, v);
-    this.ui.updateHud(this, { aim, help: aim ? null : help, fear, viewer: v, markers: this.markers(v), camera: cam });
+    // heartbeat direcional: ângulo relativo do monstro + intensidade (UI pode desenhar seta/pulso)
+    const dAng = Math.atan2(this.monster.x - v.x, this.monster.z - v.z) - v.yaw;
+    this.danger = { angle: dAng, intensity: fear, fear };
+    if (!monsterLocal && v.inGame) this.ui.dangerDir?.(dAng, fear);
+    this.ui.updateHud(this, {
+      aim, help: aim ? null : help, fear, viewer: v, markers: this.markers(v), camera: cam,
+      danger: this.danger,
+      slideReadyIn: Math.max(0, (v.slideReady || 0) - this.now),
+      collapseIn: this.collapseEnd !== null && isFinite(this.collapseEnd) ? Math.max(0, this.collapseEnd - this.now) : null,
+      collapseWarnIn: this.collapseWarnUntil && !this.collapseStarted ? Math.max(0, this.collapseWarnUntil - this.now) : null,
+      hatchReopenIn: !this.hatch.open && this.hatch.reopenAt > this.now ? this.hatch.reopenAt - this.now : null,
+      escapeGoal: this.escapeGoal(),
+    });
     this.look.render(this.scene, cam, dt, this.now);
   }
 

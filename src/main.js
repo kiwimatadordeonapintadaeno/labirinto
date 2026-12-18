@@ -3,17 +3,26 @@ import * as THREE from 'three';
 import { Game } from './game.js';
 import { Controls } from './controls.js';
 import { Sfx } from './audio.js';
-import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, ANT_COUNT, BURY_TIME, BITES_TO_DROP, ANT, LEAF_HP, TWIG_HP, ITEMS, MON_SPRINT } from './config.js';
+import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT, LEAF_HP, TWIG_HP, ITEMS, MON_SPRINT } from './config.js';
 import { angDiff, yawTo } from './util.js';
 import { Minimap } from './minimap.js';
+import { settings, saveSettings, onSettings } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
 const coarse = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: !coarse, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, coarse ? 1.25 : 1.75));
-renderer.setSize(innerWidth, innerHeight, false);
+function applyQuality() {
+  const dpr = devicePixelRatio || 1;
+  const ratio = settings.quality === 'low' ? 1
+    : settings.quality === 'retro' ? 0.75
+    : settings.quality === 'high' ? Math.min(dpr, 2)
+    : Math.min(dpr, coarse ? 1.25 : 1.5);
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(innerWidth, innerHeight, false);
+}
+applyQuality();
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 
@@ -54,30 +63,48 @@ const ui = {
     $('bSprint').classList.remove('on');
     $('hint').hidden = coarse;
     $('hint').innerHTML = ant
-      ? 'WASD mover · mouse olhar · Shift correr · C deslizar · segure E coletar / ajudar · F usar item · M mapa · Esc pausa'
-      : 'WASD mover · mouse olhar · clique atacar · Q ou botão direito: ' + esc(g.monster.def.ability.name) + ' · R ou botão do meio: ' + esc(g.monster.def.ability2.name) + ' · Shift correr · E carregar / enterrar · M mapa · Esc pausa';
+      ? 'WASD mover · mouse olhar · Shift correr · C/Espaço deslizar · segure E coletar / ajudar / morder · F usar item · M mapa · Esc pausa'
+      : 'WASD mover · mouse olhar · segure clique atacar · Q ou clique direito: ' + esc(g.monster.def.ability.name) + ' · R: ' + esc(g.monster.def.ability2.name) + ' · Shift correr · E carregar / enterrar · M mapa · Esc pausa';
     clearTimeout(this.hintT);
-    this.hintT = setTimeout(() => ($('hint').hidden = true), 12000);
+    this.hintT = setTimeout(() => ($('hint').hidden = true), 6000);
+    $('carryEgg').hidden = true;
+    $('caption').hidden = true;
+    $('dangerDir').style.opacity = 0;
+    $('tutSkip').hidden = !g.tut;
   },
   updateHud(g, { aim, help, fear, viewer, markers, camera }) {
     const L = g.local;
     minimap.draw(g, viewer.kind === 'ant' && viewer.state === 'buried' ? null : viewer);
-    // ovos
-    const eg = g.escapeGoal();
-    const es = `${g.eggsTaken}/${g.eggs.length}` + (g.exitsPowered ? ` ${eg.escaped}/${eg.need}` : '');
+    // ovos entregues x/4 + indicador separado de ovo na mão
+    const totalEggs = Math.min(g.eggs.length, 4) || 4;
+    const escapedNow = g.ants.filter((a) => a.state === 'escaped').length;
+    const carrying = !!(L && L.egg);
+    const es = `${g.eggsTaken}/${totalEggs}|${g.exitsPowered ? escapedNow : ''}`;
     if (es !== this.sig.eggs) {
       this.sig.eggs = es;
       $('eggs').innerHTML = g.exitsPowered
-        ? `<span>Fugiram ${eg.escaped}/${eg.need} vivas</span>`
-        : g.eggs.map((e, i) => eggSvg(i < g.eggsTaken)).join('') + `<span>&nbsp;${g.eggsTaken}/${g.eggs.length}</span>`;
+        ? `<span>↗ Fugiram ${escapedNow}/5 · maioria: 3</span>`
+        : Array.from({ length: totalEggs }, (_, i) => eggSvg(i < g.eggsTaken)).join('') + `<span>&nbsp;${g.eggsTaken}/${totalEggs}</span>`;
+      $('eggs').setAttribute('aria-label', g.exitsPowered ? `Fugiram ${escapedNow} de 5; maioria é 3` : `Ovos entregues: ${g.eggsTaken} de ${totalEggs}`);
     }
-    // time
+    if (carrying !== this.sig.carry) {
+      this.sig.carry = carrying;
+      $('carryEgg').hidden = !carrying;
+    }
+    $('tutSkip').hidden = !(g.tut && !g.tut.done);
+    // time compacto: saudável é só um pontinho discreto; estado relevante ganha símbolo + nome
     const ts = g.ants.map((a) => a.state).join() + (g.spectate ? g.spectate.name : '');
     if (ts !== this.sig.team) {
       this.sig.team = ts;
-      const label = { ok: '', hurt: ' · ferida', down: ' · caída', carried: ' · carregada', buried: ' · enterrada', caught: ' · eliminada', escaped: ' · escapou' };
+      const label = { ok: 'bem', hurt: 'ferida', down: 'caída', carried: 'carregada', buried: 'enterrada', caught: 'eliminada', escaped: 'escapou' };
+      const sym = { ok: '●', hurt: '✚', down: '▼', carried: '⛓', buried: '⛓', caught: '✕', escaped: '↗' };
       $('team').innerHTML = g.ants
-        .map((a, i) => `<div class="${a.state}"><i style="background:#${ANT_COLORS[i].toString(16).padStart(6, '0')}"></i>${esc(a.name)}${label[a.state]}${a === viewer && a !== L ? ' (vendo)' : ''}</div>`)
+        .map((a, i) => {
+          const dot = `<i style="background:#${ANT_COLORS[i % ANT_COLORS.length].toString(16).padStart(6, '0')}"></i>`;
+          const title = `${esc(a.name)}: ${label[a.state] || a.state}`;
+          if (a.state === 'ok' && a !== viewer) return `<div class="ok" title="${title}" aria-label="${title}">${dot}<span class="sym" aria-hidden="true">●</span></div>`;
+          return `<div class="${a.state}" title="${title}" aria-label="${title}">${dot}<span class="sym" aria-hidden="true">${sym[a.state] || '●'}</span>${esc(a.name)}${a.state === 'ok' ? '' : ' · ' + (label[a.state] || a.state)}${a === viewer && a !== L ? ' (vendo)' : ''}</div>`;
+        })
         .join('');
     }
     // vigor / habilidade
@@ -102,15 +129,15 @@ const ui = {
     }
     // avisos no centro + anel de progresso + botão de ação (celular)
     let prompt = '', ring = 0, btn = '';
-    const key = (txt, b) => { btn = b; return coarse ? `Toque ${b.toUpperCase()} sem parar` : `[E] [E] [E] ${txt}`; };
-    const mash = (txt, b) => { btn = b; return coarse ? `Toque ${b.toUpperCase()} várias vezes!` : `[E] várias vezes: ${txt}!`; };
+    // segurar é o jeito eficiente: nada de apertar repetido
+    const key = (txt, b) => { btn = b; return coarse ? `Segure ${b.toUpperCase()} para ${txt}` : `Segure E para ${txt}`; };
     if (g.role === 'ant') {
       if (L.state === 'down') {
         prompt = 'Você caiu! Rasteje até as outras para te levantarem';
         ring = L.rescue;
       } else if (L.state === 'carried') {
         const m = g.monster;
-        prompt = `Você está sendo carregada! Só uma colega mordendo o monstro te solta (${m.bites}/${g.bitesToDrop()})`;
+        prompt = `Você está sendo carregada! Uma colega segurando para morder o monstro te solta (${m.bites}/${g.bitesToDrop()})`;
         ring = m.bites / g.bitesToDrop();
       } else if (L.state === 'buried') {
         prompt = `Enterrada na parede! ${Math.ceil(L.buryT)} s até alguém te desenterrar`;
@@ -122,7 +149,7 @@ const ui = {
         if (help) {
           const t = help.target;
           if (help.kind === 'bite') {
-            prompt = mash(`morder (${t.bites}/${g.bitesToDrop()})`, 'Morder');
+            prompt = key(`morder o monstro (${t.bites}/${g.bitesToDrop()})`, 'Morder');
             ring = t.bites / g.bitesToDrop();
           } else if (help.kind === 'heal' || help.kind === 'selfheal') {
             prompt = L.action ? (help.kind === 'heal' ? `Curando ${t.name}...` : 'Se curando nos fungos...') : key(help.kind === 'heal' ? `curar ${t.name}` : 'se curar nos fungos', 'Curar');
@@ -134,9 +161,12 @@ const ui = {
           } else if (help.kind === 'hide') {
             btn = 'Esconder';
             prompt = coarse ? 'Toque ESCONDER' : 'Aperte E para se esconder nas folhas';
+          } else if (help.kind === 'break') {
+            prompt = L.action ? 'Quebrando as pedras…' : key('quebrar as pedras do desabamento', 'Cavar');
+            ring = t.maxHp ? 1 - Math.max(0, t.hp) / t.maxHp : 0;
           } else if (help.kind === 'twig') {
-            btn = 'Derrubar';
-            prompt = coarse ? 'Toque DERRUBAR: graveto bloqueia o monstro' : 'Aperte E para derrubar o graveto';
+            prompt = L.action ? 'Derrubando o graveto…' : key('derrubar o graveto (bloqueia o monstro)', 'Derrubar');
+            ring = t.dropProg || 0;
           } else if (help.kind === 'exitdig') {
             prompt = L.action ? `Cavando a saída... ${Math.round(t.dig * 100)}%` : key('cavar a saída', 'Cavar');
             ring = t.dig;
@@ -146,7 +176,8 @@ const ui = {
             ring = t.rescue;
           }
         } else if (aim) {
-          prompt = L.collecting ? (coarse ? 'Toque mais rápido!' : '[E] [E] [E] mais rápido!') : key('coletar', 'Coletar');
+          prompt = L.collecting ? (coarse ? 'Segurando… continue segurando COLETAR' : 'Segurando… continue segurando E') : key('coletar o ovo', 'Coletar');
+          btn = 'Coletar';
           ring = aim.progress;
         }
         if (L.stuckUntil > g.now) prompt = 'Presa na teia!';
@@ -170,7 +201,7 @@ const ui = {
       const b = g.blockerAhead(L);
       if (L.stunUntil > g.now) prompt = 'Tonto!';
       else if (b) {
-        prompt = coarse ? 'Toque ATACAR várias vezes para quebrar!' : `Clique várias vezes para ${b.kind === 'leaf' ? 'rasgar a folha' : 'quebrar o graveto'}!`;
+        prompt = coarse ? 'Segure ATACAR para quebrar!' : `Segure o clique para ${b.kind === 'leaf' ? 'rasgar a folha' : 'quebrar o graveto'}!`;
         ring = 1 - b.hp / (b.kind === 'leaf' ? LEAF_HP : TWIG_HP);
       }
     }
@@ -179,12 +210,14 @@ const ui = {
     $('bCollect').hidden = !coarse || !btn;
     if (btn && $('bCollect').dataset.b !== btn) {
       $('bCollect').dataset.b = btn;
-      $('bCollect').innerHTML = svgIcon(BTN_ICON[btn]) + esc(btn);
+      const holdBtn = ['Coletar', 'Morder', 'Curar', 'Cavar', 'Ajudar', 'Derrubar'].includes(btn);
+      $('bCollect').innerHTML = svgIcon(BTN_ICON[btn]) + esc(holdBtn ? `Segure ${btn}` : btn);
+      $('bCollect').setAttribute('aria-label', holdBtn ? `Segure para ${btn.toLowerCase()}` : btn);
     }
     // ícone + tecla em destaque no aviso
     if (prompt !== this.lastPrompt) {
       this.lastPrompt = prompt;
-      $('prompt').innerHTML = prompt ? svgIcon(btn && BTN_ICON[btn]) + esc(prompt).replace(/\[E\]/g, '<kbd>E</kbd>').replace(/\bE para /g, '<kbd>E</kbd> para ') : '';
+      $('prompt').innerHTML = prompt ? svgIcon(btn && BTN_ICON[btn]) + esc(prompt).replace(/Segure E\b/g, 'Segure <kbd>E</kbd>').replace(/\bE para /g, '<kbd>E</kbd> para ') : '';
     }
     // marcadores no mundo (formigas precisando de ajuda, buracos para o monstro)
     this.drawMarks(markers, camera);
@@ -202,7 +235,7 @@ const ui = {
         $('bUse').textContent = it.name.split(' ')[0];
       }
     }
-    $('vig').style.opacity = fear > 0 ? (fear * (0.55 + 0.25 * Math.sin(g.now * (5 + fear * 6)))).toFixed(3) : 0;
+    $('vig').style.opacity = fear > 0 ? (settings.reduceEffects ? fear * 0.45 : fear * (0.55 + 0.25 * Math.sin(g.now * (5 + fear * 6)))).toFixed(3) : 0;
     // bússola: saída aberta mais perto, senão saída para cavar, senão escotilha aberta
     let goal = null, what = '';
     if (viewer.alive && viewer.kind === 'ant') {
@@ -217,7 +250,10 @@ const ui = {
       const a = angDiff(viewer.yaw, yawTo(dx, dz));
       $('compassArrow').style.transform = `rotate(${-a}rad)`;
       const dy = goal.y - viewer.y;
-      $('compassD').textContent = `${what} · ${Math.round(Math.hypot(dx, dz))} m${dy > 2.5 ? ' · suba' : dy < -2.5 ? ' · desça' : ''}`;
+      const dist = Math.hypot(dx, dz);
+      const nearTxt = dist < 6 ? 'bem perto' : dist < 16 ? 'perto' : 'longe';
+      const compassTxt = `${what} · ${nearTxt}${dy > 2.5 ? ' · suba ↑' : dy < -2.5 ? ' · desça ↓' : ''}`;
+      if ($('compassD').textContent !== compassTxt) $('compassD').textContent = compassTxt;
     }
     // desabamento
     const cl = g.collapseEnd !== null && isFinite(g.collapseEnd) ? Math.max(0, g.collapseEnd - g.now) : null;
@@ -245,13 +281,14 @@ const ui = {
       x = Math.min(Math.max(x, 70), W - 70);
       y = Math.min(Math.max(y, 60), H - 40);
       d.className = 'mk ' + mk.cls;
-      if (d.textContent !== mk.text) d.textContent = mk.text;
+      const clean = String(mk.text).replace(/\s*·\s*\d+\s*m\b/g, '').replace(/\s*\d+\s*m\b/g, '').replace(/↑/g, ' · suba').replace(/↓/g, ' · desça');
+      if (d.textContent !== clean) d.textContent = clean;
       d.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
     });
   },
   toast(msg, type = '', dur = 2.8) {
     const d = document.createElement('div');
-    d.textContent = msg;
+    d.textContent = String(msg).replace(/\s*·\s*\d+\s*m\b/g, '').replace(/\s+\d+\s*m\b/g, '');
     if (type) d.className = type;
     $('toasts').prepend(d);
     while ($('toasts').children.length > (innerHeight < 500 ? 2 : 3)) $('toasts').lastChild.remove();
@@ -265,7 +302,36 @@ const ui = {
     void el.offsetWidth;
     el.classList.add('on');
   },
+  // legenda de som importante: ui.caption('[arranhões]', dir)
+  // dir: texto ('à esquerda'...) ou ângulo do game: atan2(dx,dz)-yaw
+  // (frente = π, direita = π/2, esquerda = -π/2, atrás = 0)
+  caption(text, dir) {
+    if (!settings.captions || !text) return;
+    let where = '';
+    if (typeof dir === 'string' && dir) where = dir;
+    else if (typeof dir === 'number' && Number.isFinite(dir)) {
+      const a = Math.atan2(Math.sin(dir), Math.cos(dir));
+      where = Math.abs(a) > 2.5 ? 'à frente' : Math.abs(a) < 0.6 ? 'atrás' : a > 0 ? 'à direita' : 'à esquerda';
+    }
+    const el = $('caption');
+    const clean = String(text).replace(/^\[|\]$/g, '');
+    el.textContent = `[${clean}${where ? ' ' + where : ''}]`;
+    el.hidden = false;
+    clearTimeout(this.captionT);
+    this.captionT = setTimeout(() => (el.hidden = true), 2600);
+  },
+  // indicador direcional acessível do perigo: seta na borda, sem piscar se reduzir efeitos
+  // angle na convenção do game (atan2(dx,dz)-yaw; frente = π)
+  dangerDir(angle, intensity = 1) {
+    const el = $('dangerDir');
+    if (!Number.isFinite(angle) || !(intensity > 0)) { el.style.opacity = 0; return; }
+    el.style.transform = `rotate(${Math.PI - angle}rad)`;
+    el.style.opacity = Math.min(1, Math.max(0.25, intensity)).toFixed(2);
+    clearTimeout(this.dangerT);
+    this.dangerT = setTimeout(() => (el.style.opacity = 0), settings.reduceEffects ? 1600 : 1100);
+  },
   scare() {
+    if (settings.reduceEffects) { this.dangerDir(Math.PI, 0.9); return; }
     const f = $('flash');
     f.classList.remove('on');
     void f.offsetWidth;
@@ -275,13 +341,16 @@ const ui = {
     document.body.classList.add('shake');
   },
   flashWhite() {
+    if (settings.reduceEffects) return; // sem clarão
     const f = $('flashW');
     f.classList.remove('on');
     void f.offsetWidth;
     f.classList.add('on');
   },
-  // seta vermelha na borda da tela apontando de onde veio o golpe (ang relativo à visão)
+  // seta na borda da tela apontando de onde veio o golpe (ang relativo à visão)
   hitFrom(ang) {
+    this.dangerDir(ang, 1);
+    if (settings.reduceEffects) return;
     const h = $('hitDir');
     h.style.transform = `rotate(${-ang + Math.PI}rad)`;
     h.classList.remove('on');
@@ -296,6 +365,7 @@ const ui = {
     c.classList.add('hit');
   },
   flash() {
+    if (settings.reduceEffects) { this.dangerDir(Math.PI, 0.7); return; }
     const f = $('flash');
     f.classList.remove('on');
     void f.offsetWidth;
@@ -314,10 +384,12 @@ const ui = {
 };
 
 const sfx = new Sfx();
+sfx.applySettings();
+sfx.onCaption = (text, dir) => ui.caption(text, dir);
 const controls = new Controls($('c'), ui);
-controls.bindHold($('bCollect'), 'interact'); // segurar funciona; tocar várias vezes é mais rápido
-controls.bindTap($('bSprint'), 'sprint');
-controls.bindTap($('bAttack'), 'attack');
+controls.bindHold($('bCollect'), 'interact'); // segurar é o principal
+controls.bindTap($('bSprint'), 'sprint'); // botão Correr continua liga/desliga
+controls.bindHold($('bAttack'), 'attack'); // segure para atacar/quebrar
 controls.bindTap($('bUse'), 'use');
 controls.bindTap($('bSlide'), 'slide');
 controls.bindTap($('bAbility'), 'ability');
@@ -327,8 +399,56 @@ controls.bindTap($('bAbility2'), 'ability2');
 let game = null, running = false, paused = false, last = performance.now();
 
 function show(id) {
-  for (const s of ['menu', 'pick', 'reveal', 'end', 'pause', 'rotate']) $(s).hidden = s !== id;
+  for (const s of ['menu', 'pick', 'reveal', 'end', 'pause', 'rotate', 'settings']) $(s).hidden = s !== id;
 }
+
+// ---------- configurações (menu e pausa) ----------
+let settingsReturn = 'menu';
+let settingsReturnFocus = null;
+const SET_FIELDS = [
+  ['setMouseSens', 'mouseSens', 'outMouseSens', (v) => v.toFixed(2) + '×'],
+  ['setTouchSens', 'touchSens', 'outTouchSens', (v) => v.toFixed(2) + '×'],
+  ['setFov', 'fov', 'outFov', (v) => Math.round(v) + '°'],
+  ['setVolMaster', 'volMaster', 'outVolMaster', (v) => Math.round(v * 100) + '%'],
+  ['setVolMusic', 'volMusic', 'outVolMusic', (v) => Math.round(v * 100) + '%'],
+  ['setVolSfx', 'volSfx', 'outVolSfx', (v) => Math.round(v * 100) + '%'],
+  ['setButtonScale', 'buttonScale', 'outButtonScale', (v) => Math.round(v * 100) + '%'],
+  ['setButtonOpacity', 'buttonOpacity', 'outButtonOpacity', (v) => Math.round(v * 100) + '%'],
+];
+const SET_CHECKS = [
+  ['setInvertY', 'invertY'], ['setMuted', 'muted'], ['setReduceEffects', 'reduceEffects'],
+  ['setColorblind', 'colorblind'], ['setCaptions', 'captions'], ['setLeftHanded', 'leftHanded'],
+  ['setSprintPush', 'sprintPush'],
+];
+function syncSettingsUi() {
+  for (const [id, key, out, fmt] of SET_FIELDS) { $(id).value = settings[key]; $(out).textContent = fmt(settings[key]); }
+  for (const [id, key] of SET_CHECKS) $(id).checked = !!settings[key];
+  $('setQuality').value = settings.quality;
+}
+function openSettings(from) {
+  settingsReturn = from;
+  settingsReturnFocus = document.activeElement;
+  syncSettingsUi();
+  show('settings');
+  $('settingsBack').focus();
+}
+function closeSettings() {
+  show(settingsReturn);
+  if (settingsReturnFocus && settingsReturnFocus.focus) settingsReturnFocus.focus();
+}
+for (const [id, key] of SET_FIELDS) $(id).addEventListener('input', (e) => saveSettings({ [key]: Number(e.target.value) }));
+for (const [id, key] of SET_CHECKS) $(id).addEventListener('change', (e) => saveSettings({ [key]: e.target.checked }));
+$('setQuality').addEventListener('change', (e) => saveSettings({ quality: e.target.value }));
+$('openSettings').onclick = () => openSettings('menu');
+$('psSettings').onclick = () => openSettings('pause');
+$('settingsBack').onclick = closeSettings;
+let lastQuality = settings.quality;
+onSettings(() => {
+  syncSettingsUi();
+  if (settings.quality !== lastQuality) { lastQuality = settings.quality; applyQuality(); if (game) game.resize(); }
+  sfx.applySettings();
+  if (game && game.camera && game.camera.fov !== settings.fov) { game.camera.fov = settings.fov; game.camera.updateProjectionMatrix(); }
+});
 
 function goFull() {
   if (!coarse) return;
@@ -346,7 +466,7 @@ function begin() {
   sfx.start();
   goFull();
   lastMode = 'random';
-  const role = Math.random() < 0.2 ? 'monster' : 'ant';
+  const role = Math.random() < 1 / 6 ? 'monster' : 'ant'; // 5 formigas + 1 monstro
   reveal(role, randomMonster());
 }
 
@@ -394,8 +514,12 @@ function reveal(role, type) {
   show('reveal');
   $('rvBody').hidden = true;
   $('rvK').textContent = 'Sorteando quem será o monstro...';
-  const names = ['Você', ...ANT_NAMES.slice(0, ANT_COUNT)];
-  const final = role === 'monster' ? 'Você' : names[1 + ((Math.random() * ANT_COUNT) | 0)];
+  // 6 participantes, "Você" uma vez só: se você é formiga, o monstro é o bot;
+  // se você é o monstro, as 5 formigas são bots.
+  const names = role === 'monster'
+    ? ['Você', ...ANT_NAMES.slice(0, 5)]
+    : ['Você', ...ANT_NAMES.slice(0, 4), MONSTERS[type].name];
+  const final = role === 'monster' ? 'Você' : MONSTERS[type].name;
   let i = 0, t = 0;
   const spin = () => {
     $('rvRoll').textContent = names[i++ % names.length];
@@ -413,41 +537,54 @@ function card(role, type) {
   const d = MONSTERS[type];
   $('rvBody').hidden = false;
   $('rvRoll').textContent = '';
+  const cleanDesc = (t) => String(t || '')
+    .replace(/revelad[ao]s?/gi, 'ouvida por perto')
+    .replace(/através das paredes/gi, 'pelo som')
+    .replace(/\s*·\s*\d+\s*m\b/g, '')
+    .replace(/\b\d+\s*m\b/g, 'perto');
   if (role === 'monster') {
     $('rvK').textContent = 'Você é o monstro';
     $('rvWho').textContent = d.name;
     $('rvWho').style.color = d.color;
-    $('rvText').textContent = `${d.tagline} Derrube as formigas (2 golpes), carregue até uma parede marcada em vermelho e enterre. Em ${BURY_TIME} s enterrada, ela é eliminada. Você vê os ovos através das paredes e as pegadas das formigas em vermelho.`;
-    $('rvAbil').innerHTML = `<b>${esc(d.ability.name)}</b> (Q) · ${esc(d.ability.desc)}<br><b>${esc(d.ability2.name)}</b> (R) · ${esc(d.ability2.desc)}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(d.passive.desc)}`;
+    $('rvText').textContent = `${d.tagline} São 5 formigas e 4 ovos. Derrube (2 golpes), carregue até uma parede marcada e enterre — depois defenda o enterro dos resgates. Em ${BURY_TIME} s enterrada, ela é eliminada. Ouça passos, arranhões e o barulho dos ovos; se a maioria (3 de 5) escapar, elas vencem.`;
+    $('rvAbil').innerHTML = `<b>${esc(d.ability.name)}</b> (Q ou clique direito) · ${esc(cleanDesc(d.ability.desc))}<br><b>${esc(d.ability2.name)}</b> (R) · ${esc(cleanDesc(d.ability2.desc))}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(cleanDesc(d.passive.desc))}`;
   } else {
     $('rvK').textContent = 'Você é uma formiga';
     $('rvWho').textContent = 'Sobreviva';
     $('rvWho').style.color = '#ffd34d';
-    $('rvText').textContent = `O monstro desta partida é: ${d.name}. Pegue os 7 ovos para abrir a saída. Dois golpes e você cai; o monstro te enterra na parede e as outras têm ${BURY_TIME} s para te desenterrar.`;
-    $('rvAbil').innerHTML = `Cuidado: <b>${esc(d.ability.name)}</b> · ${esc(d.ability.desc)}<br><b>${esc(d.ability2.name)}</b> · ${esc(d.ability2.desc)}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(d.passive.desc)}`;
+    $('rvText').textContent = `O monstro desta partida é: ${d.name}. Vocês são 5 formigas: segure E (ou segure COLETAR) para pegar cada um dos 4 ovos e leve à rainha. Depois cavem a saída — a maioria (3 de 5) escapando vence. Dois golpes e você cai; segure para resgatar colegas caídas ou enterradas (${BURY_TIME} s). O coração acelera com o monstro perto: fuja ou se esconda.`;
+    $('rvAbil').innerHTML = `Cuidado: <b>${esc(d.ability.name)}</b> · ${esc(cleanDesc(d.ability.desc))}<br><b>${esc(d.ability2.name)}</b> · ${esc(cleanDesc(d.ability2.desc))}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(cleanDesc(d.passive.desc))}`;
   }
   $('rvGo').onclick = () => start(role, type);
   $('rvGo').focus();
 }
 
-// equilíbrio: sequência de vitórias (+ monstro, - formigas)
-function streak() {
-  try { return +localStorage.getItem('formigueiro.streak') || 0; } catch { return 0; }
-}
-function setStreak(v) {
-  try { localStorage.setItem('formigueiro.streak', String(v)); } catch {}
-}
+// seed opcional pela URL (?seed=123) para repetir um mapa; mostrada na pausa e no fim
+const urlSeed = (() => {
+  try {
+    const raw = new URLSearchParams(location.search).get('seed');
+    if (raw === null || raw === '') return null;
+    const n = Number(raw);
+    if (Number.isFinite(n)) return Math.abs(Math.floor(n)) % 1000000000;
+    let h = 0;
+    for (const ch of raw) h = (h * 31 + ch.codePointAt(0)) % 1000000000;
+    return h;
+  } catch { return null; }
+})();
+let currentSeed = urlSeed;
 
 function start(role, type, tutorial = false, themeId = null) {
   if (game) { game.dispose(); game = null; }
-  const s = streak();
-  const balance = s >= 2 ? Math.min(s - 1, 3) : s <= -2 ? -Math.min(-s - 1, 3) : 0;
   lastTutorial = tutorial;
+  currentSeed = urlSeed !== null ? urlSeed : (Math.random() * 1e9) | 0;
   sfx.start();
+  sfx.applySettings();
+  applyQuality();
   if (!coarse) {
     try { $('c').requestPointerLock()?.catch?.(() => {}); } catch {}
   }
-  game = new Game({ renderer, ui, sfx, controls, role, monsterType: type, seed: (Math.random() * 1e9) | 0, onEnd: end, tutorial, balance, coarse, themeId });
+  game = new Game({ renderer, ui, sfx, controls, role, monsterType: type, seed: currentSeed, onEnd: end, tutorial, coarse, themeId, settings });
+  if (game.camera) { game.camera.fov = settings.fov; game.camera.updateProjectionMatrix(); }
   minimap.build(game.map);
   minimap.toggle(false);
   controls.reset();
@@ -463,10 +600,6 @@ function start(role, type, tutorial = false, themeId = null) {
 let lastTutorial = false;
 function end(r) {
   running = false;
-  if (!lastTutorial) {
-    const s = streak();
-    setStreak(r.antsWin ? (s < 0 ? s - 1 : -1) : s > 0 ? s + 1 : 1);
-  }
   sfx.play(false);
   controls.enabled = false;
   $('hud').hidden = true;
@@ -474,9 +607,11 @@ function end(r) {
   show('end');
   const youWin = r.role === 'ant' ? r.antsWin : !r.antsWin;
   $('enK').textContent = youWin ? 'Vitória' : 'Derrota';
-  $('enWho').textContent = r.antsWin ? 'As formigas escaparam' : `${r.monster} venceu`;
-  $('enWho').style.color = r.antsWin ? '#58ffc8' : '#e0392b';
-  // recorde pessoal por lado (formiga / monstro)
+  $('enWho').textContent = r.antsWin ? 'A maioria escapou!' : `${r.monster} venceu`;
+  $('enWho').style.color = r.antsWin
+    ? (settings.colorblind ? '#4da3ff' : '#58ffc8')
+    : (settings.colorblind ? '#ff8c1a' : '#e0392b');
+  // pontos só aparecem aqui, no fim (durante a partida a contagem é silenciosa)
   let rec = '';
   if (!lastTutorial && r.points) {
     const key = 'formigueiro.best.' + r.role;
@@ -485,11 +620,13 @@ function end(r) {
     if (r.points > best) { try { localStorage.setItem(key, String(r.points)); } catch {} rec = best ? `<div class="rec">NOVO RECORDE!</div>` : ''; }
     else rec = `<div class="best">Recorde: ${best}</div>`;
   }
-  $('enPts').innerHTML = r.cats ? rec + `<div class="tot">${r.points} pontos</div>` + r.cats.map((c) => `<div class="row"><span style="color:${c.color}">${c.name}</span><b>${c.v}</b></div>`).join('') : '';
-  $('enStats').innerHTML = `<div><b>${r.eggs}/${r.total}</b>ovos</div><div><b>${r.escaped}</b>fugiram</div><div><b>${r.caught}</b>capturadas</div>`;
+  $('enPts').innerHTML = r.cats ? rec + `<div class="tot">${r.points} pontos</div>` + r.cats.map((c) => `<div class="row"><span style="color:${c.color}">${esc(c.name)}</span><b>${c.v}</b></div>`).join('') : '';
+  const totalEggs = Math.min(r.total || 4, 4);
+  $('enStats').innerHTML = `<div><b>${r.eggs}/${totalEggs}</b>ovos</div><div><b>${r.escaped}/5</b>escaparam</div><div><b>${r.caught}</b>não escaparam</div>`;
   $('enText').textContent = r.role === 'ant'
     ? r.you === 'escaped' ? 'Você chegou à superfície.' : 'Você ficou no fundo do formigueiro.'
-    : 'As formigas só vencem se todas as que estão vivas escaparem.';
+    : r.antsWin ? 'A maioria das formigas (3 de 5) chegou à superfície.' : 'A maioria não escapou: o formigueiro é seu.';
+  $('enSeed').textContent = currentSeed !== null ? `Seed do mapa: ${currentSeed} (repita com ?seed=${currentSeed})` : '';
   $('enAgain').focus();
 }
 
@@ -498,7 +635,9 @@ function pause(on) {
   paused = on;
   sfx.play(!on);
   controls.enabled = !on;
+  $('psSeed').textContent = currentSeed !== null ? `Seed do mapa: ${currentSeed}` : '';
   show(on ? 'pause' : null);
+  if (on) $('psGo').focus();
   if (!on && !coarse) {
     try { $('c').requestPointerLock()?.catch?.(() => {}); } catch {}
   }
@@ -527,6 +666,7 @@ $('enMenu').onclick = toMenu;
 $('psGo').onclick = () => pause(false);
 $('psMenu').onclick = toMenu;
 $('bPause').onclick = () => pause(true);
+$('tutSkip').onclick = () => { if (game && game.tut) game.tut.skip(); $('tutSkip').hidden = true; };
 const minimap = new Minimap($('mini'), $('bigmap'));
 $('mini').onclick = () => running && minimap.toggle();
 $('bigmap').onclick = () => minimap.toggle(false);
@@ -535,14 +675,17 @@ document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && running && !paused && !coarse) pause(true);
 });
 addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' && !$('settings').hidden) { closeSettings(); return; }
   if (e.code === 'Escape' && running) pause(!paused);
   if (e.code === 'KeyM' && running && !paused) minimap.toggle();
+  if (e.code === 'KeyP' && running && !paused && game && game.tut && !game.tut.done) { game.tut.skip(); $('tutSkip').hidden = true; }
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause(true);
 });
 addEventListener('resize', () => {
-  renderer.setSize(innerWidth, innerHeight, false);
+  applyQuality();
+  if (game && game.camera) { game.camera.fov = settings.fov; }
   game && game.resize();
   if (running && coarse) $('rotate').hidden = innerHeight <= innerWidth || $('rotate').hidden;
 });
@@ -556,5 +699,15 @@ function loop(t) {
 }
 requestAnimationFrame(loop);
 
-// para testes no console
-window.__formigueiro = { get game() { return game; }, start };
+// menu pronto: some a tela de carregamento (o vigia no index.html cuida de falhas)
+syncSettingsUi();
+document.body.dataset.booted = '1';
+$('loading').hidden = true;
+$('loadError').hidden = true;
+
+// depuração só com ?debug=1 na URL
+try {
+  if (new URLSearchParams(location.search).get('debug') === '1') {
+    window.__formigueiro = { get game() { return game; }, start, settings };
+  }
+} catch {}
