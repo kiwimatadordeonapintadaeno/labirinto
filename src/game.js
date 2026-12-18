@@ -2780,6 +2780,13 @@ export class Game {
     // rainha respira
     if (this.map.queenModel) this.map.queenModel.root.scale.y = 5 * (1 + Math.sin(this.now * 0.9) * 0.025);
 
+    // casulo: filtro de terra/seda que aperta conforme o enterro avança
+    {
+      const want = v.state === 'buried' ? 0.55 + 0.45 * clamp(1 - v.buryT / BURY_TIME, 0, 1) : 0;
+      this.cocoonK = (this.cocoonK || 0) + (want - (this.cocoonK || 0)) * Math.min(1, dt * (want > 0 ? 3 : 2));
+      const u = this.look.post?.uniforms?.cocoon;
+      if (u) u.value = this.cocoonK < 0.01 ? 0 : this.cocoonK * (this.reduceFx() ? 0.8 : 1);
+    }
     // zumbido da vespa: visão escurece
     this.scene.fog.density = this.baseFog * (v.kind === 'ant' && this.now < v.dazeUntil ? 2.6 : 1);
     // câmera

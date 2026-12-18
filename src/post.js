@@ -5,7 +5,7 @@ import * as THREE from 'three';
 export const POST_DEFAULTS = {
   exposure: 1.15, contrast: 1, bright: 0, sat: 1, mode: 0, poster: 0, pixel: 1,
   edge: 0, edgeColor: 0x000000, edgeDepth: 0.06, edgeTint: 0, halftone: 0, hatch: 0,
-  paper: 0, grain: 0, vignette: 0.55, scan: 0, bloom: 0, aberr: 0, wobble: 0, scratch: 0, tint: 0xffffff, keepRed: 0,
+  paper: 0, grain: 0, vignette: 0.55, scan: 0, bloom: 0, aberr: 0, wobble: 0, scratch: 0, tint: 0xffffff, keepRed: 0, cocoon: 0,
 };
 
 const frag = /* glsl */ `
@@ -13,7 +13,7 @@ const frag = /* glsl */ `
 uniform sampler2D tColor, tDepth;
 uniform vec2 res;
 uniform float near, far, time;
-uniform float exposure, contrast, bright, sat, poster, pixel, edge, edgeDepth, edgeTint, halftone, hatch, paper, grain, vignette, scan, bloom, aberr, wobble, scratch, keepRed;
+uniform float exposure, contrast, bright, sat, poster, pixel, edge, edgeDepth, edgeTint, halftone, hatch, paper, grain, vignette, scan, bloom, aberr, wobble, scratch, keepRed, cocoon;
 uniform int mode;
 uniform vec3 edgeColor, tint;
 varying vec2 vUv;
@@ -118,6 +118,25 @@ void main() {
   vec2 q = vUv - 0.5;
   c *= mix(tint, vec3(1.0), rd);
   c *= 1.0 - vignette * smoothstep(0.35, 0.85, length(q * vec2(res.x / res.y, 1.0) * 0.8));
+  // preso no casulo: cor de terra, fios de seda e barro fechando pelas bordas
+  if (cocoon > 0.0) {
+    vec2 sp = fc / max(res.y, 1.0) * 720.0;
+    float rr = length(q * vec2(res.x / res.y, 1.0));
+    float cl = lum(c);
+    c = mix(c, vec3(cl) * vec3(1.0, 0.74, 0.47) + vec3(0.03, 0.015, 0.0), cocoon * 0.7);
+    float wv = fbm(sp * 0.006 + vec2(time * 0.03, 0.0)) * 90.0;
+    float f1 = (1.0 - hline(sp.x * 0.7 + sp.y * 1.3 + wv, 61.0, 1.6)) * smoothstep(0.48, 0.62, fbm(sp * 0.008 + 3.1));
+    float f2 = (1.0 - hline(sp.x * 1.25 - sp.y * 0.55 + wv * 0.8, 83.0, 1.6)) * smoothstep(0.48, 0.62, fbm(sp * 0.008 + 9.7));
+    float f3 = (1.0 - hline(sp.y + sp.x * 0.15 + wv * 1.4, 107.0, 1.3)) * smoothstep(0.5, 0.64, fbm(sp * 0.007 + 17.3));
+    float silk = clamp(f1 + f2 + f3, 0.0, 1.0) * smoothstep(0.05, 0.5, rr + 0.15);
+    c = mix(c, vec3(0.95, 0.9, 0.8), cocoon * 0.45 * silk);
+    float dirt = fbm(sp * 0.01 + time * 0.04);
+    float clump = fbm(sp * 0.045);
+    float close = smoothstep(0.5 - cocoon * 0.38, 0.78 - cocoon * 0.3, rr + (dirt - 0.5) * 0.55);
+    c = mix(c, vec3(0.2, 0.12, 0.06) * (0.45 + clump * 1.0), close * min(1.0, cocoon * 1.25));
+    c *= 1.0 - cocoon * 0.18 * (0.5 + 0.5 * sin(time * 2.6));
+    c += (hash(fc + fract(time) * 50.0) - 0.5) * 0.07 * cocoon;
+  }
   gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 
