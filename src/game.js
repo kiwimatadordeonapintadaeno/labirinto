@@ -34,7 +34,6 @@ const EGG_SLOW = 0.85;
 const HEAVY_EGG_SLOW = 0.68;
 const BOT_PROGRESS = 0.5; // v1.3.0: frestas/fôlego ajudaram as formigas; bot no objetivo mais devagar // bots progridem objetivos/resgates mais devagar que um humano
 const BOT_OBJECTIVE_MAX = 2; // no máx. 2 bots formiga em objetivo ao mesmo tempo
-const MONSTER_WAKE = 6; // predador acorda 6 s depois do início (anunciado)
 const STEP = 1 / 60;
 import { clamp, fwdX, fwdZ, yawTo, angDiff, rng, canvas } from './util.js';
 import { emptyInput } from './controls.js';
@@ -185,8 +184,7 @@ export class Game {
     m.lastBite = -99;
     m.stamina = MON_SPRINT.stamina;
     m.slideVX = m.slideVZ = 0;
-    m.sleepUntil = MONSTER_WAKE; // acorda depois, anunciado
-    this.wakeAnnounced = false;
+    m.sleepUntil = 0; // sem espera: acabou a abertura, ele já caça
     // monstro nasce longe (>= 26 m se possível), fora da vista, onde ele cabe
     const sp0 = { x: sp.x, y: sp.f + 0.5, z: sp.z };
     const farRooms = map.rooms
@@ -240,7 +238,8 @@ export class Game {
     this.acc = 0;
     this.controls.reset?.();
     setTimeout(() => this.ui.place(this.theme.name), 300);
-    this.ui.toast(this.role === 'monster' ? `Você acorda em ${MONSTER_WAKE} s. São 5 formigas e 4 ovos.` : `O predador acorda em ${MONSTER_WAKE} s. Levem 4 ovos à rainha!`, '', 4);
+    this.ui.toast(this.role === 'monster' ? 'Caçe as 5 formigas!' : `${this.monster.def.name} invadiu! Levem 4 ovos à rainha!`, this.role === 'monster' ? 'good' : 'bad', 3);
+    this.caption('[o predador invadiu]');
   }
 
   makeEntity(kind, o) {
@@ -2367,12 +2366,6 @@ export class Game {
     this.ambience.update(dt, this.map, this.viewer(), this.now);
     this.tut && this.tut.update(dt);
     this.chasePoints(dt);
-    if (!this.wakeAnnounced && this.now >= this.monster.sleepUntil) {
-      this.wakeAnnounced = true;
-      this.ui.toast(this.role === 'monster' ? 'Você acordou. Caçe as 5 formigas!' : 'O predador acordou!', this.role === 'monster' ? 'good' : 'bad', 3);
-      this.caption('[o predador acordou]');
-      this.sfx.growl?.();
-    }
     if (!this.local.inGame && this.local.kind === 'ant' && inpL.next) {
       const list = this.ants.filter((a) => a.inGame);
       if (list.length) this.spectate = list[(list.indexOf(this.spectate) + 1) % list.length];

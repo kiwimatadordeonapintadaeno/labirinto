@@ -53,21 +53,22 @@ export class Intro {
     this.holeR = Math.max(0.9, (m.radius || 0.7) * 1.4 + 0.4);
 
     // ---- linha do tempo ----
-    const travel = clamp(this.len / 8, 4, 7.5);
+    // ~4,5 s no total: caminho rápido, devagar só na hora do monstro
+    const travel = clamp(this.len / 45, 1.1, 1.6);
     if (this.role === 'monster') {
-      this.T = { hold: 1.2, travel, arrive: 1.2 + travel };
+      this.T = { hold: 0.45, travel, arrive: 0.45 + travel };
       this.T.look = this.T.arrive;            // inclina para o teto
-      this.T.brk = this.T.arrive + 2.6;       // teto quebra
-      this.T.roar = this.T.brk + 0.9;
-      this.T.enter = this.T.roar + 1.1;       // entra no monstro
-      this.T.end = this.T.enter + 1.0;
+      this.T.brk = this.T.arrive + 0.45;      // teto quebra
+      this.T.roar = this.T.brk + 0.45;
+      this.T.enter = this.T.roar + 0.95;      // entra no monstro
+      this.T.end = this.T.enter + 0.45;
     } else {
-      this.T = { brk: 3.2 };
-      this.T.roar = this.T.brk + 0.9;
-      this.T.retreat = this.T.roar + 1.0;
+      this.T = { brk: 0.8 };
+      this.T.roar = this.T.brk + 0.45;
+      this.T.retreat = this.T.roar + 0.9;
       this.T.travel = travel;
       this.T.enter = this.T.retreat + travel;
-      this.T.end = this.T.enter + 0.7;
+      this.T.end = this.T.enter + 0.4;
     }
 
     this.build();
@@ -142,7 +143,7 @@ export class Intro {
         x: m.x + Math.cos(a) * r, y: this.cy - 0.1, z: m.z + Math.sin(a) * r,
         vx: Math.cos(a) * (0.5 + Math.random() * 1.5), vy: 0, vz: Math.sin(a) * (0.5 + Math.random() * 1.5),
         s: pre ? 0.05 + Math.random() * 0.06 : 0.1 + Math.random() * 0.22,
-        at: pre ? 0.6 + i * 0.4 : 0, rx: Math.random() * 6, ry: Math.random() * 6, rest: false, live: false, pre,
+        at: pre ? i * 0.07 : 0, rx: Math.random() * 6, ry: Math.random() * 6, rest: false, live: false, pre,
       });
     }
     this.mtx = new THREE.Matrix4();
@@ -218,15 +219,14 @@ export class Intro {
     const preStart = this.role === 'monster' ? T.look : 0;
     const k = clamp((t - preStart) / (T.brk - preStart), 0, 1);
     if (t >= preStart && t < T.brk) {
-      this.dustAcc += dt * (8 + k * 60);
+      this.dustAcc += dt * (40 + k * 140);
       const n = Math.floor(this.dustAcc);
       this.dustAcc -= n;
       this.spawnDust(n, this.holeR * (0.6 + k));
       for (const r of this.rockS) if (r.pre && !r.live && t - preStart >= r.at) r.live = true;
       this.shake = 0.01 + k * k * 0.06;
       this.flash.intensity = k * k * 2.2 * (0.8 + Math.random() * 0.4); // racha brilhando
-      if (crossed(preStart + 0.9)) g.sfx.rumble?.(0.3);
-      if (crossed(preStart + 1.9)) g.sfx.rumble?.(0.45);
+      if (crossed(preStart + 0.05)) g.sfx.rumble?.(0.4);
     }
     // a quebra
     if (crossed(T.brk)) {
@@ -280,6 +280,9 @@ export class Intro {
     g.burst?.update(dt);
     g.ambience?.update(dt, g.map, this.camPos || g.viewer(), g.now);
 
+    const tr0 = this.role === 'monster' ? T.hold : T.retreat;
+    if (crossed(tr0)) g.sfx.swing?.();
+    this.fovKick = t > tr0 && t < tr0 + T.travel ? Math.sin(((t - tr0) / T.travel) * Math.PI) * (this.reduce ? 6 : 22) : 0;
     if (t >= T.end) { this.finish(false); return; }
     g.render(dt);
   }
@@ -298,18 +301,18 @@ export class Intro {
       const d0 = 1.2, d1 = this.uWatch * this.len;
       if (t < T.arrive) {
         const k = t < T.hold ? 0 : ease((t - T.hold) / T.travel);
-        const d = lerp(d0, d1, k) + (t < T.hold ? (t / T.hold) * 0.3 : 0.3 * (1 - k));
+        const d = lerp(d0, d1, k);
         const u = clamp(d / this.len, 0, 1);
         pos = c.getPointAt(u);
         const back = c.getPointAt(clamp((d - 2.5) / this.len, 0, 1));
         const antHead = new THREE.Vector3(ant.x, ant.y + 0.35, ant.z);
-        look = antHead.lerp(back, ease((t - T.hold * 0.6) / 1.4));
+        look = antHead.lerp(back, ease((t - T.hold * 0.5) / 0.6));
       } else if (t < T.enter) {
         pos = watch.clone();
-        const up = ease((t - T.look) / 0.9);
+        const up = ease((t - T.look) / 0.3);
         const back = c.getPointAt(clamp((d1 - 2.5) / this.len, 0, 1));
         look = back.clone().lerp(ceil, up);
-        if (t >= T.brk) look = ceil.clone().lerp(mHead, ease((t - T.brk - 0.15) / 0.5));
+        if (t >= T.brk) look = ceil.clone().lerp(mHead, ease((t - T.brk - 0.1) / 0.35));
       } else {
         const k = ease((t - T.enter) / (T.end - T.enter));
         pos = watch.clone().lerp(mEye, k);
@@ -328,7 +331,7 @@ export class Intro {
         pos = c.getPointAt(clamp(d / this.len, 0, 1));
         const ahead = c.getPointAt(clamp((d + 2.5) / this.len, 0, 1));
         // no começo ainda encara o monstro, depois olha pelo túnel
-        look = mHead.clone().lerp(ahead, ease((t - T.retreat) / 1.2));
+        look = mHead.clone().lerp(ahead, ease((t - T.retreat) / 0.45));
       } else {
         const k = ease((t - T.enter) / (T.end - T.enter));
         const eye = new THREE.Vector3(ant.x, ant.y + ant.eye, ant.z);
@@ -356,9 +359,12 @@ export class Intro {
     const dx = look.x - pos.x, dy = look.y - pos.y, dz = look.z - pos.z;
     const yaw = yawTo(dx, dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
     if (this.yaw === null) { this.yaw = yaw; this.pitch = pitch; }
-    this.yaw += angDiff(this.yaw, yaw) * 0.25;
-    this.pitch += (pitch - this.pitch) * 0.25;
+    this.yaw += angDiff(this.yaw, yaw) * 0.4;
+    this.pitch += (pitch - this.pitch) * 0.4;
     cam.position.copy(pos);
+    if (this.baseFov === undefined) this.baseFov = cam.fov;
+    const fov = this.baseFov + (this.fovKick || 0);
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
     const s = this.reduce ? 0 : this.shake || 0;
     if (s > 0) { cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; cam.position.z += (Math.random() - 0.5) * s; }
     cam.rotation.set(this.pitch, this.yaw, s > 0 ? (Math.random() - 0.5) * s * 0.4 : 0, 'YXZ');
