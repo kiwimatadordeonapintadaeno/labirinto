@@ -79,6 +79,7 @@ const ui = {
     $('meter').hidden = false;
     $('abil').hidden = ant;
     // correr empurrando o joystick (padrão) dispensa o botão Correr: menos botão na tela
+    $('btns').dataset.role = ant ? 'ant' : 'monster'; // v2.0.4: layout D por papel
     $('bSprint').hidden = !coarse || settings.sprintPush;
     $('bSlide').hidden = !ant || !coarse;
     $('bAttack').hidden = ant || !coarse;

@@ -489,18 +489,18 @@ body.reduce-effects #lastAnt{animation:none}
 /* v1.3.0: slots FIXOS — atacar/deslizar sempre no canto inferior direito
    (mais à direita e mais embaixo); habilidade/investida/contextual/item têm
    lugar próprio e nunca empurram os outros (hidden reserva o espaço). */
-#btns{position:absolute;right:calc(16px + var(--sr));bottom:calc(20px + var(--sb));display:grid;gap:12px;align-items:end;justify-items:end;pointer-events:none;transform:translate(var(--btn-x),var(--btn-y)) scale(var(--btn-scale));transform-origin:bottom right;
-grid-template-areas:"use sprint ability2" "lunge ability collect" ". . primary"}
-#btns #bUse{grid-area:use}#btns #bSprint{grid-area:sprint}#btns #bAbility2{grid-area:ability2}
-#btns #bAbility{grid-area:ability}#btns #bCollect{grid-area:collect}#btns #bLunge{grid-area:lunge}
-#btns #bAttack,#btns #bSlide{grid-area:primary}
-#btns #bPing{grid-area:lunge;width:60px;height:60px;font-size:12px;border-color:#9fd3ff;color:#bfe3ff}
+#btns{position:absolute;right:calc(16px + var(--sr));bottom:calc(20px + var(--sb));width:212px;height:212px;pointer-events:none;transform:translate(var(--btn-x),var(--btn-y)) scale(var(--btn-scale));transform-origin:bottom right}
+/* v2.0.4 layout D (escolha do dono): pequenos e juntos, arco em volta do principal no canto. Slots: s1 esquerda, s2 diagonal, s3 cima, s4 esquerda longe, s5 diagonal longe */
+#btns button{position:absolute;right:var(--x,0);bottom:var(--y,0)}body.left-handed #btns button{right:auto;left:var(--x,0)}
+#btns #bAttack,#btns #bSlide{--x:0px;--y:0px}#btns #bSprint{--x:65px;--y:65px}#btns[data-role=ant] #bCollect{--x:87px;--y:11px}#btns #bPing{--x:11px;--y:87px}#btns #bUse{--x:147px;--y:11px}
+#btns #bAbility{--x:87px;--y:11px}#btns #bLunge{--x:11px;--y:87px}#btns #bAbility2{--x:147px;--y:11px}#btns[data-role=monster] #bCollect{--x:107px;--y:107px}
+#btns #bPing{font-size:12px;border-color:#9fd3ff;color:#bfe3ff}
 .mk.ping{color:#bfe3ff;border-color:#9fd3ff;animation:pingIn .3s cubic-bezier(.2,1.6,.4,1)}
 .mk.ping-monster,.mk.ping-help{color:#ff8f7a;border-color:#ff5a4a}
 .mk.ping-egg,.mk.ping-mine{color:#ffe9a8;border-color:#ffd34d}
 @keyframes pingIn{0%{opacity:0;scale:1.8}100%{opacity:1;scale:1}}
 #btns button[hidden]{display:block;visibility:hidden;pointer-events:none}
-body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect ability lunge" "primary . .";justify-items:start}
+
 
 #btns button{pointer-events:auto;width:78px;height:78px;border-radius:50%;background:rgba(20,10,5,.6);border:2px solid rgba(241,230,212,.45);font-size:16px;line-height:1.05;padding:6px;touch-action:none;opacity:var(--btn-opacity)}
 #btns button.on{background:rgba(241,230,212,.85);color:#1c1005}
@@ -509,8 +509,9 @@ body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect abilit
 #btns #bCollect.on{background:var(--egg);color:#1c1005}
 #btns #bAbility[disabled],#btns #bAbility2[disabled],#btns #bLunge[disabled]{opacity:.45}
 #btns #bLunge{border-color:#ff8a5a;color:#ffb59a}
-@media (orientation:portrait){#btns{gap:9px}#btns button{width:68px;height:68px}#btns #bAttack{width:88px;height:88px}#btns #bUse{width:64px;height:64px}}
-@media (max-height:500px){#btns{gap:9px}#btns button{width:70px;height:70px}#btns #bAttack{width:90px;height:90px}}
+
+#btns button,#btns #bUse,#btns #bPing,#btns #bCollect{width:52px;height:52px;padding:3px;font-size:10px}#btns #bAttack,#btns #bSlide{width:74px;height:74px}#btns button svg{width:24px;height:24px}#btns #bAttack svg,#btns #bSlide svg{width:32px;height:32px}#btns button span{font-size:9px}#btns #bCollect svg{width:24px;height:24px}
+@media (orientation:portrait){#abil{bottom:calc(150px + var(--sb));font-size:14px}}
 #bPause{position:absolute;top:calc(10px + var(--st));right:calc(12px + var(--sr));width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.45);pointer-events:auto;font-size:18px}
 #hint{position:absolute;left:calc(14px + var(--sl));bottom:calc(14px + var(--sb));max-width:min(300px,30vw);color:var(--dim);font-size:15px;text-align:left;background:rgba(0,0,0,.4);padding:6px 10px;border-radius:8px;font-weight:500}
 
@@ -584,7 +585,7 @@ html,body,canvas,img{forced-color-adjust:none}
       </div>
     </div>
   </div>
-  <div class="version" aria-label="Versão do jogo">v2.0.3</div>
+  <div class="version" aria-label="Versão do jogo">v2.0.4</div>
 </section>
 
 <section id="settings" class="screen" hidden aria-labelledby="settingsTitle">
