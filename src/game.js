@@ -35,7 +35,7 @@ import { proximityGain, PROXIMITY_MONSTER_GAIN } from './audio.js';
 const SLIDE = { time: 0.55, cd: 2.4, mult: 1.65, cost: 0.8 }; // v1.3.0: slide de fuga melhor (era 0.5/3/1.55/1.0)
 const EGG_SLOW = 0.85;
 const HEAVY_EGG_SLOW = 0.68;
-const BOT_PROGRESS = 0.4; // v1.7.0: mais rotas verticais ajudaram as formigas; bot no objetivo mais devagar // v1.3.0: frestas/fôlego ajudaram as formigas; bot no objetivo mais devagar // bots progridem objetivos/resgates mais devagar que um humano
+const BOT_PROGRESS = 0.18; // v1.8.0: loops/torrão/parede ajudaram as formigas; bot no objetivo mais devagar (era 0.4; 0.18 = 2 ovos/150s no sim)
 const BOT_OBJECTIVE_MAX = 2; // no máx. 2 bots formiga em objetivo ao mesmo tempo
 const STEP = 1 / 60;
 import { clamp, fwdX, fwdZ, yawTo, angDiff, rng, canvas } from './util.js';
@@ -121,6 +121,15 @@ export function blockerWearStage(b) {
   const frac = Math.max(0, b.hp) / max;
   return frac > 0.75 ? 0 : frac > 0.5 ? 1 : frac > 0.25 ? 2 : 3;
 }
+
+// v1.8.0 (Pacote 1, metade Muse): loops de fuga, torrão no teto (paleta)
+// e parede de terra. Interface p/ o Claude plugar feedback: game.onV180 =
+// (ev) => {} recebe {type:'clodDrop'|'clodStun'|'clodBreak'|'wallBuild'|
+// 'wallBreak'|'wallExpire', x,y,z, by, monster}; histórico em game.v180Events.
+// Interações novas em helpTarget: kind 'clod' (ring = target.prog) e
+// 'wallbuild' (ring = target.buildProg). Segurar funciona; o martelar com
+// teto do Claude acelera pelo mesmo caminho de progresso.
+export const V180 = { clodStun: 2, clodFall: 0.4, clodCooldown: 90, clodHp: 2, clodReach: 2.1, clodRadius: 1.7, wallTime: 1.5, wallHp: 3, wallLife: 60 };
 
 // v1.4.0: migalhas de cogumelo ao longo de um caminho transitável (path do
 // A* da formiga). Poucas no começo, cada vez mais juntas perto do cogumelo:
@@ -284,6 +293,7 @@ export class Game {
     this.makeHatch();
     this.makeSpots();
     this.makeObstacles();
+    this.makeV180(); // v1.8.0 torrões/paredes
     this.makeHides();
     this.makeItems();
     this.webTex = webTexture();
@@ -513,6 +523,8 @@ export class Game {
     if (rub) return { kind: 'break', target: rub };
     const tw = this.twigNear(e);
     if (tw) return { kind: 'twig', target: tw };
+    const v180 = this.v180Target(e); // v1.8.0 torrão/parede
+    if (v180) return v180;
     const it = this.itemNear(e);
     if (it && !this.aimEgg(e)) return { kind: 'pick', target: it };
     const hd = this.hideNear(e);
@@ -873,7 +885,7 @@ export class Game {
     h.shake = 0.5;
     if (this.near(a)) this.sfx.web();
     for (const egg of this.eggs) if (egg.claim === a) egg.claim = null;
-    if (a === this.local) { this.controls.stopSprint(); this.ui.toast('Escondida no monte de folhas', '', 1.5); }
+    if (a === this.local) { this.controls.stopSprint?.(); this.ui.toast('Escondida no monte de folhas', '', 1.5); }
   }
 
   leaveHide(a) {
@@ -907,6 +919,196 @@ export class Game {
     m.actReady = this.now + 0.8;
   }
 
+
+  // ---------- v1.8.0: torrão no teto + parede de terra (bloco isolado) ----------
+  v180Emit(type, at, extra = {}) {
+    const ev = { type, t: this.now, x: at.x, y: at.y, z: at.z, ...extra };
+    (this.v180Events = this.v180Events || []).push(ev);
+    if (this.onV180) this.onV180(ev);
+    return ev;
+  }
+
+  makeV180() {
+    this.v180Events = [];
+    this.clods = (this.map.clods || []).map((c) => {
+      const g = new THREE.Group();
+      g.position.set(c.x, c.y, c.z);
+      // rachadura legível no teto + torrão pendurado
+      const crackMat = new THREE.MeshBasicMaterial({ color: 0x1a0f06 });
+      for (let i = 0; i < 5; i++) {
+        const crack = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.9 + i * 0.22), crackMat);
+        crack.position.y = 2.55;
+        crack.rotation.y = (i / 5) * Math.PI;
+        g.add(crack);
+      }
+      const lump = new THREE.Mesh(
+        new THREE.SphereGeometry(0.62, 9, 7),
+        new THREE.MeshStandardMaterial({ color: 0x5a3d22, roughness: 1 }),
+      );
+      lump.scale.set(1, 0.75, 1);
+      lump.position.y = 2.35;
+      g.add(lump);
+      this.scene.add(g);
+      return { ...c, kind: 'clod', hp: V180.clodHp, maxHp: V180.clodHp, readyAt: 0, fallAt: 0, prog: 0, group: g, lump };
+    });
+    this.wallSpots = (this.map.wallSpots || []).map((s) => ({ ...s, kind: 'wallspot', buildProg: 0, builder: null, wall: null }));
+  }
+
+  clodNear(e) {
+    return (this.clods || []).find((c) => this.now >= c.readyAt && !c.fallAt && hyp2(c, e) < V180.clodReach && Math.abs(c.y - e.y) < 2) || null;
+  }
+
+  wallSpotNear(e) {
+    return (this.wallSpots || []).find((s) => !s.wall && hyp2(s, e) < 1.7 && Math.abs(s.y - e.y) < 2) || null;
+  }
+
+  // alvo de interação v1.8.0 (chamado de helpTarget): torrão pronto por
+  // perto tem prioridade; parede só quando o monstro está no encalço
+  // (não rouba o botão de quem está coletando ovo em paz).
+  v180Target(e) {
+    const c = this.clodNear(e);
+    if (c && hyp(this.monster, c) < 9) return { kind: 'clod', target: c };
+    const s = this.wallSpotNear(e);
+    if (s && hyp(this.monster, e) < 16 && !e.egg) return { kind: 'wallbuild', target: s };
+    return null;
+  }
+
+  // progresso da interação (segurar; martelar do Claude acelera igual)
+  v180Action(e, kind, t, dt, botFactor) {
+    if (kind === 'clod') {
+      t.prog = (t.prog || 0) + (dt / 0.25) * botFactor;
+      if (t.prog >= 1 && this.now >= t.readyAt && !t.fallAt) {
+        t.prog = 0;
+        t.droppedBy = e;
+        t.fallAt = this.now + V180.clodFall;
+        this.v180Emit('clodDrop', t, { by: e });
+        this.near(t) && this.sfx.hit();
+      }
+    } else if (kind === 'wallbuild') {
+      if (t.builder !== e) { t.builder = e; t.buildProg = 0; }
+      t.buildProg += (dt / V180.wallTime) * botFactor;
+      if (this.now >= (t.debrisAt || 0)) {
+        t.debrisAt = this.now + 0.3;
+        this.debris?.emit(t.x, t.y + 0.5, t.z, 0x8a6a4a, 6, 1.6, 1.4);
+      }
+      if (t.buildProg >= 1 && !t.wall) { t.buildProg = 0; this.buildDirtWall(e, t); }
+    }
+  }
+
+  buildDirtWall(e, s) {
+    // máx. 1 parede ativa por formiga: a antiga desmorona
+    for (const b of this.blockers) {
+      if (b.kind === 'dirtwall' && b.owner === e && !b.broken) {
+        b.broken = true; b.group.visible = false;
+        if (b.spot) b.spot.wall = null;
+        this.v180Emit('wallExpire', b, { by: e });
+      }
+    }
+    const map = this.map;
+    const px = -s.dz, pz = s.dx;
+    let w = 0;
+    for (const sgn of [-1, 1]) {
+      let d = 0;
+      while (d < 3 && map.field(s.x + px * d * sgn, s.y + 0.8, s.z + pz * d * sgn) > 0) d += 0.1;
+      w = Math.max(w, d);
+    }
+    const b = {
+      kind: 'dirtwall', x: s.x, y: s.y, z: s.z, dx: s.dx, dz: s.dz,
+      half: w + 0.4, hp: V180.wallHp, maxHp: V180.wallHp, broken: false,
+      nextHit: 0, wearStage: 0, shakeT: 0, owner: e, spot: s, expireAt: this.now + V180.wallLife,
+    };
+    const g = new THREE.Group();
+    g.position.set(s.x, s.y, s.z);
+    g.rotation.y = Math.atan2(s.dx, s.dz);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x6b4a2c, roughness: 1 });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry((w + 0.4) * 2, 2.3, 0.35), mat);
+    mesh.position.y = 1.05;
+    g.add(mesh);
+    b.cracks = [];
+    const crackMat = new THREE.MeshBasicMaterial({ color: 0x2a1a0c });
+    for (let i = 0; i < 3; i++) {
+      const crack = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.4 + i * 0.3, 0.04), crackMat);
+      crack.position.set((i - 1) * w * 0.5, 1.05, 0.2);
+      crack.rotation.z = 0.15 * (i - 1);
+      crack.visible = false;
+      g.add(crack);
+      b.cracks.push(crack);
+    }
+    b.mesh = mesh; b.woodMat = mat;
+    this.scene.add(g);
+    b.group = g;
+    this.blockers.push(b);
+    s.wall = b;
+    this.v180Emit('wallBuild', b, { by: e });
+    this.near(b) && this.sfx.hit();
+    if (e === this.local) this.ui.toast('Parede levantada!', 'good', 1.5);
+    return b;
+  }
+
+  // monstro quebra o torrão de propósito (2 golpes): tira a ferramenta
+  clodAhead(m) {
+    const fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
+    return (this.clods || []).find((c) => {
+      if (this.now < c.readyAt || c.fallAt || Math.abs(c.y - m.y) > 2) return false;
+      const d = hyp2(c, m);
+      return d < 2.3 && ((c.x - m.x) * fx + (c.z - m.z) * fz) / Math.max(d, 0.01) > 0.25;
+    }) || null;
+  }
+
+  hitClod(m, c) {
+    if (this.now < m.atkReady) return;
+    m.atkReady = this.now + BREAK_CD;
+    this.swingAnim(m);
+    c.hp -= 1;
+    this.debris?.emit(c.x, c.y + 2.2, c.z, 0x8a6a4a, 14, 2.0, 1.2);
+    this.near(c) && this.sfx.hit();
+    if (c.hp > 0) return;
+    c.hp = V180.clodHp;
+    c.readyAt = this.now + V180.clodCooldown;
+    c.group.visible = false;
+    this.v180Emit('clodBreak', c, { by: m });
+    if (m === this.local) this.ui.toast('Torrão quebrado!', 'good', 1.5);
+  }
+
+  updateV180(dt) {
+    if (!this.clods) return;
+    for (const c of this.clods) {
+      if (c.fallAt && this.now >= c.fallAt) {
+        c.fallAt = 0;
+        c.readyAt = this.now + V180.clodCooldown;
+        c.hp = V180.clodHp;
+        c.group.visible = false;
+        this.debris?.emit(c.x, c.y + 0.4, c.z, 0x8a6a4a, 40, 2.6, 2.0);
+        const m = this.monster;
+        const hitM = Math.abs(m.y - c.y) < 2 && hyp2(c, m) < V180.clodRadius;
+        // ponto único do Claude: feedback ATORDOADO, solta a presa, revela
+        // quem derrubou por 1 s e respeita imunidade (vespa/couraça)
+        if (hitM && this.stunMonster(m, V180.clodStun, 'torrao', c.droppedBy || null)) {
+          this.v180Emit('clodStun', c, { monster: m, by: c.droppedBy || null });
+        } else {
+          this.v180Emit('clodMiss', c, { monster: m });
+        }
+        this.near(c) && this.sfx.hit();
+      } else if (c.fallAt) {
+        const k = 1 - Math.max(0, c.fallAt - this.now) / V180.clodFall;
+        c.lump.position.y = 2.35 - k * k * 1.9;
+      } else if (!c.group.visible && this.now >= c.readyAt) {
+        c.group.visible = true;
+        c.lump.position.y = 2.35;
+      }
+    }
+    for (const b of this.blockers) {
+      if (b.kind !== 'dirtwall' || b.broken) continue;
+      if (this.now >= b.expireAt) {
+        b.broken = true;
+        b.group.visible = false;
+        if (b.spot) b.spot.wall = null;
+        this.debris?.emit(b.x, b.y + 0.6, b.z, 0x8a6a4a, 30, 2.2, 1.6);
+        this.v180Emit('wallExpire', b, { by: b.owner });
+      }
+    }
+  }
+
   // ---------- obstáculos ----------
   // barreira atravessando o túnel: bloqueia só o monstro (formigas passam por baixo/por cima)
   makeObstacles() {
@@ -919,7 +1121,10 @@ export class Game {
     this.leafTexStages = [0, 1, 2, 3].map((st) => leafTexture('#3f7a24', '#a6d46a', st)); // v1.5.0 desgaste
     this.blockers = [];
     const used = [];
-    const free = (p) => used.every((u) => hyp(u, p) > 7) && this.eggs.every((e) => hyp(e, p) > 3) && this.spots.every((s) => hyp(s, p) > 3);
+    // longe das bocas de rampa: folha/graveto selando a descida trava o
+    // monstro grande (seed 1: folha na boca da rampa 2, ramps.mjs)
+    const nearRamp = (p) => (map.ramps || []).some((r) => r.pts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 4.5 && Math.abs(q.f - p.y) < 3));
+    const free = (p) => used.every((u) => hyp(u, p) > 7) && this.eggs.every((e) => hyp(e, p) > 3) && this.spots.every((s) => hyp(s, p) > 3) && !nearRamp(p);
     for (const t of mids) {
       const leaf = this.blockers.filter((b) => b.kind === 'leaf').length, twig = this.blockers.length - leaf;
       if (leaf >= LEAF_DOORS && twig >= TWIGS) break;
@@ -994,7 +1199,7 @@ export class Game {
   }
 
   // barreira de pé (porta de folha inteira ou graveto derrubado)
-  blocking(b) { return !b.broken && (b.kind === 'leaf' || !b.up); }
+  blocking(b) { return !b.broken && (b.kind === 'leaf' || b.kind === 'dirtwall' || !b.up); }
 
   // antOnly: para formiga, só pedras de desabamento bloqueiam
   blockedAt(x, y, z, r, antOnly = false) {
@@ -1059,9 +1264,9 @@ export class Game {
       b.mesh.material.map = this.leafTexStages[stage];
       b.mesh.material.needsUpdate = true;
       b.mesh.scale.set(1, 1, 1); // folha nunca estica/encolhe com o dano
-    } else if (b.kind === 'twig') {
+    } else if (b.kind === 'twig' || b.kind === 'dirtwall') {
       if (b.cracks) b.cracks.forEach((c, i) => (c.visible = stage > i));
-      if (b.woodMat) b.woodMat.color.setHex([0x6b4a2a, 0x5d3f24, 0x4e331d, 0x3f2817][stage]);
+      if (b.woodMat) b.woodMat.color.setHex(b.kind === 'dirtwall' ? [0x6b4a2c, 0x5d4026, 0x4e3520, 0x3f2a19][stage] : [0x6b4a2a, 0x5d3f24, 0x4e331d, 0x3f2817][stage]);
     } else if (b.kind === 'rubble' && b.group) {
       const k = 1 - stage * 0.12; // pedras vão caindo, não esticando
       b.group.scale.set(k, k, k);
@@ -1126,7 +1331,8 @@ export class Game {
     b.group.visible = false;
     this.near(b) && this.sfx.hit();
     m.recoverUntil = this.now + 0.4;
-    if (m === this.local) this.ui.toast(b.kind === 'leaf' ? 'Porta de folha rasgada' : b.kind === 'rubble' ? 'Pedras quebradas' : 'Graveto quebrado', 'good', 1.5);
+    if (b.kind === 'dirtwall') { if (b.spot) b.spot.wall = null; this.v180Emit('wallBreak', b, { by: m }); }
+    if (m === this.local) this.ui.toast(b.kind === 'leaf' ? 'Porta de folha rasgada' : b.kind === 'rubble' ? 'Pedras quebradas' : b.kind === 'dirtwall' ? 'Parede derrubada!' : 'Graveto quebrado', 'good', 1.5);
   }
 
   // ---------- saídas (2), escotilha e desabamento ----------
@@ -1288,7 +1494,7 @@ export class Game {
       a.escapedAt = this.now;
       this.bark(a, 'out');
       a.model.root.visible = false;
-      if (a === this.local) this.controls.stopSprint();
+      if (a === this.local) this.controls.stopSprint?.();
       this.pts(a, 'sob', 1000, 'ESCAPOU!');
       this.releaseObjective(a);
       const eg = this.escapeGoal();
@@ -1334,6 +1540,8 @@ export class Game {
     m.atkBufferUntil = 0;
     const blk = this.blockerAhead(m);
     if (blk) return this.hitBlocker(m, blk);
+    const clod = this.clodAhead(m); // v1.8.0 quebrar torrão de propósito
+    if (clod && !m.carrying) return this.hitClod(m, clod);
     // carregando: atacar solta a formiga no chão (para se livrar de quem está mordendo)
     if (m.carrying) return this.dropCarried(m);
     this.swingAnim(m);
@@ -1594,7 +1802,7 @@ export class Game {
     if (a === this.local) {
       this.addStory('foi derrubada', 'bad');
       this.jumpscare();
-      this.controls.stopSprint();
+      this.controls.stopSprint?.();
       this.ui.toast('Você caiu! Siga as migalhas até os cogumelos e segure para levantar — ou rasteje até uma colega.', 'bad', 4.5);
     } else {
       if (this.role === 'monster') this.sfx.sting();
@@ -1621,7 +1829,7 @@ export class Game {
       this.snapAt = this.now + 0.45; // dá tempo da câmera virar pro rosto do monstro
       this.sfx.capture(1);
       this.jumpscare(true);
-      this.controls.stopSprint();
+      this.controls.stopSprint?.();
     } else if (m === this.local) this.sfx.capture(0.9);
     else this.soundAt(a, () => this.sfx.capture(0.95));
     if (!this.teamAlert(a, `${a.name} foi capturada! Mordam o monstro`))
@@ -2292,7 +2500,7 @@ export class Game {
           if (e.stamina <= 0) {
             e.stamina = 0;
             e.exhausted = true;
-            if (e === this.local) this.controls.stopSprint();
+            if (e === this.local) this.controls.stopSprint?.();
           }
           // corrida só revela de perto (<10 m) e por um instante
           if (hyp(e, this.monster) < 10) e.revealUntil = Math.max(e.revealUntil, this.now + 0.5);
@@ -2359,6 +2567,8 @@ export class Game {
             t.dropProg = (t.dropProg || 0) + (dt / 1.2) * botFactor;
             t.dropAt = this.now;
             if (t.dropProg >= 1 && t.up) { t.dropProg = 0; this.dropTwig(t, e); }
+          } else if (kind === 'clod' || kind === 'wallbuild') {
+            this.v180Action(e, kind, t, dt, botFactor); // v1.8.0
           } else if (kind === 'break') {
             // quebrar pedras de desabamento segurando (fragmentos + tremida)
             t.hp -= dt * botFactor;
@@ -2651,6 +2861,7 @@ export class Game {
     this.burst.update(dt);
     this.debris?.update(dt);
     this.updateBlockerFx(dt);
+    this.updateV180(dt); // v1.8.0
     this.ambience.update(dt, this.map, this.viewer(), this.now);
     this.tut && this.tut.update(dt);
     this.chasePoints(dt);

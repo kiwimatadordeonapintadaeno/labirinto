@@ -203,6 +203,12 @@ const ui = {
           } else if (help.kind === 'twig') {
             prompt = L.action ? 'Derrubando o graveto…' : key('derrubar o graveto (bloqueia o monstro)', 'Derrubar');
             ring = t.dropProg || 0;
+          } else if (help.kind === 'clod') {
+            prompt = L.action ? 'Derrubando o torrão…' : key('derrubar o torrão', 'Derrubar');
+            ring = t.prog || 0;
+          } else if (help.kind === 'wallbuild') {
+            prompt = L.action ? 'Tapando com terra…' : key('tapar com terra', 'Cavar');
+            ring = t.buildProg || 0;
           } else if (help.kind === 'exitdig') {
             prompt = L.action ? `Cavando a saída... ${Math.round(t.dig * 100)}%` : key('cavar a saída', 'Cavar');
             ring = t.dig;
@@ -237,8 +243,8 @@ const ui = {
       const b = g.blockerAhead(L);
       if (L.stunUntil > g.now) prompt = 'Tonto!';
       else if (b) {
-        prompt = coarse ? 'Segure ATACAR para quebrar!' : `Segure o clique para ${b.kind === 'leaf' ? 'rasgar a folha' : 'quebrar o graveto'}!`;
-        ring = 1 - b.hp / (b.kind === 'leaf' ? LEAF_HP : TWIG_HP);
+        prompt = coarse ? 'Segure ATACAR para quebrar!' : `Segure o clique para ${b.kind === 'leaf' ? 'rasgar a folha' : b.kind === 'dirtwall' ? 'derrubar a parede de terra' : 'quebrar o graveto'}!`;
+        ring = 1 - b.hp / (b.maxHp || (b.kind === 'leaf' ? LEAF_HP : TWIG_HP));
       }
     }
     if (g.role === 'ant' && L.alive && L.shieldUntil > g.now && !prompt) prompt = `Escudo ativo · ${Math.ceil(L.shieldUntil - g.now)} s`;

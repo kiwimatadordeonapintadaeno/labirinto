@@ -199,6 +199,27 @@ export class AntBot {
       return inp;
     }
 
+    // v1.8.0 torrão no teto: derruba se o monstro está embaixo/perto dele
+    // fugindo (personalidade: medrosa usa mais cedo, corajosa espera o alvo)
+    const clod = g.clodNear ? g.clodNear(e) : null;
+    if (clod && g.now >= m.stunUntil && Math.abs(m.y - e.y) < 2 &&
+        (hyp(clod, m) < 1.6 + this.brave * 0.8 || (this.flee > 0 && dm < 6 && hyp(clod, m) < 3.2))) {
+      inp.interact = true;
+      inp.target = { kind: 'clod', target: clod };
+      return inp;
+    }
+    // v1.8.0 tapar túnel: fugindo, com o monstro atrás e fôlego, levanta a
+    // parede de terra (decisão imperfeita: nem sempre, e com cooldown)
+    if (this.flee > 0 && dm > 4.5 && dm < 13 && !e.egg && g.now >= (this.wallCd || 0) && this.brave < 0.85) {
+      const spot = g.wallSpotNear ? g.wallSpotNear(e) : null;
+      if (spot && hyp(spot, m) > 3.5) {
+        this.wallCd = g.now + 25 + this.R() * 20;
+        inp.interact = true;
+        inp.target = { kind: 'wallbuild', target: spot };
+        return inp;
+      }
+    }
+
     // monstro carregando uma colega: as duas mais próximas vão morder
     if (m.carrying && m.carrying !== e && dm < 12 && this.brave > 0.15) {
       const closer = g.ants.filter((a) => a !== e && a.alive && hyp(a, m) < dm).length;
@@ -404,12 +425,20 @@ export class AntBot {
     // não para na boca (a cadeia de nós da fresta liga as duas pontas)
     for (const s of g.map.shortcuts.filter((s) => s.crack || (g.monster.def.size || 2) > 1))
       for (const q of [s.pts[Math.min(3, s.pts.length - 1)], s.pts[Math.max(0, s.pts.length - 4)]]) cands.push({ x: q.x, y: q.f, z: q.z, narrow: true });
+    // v1.8.0 loops de fuga: anel ao redor do pilar (contornar ganha tempo)
+    for (const l of g.map.loops || []) {
+      if (Math.abs(l.y - e.y) > 2) continue;
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2 + this.R() * 0.6;
+        cands.push({ x: l.x + Math.cos(a) * 2.3, y: l.y, z: l.z + Math.sin(a) * 2.3, loop: true });
+      }
+    }
     for (let i = 0; i < 24; i++) cands.push(g.map.randomPoint(this.R));
     for (const p of cands) {
       const d = hyp(p, e);
       if (d < 3 || d > 18) continue;
       const away = ((p.x - e.x) * (e.x - m.x) + (p.z - e.z) * (e.z - m.z)) / (d * dm);
-      const s = hyp(p, m) - d * 0.3 + away * 7 + (p.narrow ? 7 : 0);
+      const s = hyp(p, m) - d * 0.3 + away * 7 + (p.narrow ? 7 : 0) + (p.loop ? 4 : 0);
       if (s > bs) { bs = s; best = p; }
     }
     return best || g.map.randomPoint(this.R);
@@ -505,6 +534,20 @@ export class MonsterBot {
       inp.mz = 0.4;
       inp.attack = !m.carrying || !!g.blockerAhead(m);
       return inp;
+    }
+
+    // v1.8.0 torrão no teto ao alcance e nenhuma presa perto: quebra de
+    // propósito (2 golpes) em vez de deixar a ferramenta para as formigas.
+    // Não oscila: só quando já está do lado e sem alvo em 7 m.
+    if (!m.carrying && g.clodAhead && g.now >= (this.clodCd || 0)) {
+      const clod = g.clodAhead(m);
+      const preyNear = g.ants.some((a) => a.alive && !a.hidden && hyp(a, m) < 13 && Math.abs(a.y - m.y) < 2);
+      if (clod && !preyNear) {
+        face(m, inp, clod, dt);
+        inp.attack = true;
+        if (clod.hp <= 1) this.clodCd = g.now + 20;
+        return inp;
+      }
     }
 
     // carregando: compromisso único — ir enterrar pela rota real mais curta,
@@ -612,11 +655,11 @@ export class MonsterBot {
       // para >9 m, o alvo caía no meio da perseguição, a memória expirava e o
       // bot voltava a patrulhar — o vai-e-vem na frente do jogador.
       const keep = a === prev && d < 14 && g.map.sees(m, a);
-      const vis = (d < 9 && g.map.sees(m, a)) || keep || (g.now < a.revealUntil && d < 14) || d < 2.2 || heard || g.senses(m, a);
+      const vis = (d < 9 && g.map.sees(m, a)) || keep || (g.now < a.revealUntil && d < 14) || d < 2.2 || heard || g.senses(m, a) || (d < 6 && g.map.field(a.x, a.y + 0.45, a.z) < 0.55); // v1.8.0 ouve arranhão na fresta e espera na boca
       if (g.now < a.safeUntil - 1) continue; // depois de acertar, dá um respiro para a presa
       // entrou DE VERDADE numa passagem estreita (não só passou perto da boca):
       // perde de vista. Perto da boca, continua alvo — senão o alvo piscava.
-      if (d > 2.5 && g.map.antOnlyAt(a.x, a.y, a.z) && g.map.field(a.x, a.y + 0.45, a.z) < 0.32) continue;
+      // presa na fresta: alvo mantido, espera na boca via inCrack
       if ((this.ignore.get(a) || 0) > g.now) continue;
       const dd2 = a === this.target ? d - 3 : d;
       if (vis && dd2 < bd) { bd = dd2; best = a; }
@@ -649,7 +692,7 @@ export class MonsterBot {
       // presa dentro de fresta/vertical: espera na boca (ponto alcançável),
       // mesmo que o pathfinding ache um nó perto dela — ir direto na parede
       // da fresta fazia o bot oscilar indo e voltando
-      const inCrack = d > 2.5 && g.map.antOnlyAt(best.x, best.y, best.z) && g.map.field(best.x, best.y + 0.45, best.z) < 0.45;
+      const inCrack = d > 2.5 && g.map.field(best.x, best.y + 0.45, best.z) < 0.55 && !losNow;
       if (d < 6 && !inCrack && (clear || losNow) && g.now >= (this.pf.rawUntil || 0)) steer(m, inp, best.x, best.z, dt, 6);
       else {
         if (this.mode !== 'chase' || this.repath <= 0) {

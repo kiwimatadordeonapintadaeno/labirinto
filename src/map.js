@@ -297,16 +297,19 @@ export class AntMap {
     // todo o resto ganha segunda ligação logo abaixo.
     this.eggRooms = [];
     for (let L = 0; L < 3; L++) {
-      const cand = big.filter((o) => o.level === L && !o.role && o !== hall)
+      let cand = big.filter((o) => o.level === L && !o.role && o !== hall && !o.eggRoom)
         .sort((a, b) => ((b.landmark === 'bercario') - (a.landmark === 'bercario')) || (R() - 0.5));
+      if (cand.length < 2) cand = cand.concat(rooms.filter((o) => o.level === L && !o.role && o !== hall && o.kind !== 'balcony' && !o.eggRoom && !cand.includes(o)));
       for (const o of cand.slice(0, 2)) { o.eggRoom = true; this.eggRooms.push(o); }
     }
     this.closeRoomLoops(R);
+    this.setupBiomes(); // biomas já aqui: loops de fuga são por região (v1.8.0)
+    this.addLoops(rng(seed + 1800));
     this.addSolids(R);
 
     // garantir que tudo se liga (para o monstro, que é o maior)
     let lost = [];
-    for (let round = 0; round < 10; round++) {
+    for (let round = 0; round < 24; round++) {
       this.finalize();
       this.buildNav();
       const start = this.nearestNode(this.spawnRoom.x, this.spawnRoom.f, this.spawnRoom.z, 'mon');
@@ -315,13 +318,17 @@ export class AntMap {
       const ok = (o) => this.roomNodes(o).some((n) => reach[n.i]);
       lost = rooms.filter((o) => !ok(o));
       if (!lost.length) break;
-      const o = lost[0];
       const done = rooms.filter(ok);
-      let best = done.filter((p) => p.level === o.level).sort((a, b) => d2(a, o) - d2(b, o))[0];
-      if (best) this.carveTunnel(o, best, R, true);
-      else {
-        const adj = done.filter((p) => Math.abs(p.level - o.level) === 1).sort((a, b) => d2(a, o) - d2(b, o));
-        if (!adj.some((p) => this.tryRamp(o, p, R, true))) throw new Error('sem rampa');
+      // escava TODAS as salas perdidas na mesma rodada (buildNav é caro:
+      // uma por rodada custava dezenas de reconstruções no celular fraco)
+      for (const o of lost) {
+        let best = done.filter((p) => p.level === o.level).sort((a, b) => d2(a, o) - d2(b, o))[0];
+        if (best) this.carveTunnel(o, best, R, true);
+        else {
+          const adj = done.filter((p) => Math.abs(p.level - o.level) === 1).sort((a, b) => d2(a, o) - d2(b, o));
+          if (!adj.some((p) => this.tryRamp(o, p, R, true))) throw new Error('sem rampa');
+        }
+        done.push(o);
       }
     }
     if (lost.length) throw new Error('desconectado');
@@ -329,7 +336,7 @@ export class AntMap {
     // mas podem ficar de fora de alguns túneis
     // (antes desistia na primeira rampa que falhava: metade do mapa ficava fora do
     // alcance do sapo/louva, que via a formiga e não tinha caminho até ela)
-    for (let round = 0; round < 16; round++) {
+    for (let round = 0; round < 24; round++) {
       this.monCls = 3;
       this.finalize();
       this.buildNav();
@@ -341,9 +348,9 @@ export class AntMap {
       let fixed = false;
       for (const o of far) {
         const best = done.filter((p) => p.level === o.level).sort((a, b) => d2(a, o) - d2(b, o))[0];
-        if (best) { this.carveTunnel(o, best, R, true, 0.25); fixed = true; break; }
+        if (best) { this.carveTunnel(o, best, R, true, 0.25); fixed = true; done.push(o); continue; }
         const adj = done.filter((p) => Math.abs(p.level - o.level) === 1).sort((a, b) => d2(a, o) - d2(b, o));
-        if (adj.some((p) => this.tryRamp(o, p, R, true))) { fixed = true; break; }
+        if (adj.some((p) => this.tryRamp(o, p, R, true))) { fixed = true; done.push(o); }
       }
       if (!fixed) break;
     }
@@ -657,7 +664,7 @@ export class AntMap {
   // de geometria é selado (deixa de ser espaço), ramo grande ganha ligação
   // de volta. Revalida as passagens estreitas após cada rodada.
   cleanupDeadEnds(R) {
-    for (let round = 0; round < 10; round++) {
+    for (let round = 0; round < 24; round++) { // v1.8.0: mais bolsões (pilares) p/ selar
       const rep = this.deadEndReport();
       const clusters = [
         ...rep.monster.map((c) => ({ c, monster: true })),
@@ -821,6 +828,67 @@ export class AntMap {
         if (carved) { this.finalize(); this.buildNav(); }
       }
       if (!carved) return;
+    }
+  }
+
+  // v1.8.0 (Pacote 1): loops de fuga — pilar de terra/raiz contornável em
+  // área de circulação alargada, 2 por bioma. O anel ao redor do pilar é
+  // largo para a formiga (raio 0,28) e apertado para o monstro grande
+  // (raio 0,5, giro mais aberto): jogando bem, ela ganha ~1 s por volta;
+  // vespa/grilo (rápidos) quebram o loop na velocidade, sapo/escorpião
+  // (lentos) sofrem. Cada loop ganha 1 ponto de torrão no teto (paleta) e
+  // o mapa expõe wallSpots (passagens estreitas onde tapar túnel).
+  addLoops(R) {
+    this.loops = [];
+    this.clods = [];
+    const cands = [];
+    for (const o of this.rooms) {
+      if (o.kind === 'balcony' || o === this.hall || o.role || o.eggRoom) continue;
+      cands.push({ x: o.x, y: o.f, z: o.z, level: o.level, room: o, score: o.kind === 'room' ? 2 : 0 });
+    }
+    for (const t of this.tunnelMids) {
+      if (t.len < 10) continue;
+      cands.push({ x: t.x, y: t.y, z: t.z, level: t.level, score: -3 }); // túnel só se faltar câmara no bioma
+    }
+    for (let biome = 0; biome < (this.biomes?.length || 5); biome++) {
+      const pool = cands
+        .filter((c) => this.biomeAt(c.x, c.y, c.z, { a: 0, b: 0, t: 1 }).a === biome)
+        .sort((a, b) => (b.score + R() * 1.5) - (a.score + R() * 1.5));
+      let placed = 0;
+      for (const spacing of [11, 8, 5.5, 0]) {
+        for (const c of pool) {
+          if (placed >= 2) break;
+          if (this.loops.some((l) => Math.hypot(l.x - c.x, l.z - c.z) < spacing && Math.abs(l.y - c.y) < 3)) continue;
+          // longe das bocas de rampa: pilar não pode travar a descida
+          if ((this.ramps || []).some((r) => r.pts.some((q) => Math.hypot(q.x - c.x, q.z - c.z) < 5.5 && Math.abs(q.f - c.y) < 3))) continue;
+          const f = c.y, ringR = 3.7, pillarR = 1.15;
+          this.carveEllipsoid(c.x, f + 1.1, c.z, ringR, 2.2, f); // anel garantido mesmo em câmara irregular
+          this.solids.push({
+            ax: c.x, ay: f - 1, az: c.z,
+            bx: c.x + (R() - 0.5) * 0.8, by: f + 3.6, bz: c.z + (R() - 0.5) * 0.8,
+            r: pillarR, kind: 'loop',
+          });
+          const loop = { x: c.x, y: f, z: c.z, level: c.level, biome, ringR, pillarR };
+          this.loops.push(loop);
+          const a = R() * Math.PI * 2;
+          this.clods.push({
+            x: c.x + Math.cos(a) * 2.25, y: f, z: c.z + Math.sin(a) * 2.25,
+            level: c.level, biome, loop,
+          });
+          placed++;
+        }
+        if (placed >= 2) break;
+      }
+    }
+    // pontos de parede de terra: meios de túnel compridos, espalhados
+    this.wallSpots = [];
+    const mids = this.tunnelMids.filter((t) => t.len > 8).sort(() => R() - 0.5);
+    for (const t of mids) {
+      if (this.wallSpots.length >= 14) break;
+      if (this.wallSpots.some((s) => Math.hypot(s.x - t.x, s.z - t.z) < 8 && Math.abs(s.y - t.y) < 3)) continue;
+      if (this.loops.some((l) => Math.hypot(l.x - t.x, l.z - t.z) < 5 && Math.abs(l.y - t.y) < 3)) continue;
+      if ((this.ramps || []).some((r) => r.pts.some((q) => Math.hypot(q.x - t.x, q.z - t.z) < 4.5 && Math.abs(q.f - t.y) < 3))) continue; // parede não sela boca de rampa
+      this.wallSpots.push({ x: t.x, y: t.y, z: t.z, dx: t.dx, dz: t.dz, level: t.level });
     }
   }
 
