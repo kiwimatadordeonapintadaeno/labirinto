@@ -30,6 +30,7 @@ import { Juice, Burst, Debris } from './juice.js';
 import { Intro } from './intro.js';
 import { CaveIn } from './cavein.js';
 import { AntLion } from './antlion.js';
+import { NoiseRings } from './noise.js';
 import { proximityGain, PROXIMITY_MONSTER_GAIN, monsterStepGain } from './audio.js';
 import { watchedGaze, WatchedTracker } from './tension.js';
 
@@ -305,6 +306,7 @@ export class Game {
     this.juice = new Juice(role);
     this.burst = new Burst(this.scene, glowTexture());
     this.debris = new Debris(this.scene); // v1.5.0 fragmentos de folha/galho (pool, teto 120)
+    this.noiseRings = new NoiseRings(this); // #2: corrida faz barulho (só o monstro jogador vê)
     this.antlion = new AntLion(this); // formiga-leão: funis de areia
     this.cavein = new CaveIn(this); // desabamento vivo: pedras caindo do teto
     const burstEmit = this.burst.emit.bind(this.burst);
@@ -2968,6 +2970,7 @@ export class Game {
         this.ui.toast(a === this.local ? 'Você está presa na teia!' : `${a.name} ficou presa na teia`, a === this.local || this.role === 'ant' ? 'bad' : 'good');
         break;
       }
+    this.noiseRings.update(dt);
     this.updateEndgame(dt);
     // última formiga: sobrou só uma em jogo e alguma já foi eliminada ->
     // o jogo não acaba; ela tem 5:00 para sobreviver (o desabamento é cancelado)
