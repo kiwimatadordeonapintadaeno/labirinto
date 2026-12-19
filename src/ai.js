@@ -694,6 +694,7 @@ export class MonsterBot {
       // para >9 m, o alvo caía no meio da perseguição, a memória expirava e o
       // bot voltava a patrulhar — o vai-e-vem na frente do jogador.
       const keep = a === prev && d < 14 && g.map.sees(m, a);
+      if (g.feign && g.feign.fools(m, a, keep)) continue; // #8 fingindo de morta (Claude): de longe ele acredita
       const vis = (d < 9 && g.map.sees(m, a)) || keep || (g.now < a.revealUntil && d < 14) || d < 2.2 || heard || g.senses(m, a) || (d < 6 && g.map.field(a.x, a.y + 0.45, a.z) < 0.55); // v1.8.0 ouve arranhão na fresta e espera na boca
       if (g.now < a.safeUntil - 1) continue; // depois de acertar, dá um respiro para a presa
       // entrou DE VERDADE numa passagem estreita (não só passou perto da boca):

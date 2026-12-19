@@ -178,6 +178,10 @@ const ui = {
       } else if (L.state === 'buried') {
         prompt = `Enterrada! ${Math.ceil(L.buryT)} s pra te tirarem`;
         ring = L.rescue;
+      } else if (L.feigning) {
+        btn = 'Levantar';
+        prompt = coarse ? 'Martele LEVANTAR' : 'Martele E pra levantar';
+        ring = L.feigning.taps / 3;
       } else if (L.hidden) {
         btn = 'Sair';
         prompt = coarse ? 'Escondida · toque SAIR' : 'Escondida · E para sair';
@@ -222,6 +226,7 @@ const ui = {
           btn = 'Coletar';
           ring = aim.progress;
         }
+        else if (g.feign?.canStart(L)) { btn = 'Fingir'; prompt = coarse ? 'Toque FINGIR' : 'E: fingir de morta'; }
         if (L.stuckUntil > g.now) prompt = 'Presa na teia!';
       } else if (viewer !== L) prompt = `Assistindo ${viewer.name} · ${coarse ? 'toque' : 'espaço'} para trocar`;
     } else {

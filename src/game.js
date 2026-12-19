@@ -33,6 +33,7 @@ import { AntLion } from './antlion.js';
 import { NoiseRings } from './noise.js';
 import { LightSlots } from './lightslots.js';
 import { mergeStatic } from './batch.js';
+import { Feign } from './feign.js';
 import { FungusBlink } from './fungusblink.js';
 import { proximityGain, PROXIMITY_MONSTER_GAIN, monsterStepGain } from './audio.js';
 import { watchedGaze, WatchedTracker } from './tension.js';
@@ -314,6 +315,7 @@ export class Game {
     this.juice = new Juice(role);
     this.burst = new Burst(this.scene, glowTexture());
     this.debris = new Debris(this.scene); // v1.5.0 fragmentos de folha/galho (pool, teto 120)
+    this.feign = new Feign(this); // #8 fingir de morta
     this.noiseRings = new NoiseRings(this); // #2: corrida faz barulho (só o monstro jogador vê)
     this.antlion = new AntLion(this); // formiga-leão: funis de areia
     this.cavein = new CaveIn(this); // desabamento vivo: pedras caindo do teto
@@ -2480,6 +2482,10 @@ export class Game {
         e.prevInteract = !!inp.interact;
         return;
       }
+      if (e.feigning && this.feign.step(e, inp)) { // #8 fingindo de morta: imóvel e muda
+        e.stamina = Math.min(ANT.stamina, e.stamina + dt * ANT.staminaRegen);
+        return;
+      }
       if (inp.use && e.alive) this.useItem(e);
       e.collecting = null;
       e.action = null;
@@ -2509,11 +2515,12 @@ export class Game {
       } else {
         // segurar E funciona; martelar mantém a ação e acelera até 1,6× (mashTick)
         if (held) {
-          const t = inp.target || this.helpTarget(e) || this.aimEgg(e);
+          const t = inp.target || this.helpTarget(e) || this.aimEgg(e) || (this.feign.canStart(e) ? { kind: 'feign', target: e } : null);
           const rising = (inp.presses || 0) > 0 || (inp.interact && !e.prevInteract);
           if (t && t.kind === 'twig') { e.action = { kind: 'twigdrop', target: t.target || t }; mx = mz = 0; }
           else if (t && t.kind === 'pick') { if (rising) this.pickItem(e, t.target); }
           else if (t && t.kind === 'hide') { if (rising) this.enterHide(e, t.target); }
+          else if (t && t.kind === 'feign') { if (rising) this.feign.start(e); }
           else if (t && t.kind === 'egg' && !t.taken) { e.collecting = t; mx = mz = 0; }
           else if (t && t.kind === 'bite') { this.bite(e, t.target); mx = mz = 0; } // segurar perto, cooldown BITE_CD
           else if (t && t.kind === 'ant') e.action = this.helpFor(e, t);
@@ -3330,7 +3337,8 @@ export class Game {
       mdl.animate(dt, e.speedNow, e.kind === 'ant' ? 9 : 3.5, e.kind === 'ant' ? 0.45 : 0.35, atkPhase, e.atkSide || -1, this.reduceFx(), e.atkCombo || 0);
       if (e.kind === 'ant') {
         setXray(mdl, monsterLocal && ((this.now < e.revealUntil && hyp(e, v) < 18) || (e.state === 'down' && hyp(e, v) < 14) || (e.alive && !e.hidden && this.senses(v, e))));
-        mdl.root.rotation.z = e.state === 'down' ? 1.3 : e.state === 'carried' ? 1.6 + Math.sin(this.now * 14) * 0.25 : e.collecting || e.action ? Math.sin(this.now * 18) * 0.05 : 0;
+        if (e.feigning) mdl.root.position.y += 0.46; // de barriga pra cima
+        mdl.root.rotation.z = e.feigning ? Math.PI : e.state === 'down' ? 1.3 : e.state === 'carried' ? 1.6 + Math.sin(this.now * 14) * 0.25 : e.collecting || e.action ? Math.sin(this.now * 18) * 0.05 : 0;
         if (e.state === 'carried') mdl.root.rotation.y = this.monster.yaw + Math.PI / 2;
       } else {
         // v1.4.0: longe no escuro o corpo some (só olhos vermelhos, com
@@ -3557,9 +3565,14 @@ export class Game {
     if (!this._precompiled && this.look.post?.rt && this.renderer.compileAsync) {
       this._precompiled = true;
       const r = this.renderer, prev = r.getRenderTarget();
+      // a abertura é descartada ao terminar: fica de fora (senão o three.js
+      // procura material já descartado e solta erro no console)
+      const ig = this.intro?.group, igVis = ig ? ig.visible : true;
+      if (ig) ig.visible = false;
       r.setRenderTarget(this.look.post.rt);
       r.compileAsync(this.scene, cam).catch(() => {});
       r.setRenderTarget(prev);
+      if (ig) ig.visible = igVis;
     }
     this.look.render(this.scene, cam, dt, this.now);
     if (this.snapAt !== null && this.now >= this.snapAt) this.takeSnap();
