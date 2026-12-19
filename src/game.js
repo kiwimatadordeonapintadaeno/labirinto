@@ -1888,6 +1888,8 @@ export class Game {
     if (m.lungeT > 0) { m.lungeT = 0; m.lift = 0; }
     if (m.carrying) { const c = m.carrying; this.dropFree(c); m.recoverUntil = m.stunUntil; }
     if (by && by.kind === 'ant') this.pts(by, 'cor', 350, cause === 'torrao' ? 'Torrão na cabeça!' : 'Monstro atordoado!');
+    // consenso Claude+Muse: derrubar torrão faz barulho -> revela quem derrubou por 1 s
+    if (cause === 'torrao' && by && by.kind === 'ant') this.reveal(by, 1, 'derrubou o torrão');
     this.stunFx(m, by, secs);
     return true;
   }
