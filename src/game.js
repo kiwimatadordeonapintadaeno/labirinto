@@ -28,6 +28,7 @@ import { BurialTrails } from './trails.js';
 import { Ambience } from './themes.js';
 import { Juice, Burst, Debris } from './juice.js';
 import { Intro } from './intro.js';
+import { CaveIn } from './cavein.js';
 import { proximityGain, PROXIMITY_MONSTER_GAIN } from './audio.js';
 
 // deslizar (sem invulnerabilidade: só sai do cone), ovo na mão e ovo dourado pesado
@@ -292,6 +293,7 @@ export class Game {
     this.juice = new Juice(role);
     this.burst = new Burst(this.scene, glowTexture());
     this.debris = new Debris(this.scene); // v1.5.0 fragmentos de folha/galho (pool, teto 120)
+    this.cavein = new CaveIn(this); // desabamento vivo: pedras caindo do teto
     const burstEmit = this.burst.emit.bind(this.burst);
     this.burst.emit = (x, y, z, color, n = 30, speed, up) => burstEmit(x, y, z, color, Math.max(4, Math.round(n * (settings.quality === 'low' ? 0.5 : settings.quality === 'retro' ? 0.35 : 1))), speed, up);
     this.downs = [];
@@ -1294,6 +1296,7 @@ export class Game {
     }
     if (this.collapseEnd === null || !isFinite(this.collapseEnd) || !this.collapseStarted) return;
     const left2 = this.collapseEnd - this.now;
+    if (left2 > 0) this.cavein.update(dt, clamp(1 - left2 / this.collapseLen, 0, 1));
     this.rumbleT -= dt;
     if (this.rumbleT <= 0) {
       this.rumbleT = 4 + this.R() * 5 * Math.max(left2 / this.collapseLen, 0.2);
