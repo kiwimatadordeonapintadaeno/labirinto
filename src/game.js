@@ -139,6 +139,9 @@ export class Game {
     this.over = false;
     this.lastStand = null;     // última formiga: { ant, end } — 5:00 para sobreviver
     this.lastStandWon = false;
+    this.story = [];           // linha do tempo da partida do jogador (tela de fim)
+    this.snap = null;          // foto do momento (jpeg) para a tela de derrota
+    this.snapAt = null;
     this.eggsTaken = 0;
     this.exitsPowered = false; // 4 ovos entregues: dá para cavar as saídas
     this.collapseEnd = null;   // hora em que o formigueiro desaba
@@ -1252,6 +1255,7 @@ export class Game {
       const out = this.exits.some((ex) => ex.open && hyp(a, ex) < ESCAPE_RADIUS + 0.4) || (this.hatch.open && hyp(a, this.hatch) < HATCH_REACH);
       if (!out) continue;
       a.state = 'escaped';
+      a.escapedAt = this.now;
       a.model.root.visible = false;
       if (a === this.local) this.controls.stopSprint();
       this.pts(a, 'sob', 1000, 'ESCAPOU!');
@@ -1489,10 +1493,41 @@ export class Game {
 
   // pontos contam em silêncio para o fim de partida: sem pop na tela, sem bônus de sequência
   pts(e, cat, n, text) {
-    if (!e || e !== this.local || !this.juice) return;
+    if (!e) return;
+    // placar de cada um (cards do fim) e contadores
+    e.score = (e.score || 0) + n;
+    if (text === 'Ovo na rainha') e.eggsIn = (e.eggsIn || 0) + 1;
+    if (cat === 'alt') e.saves = (e.saves || 0) + 1;
+    if (e === this.local) {
+      const t = String(text || '');
+      const line = t === 'Ovo pego' ? 'pegou um ovo' : t === 'Ovo na rainha' ? 'entregou um ovo à rainha'
+        : /^(Salvou|Libertou|Curou) /.test(t) ? t[0].toLowerCase() + t.slice(1)
+        : t === 'ESCAPOU!' ? 'escapou pra superfície' : t === 'Graveto na cabeça!' ? 'acertou um graveto no monstro'
+        : /^Derrubou /.test(t) ? 'agarrou ' + t.slice(9) : t === 'Enterrou!' ? 'enterrou uma formiga na parede' : t === 'Eliminada!' ? 'eliminou uma formiga' : null;
+      if (line) this.addStory(line, t === 'ESCAPOU!' ? 'good' : '');
+    }
+    if (e !== this.local || !this.juice) return;
     if (this.juice.cats[cat] === undefined) return;
     this.juice.cats[cat] += n;
     this.juice.total += n;
+  }
+
+  addStory(text, kind = '') {
+    this.story.push({ t: this.now, text, kind });
+    if (this.story.length > 40) this.story.shift();
+  }
+
+  // foto do quadro atual (reduzida) para a tela de fim
+  takeSnap() {
+    this.snapAt = null;
+    try {
+      const src = this.renderer.domElement;
+      if (!src || !src.width || typeof document === 'undefined') return;
+      const c = document.createElement('canvas');
+      c.width = 560; c.height = Math.round(560 * src.height / src.width);
+      c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+      this.snap = c.toDataURL('image/jpeg', 0.82);
+    } catch {}
   }
 
   // aviso para as formigas com a direção e a distância de quem precisa de ajuda
@@ -1524,6 +1559,7 @@ export class Game {
     a.state = 'down';
     a.downT = 0;
     if (a === this.local) {
+      this.addStory('foi derrubada', 'bad');
       this.jumpscare();
       this.controls.stopSprint();
       this.ui.toast('Você caiu! Siga as migalhas até os cogumelos e segure para levantar — ou rasteje até uma colega.', 'bad', 4.5);
@@ -1547,6 +1583,8 @@ export class Game {
     if (m.camo) this.endCamo(m);
     this.lastCapture = { ant: a, at: this.now, direct };
     if (a === this.local) {
+      this.addStory(`agarrada ${this.monsterOf()}`, 'bad');
+      this.snapAt = this.now + 0.45; // dá tempo da câmera virar pro rosto do monstro
       this.sfx.capture(1);
       this.jumpscare(true);
       this.controls.stopSprint();
@@ -1661,6 +1699,8 @@ export class Game {
   eliminate(a, msg) {
     this.dropEgg(a);
     a.state = 'caught';
+    a.caughtAt = this.now;
+    if (a === this.local) this.addStory(`virou presa ${this.monsterOf()}`, 'bad');
     a.model.root.visible = false;
     const s = a.spot;
     if (s) { s.ant = null; s.mound.visible = false; s.pit.visible = true; }
@@ -2558,10 +2598,13 @@ export class Game {
       const survived = !!ls && (ls.ant.state === 'escaped' || (this.now >= ls.end && ls.ant.alive));
       if (eg.escaped >= eg.need || survived || nobodyLeft || allDown) {
         this.over = true;
-        this.lastStandWon = survived;
+        this.lastStandWon = survived && eg.escaped < eg.need; // maioria escapada tem prioridade
+        if (!(this.local.state === 'caught' && this.snap)) this.snapAt = this.now;
+        const aw = eg.escaped >= eg.need || survived, won = this.role === 'ant' ? aw : !aw;
+        this.ui.endFx?.(won ? 'win' : 'lose');
         const antsWin = eg.escaped >= eg.need || survived;
         const allFallen = allDown && this.ants.filter((a) => a.inGame).every((a) => a.state === 'down');
-        this.juice.banner(eg.escaped >= eg.need ? 'MAIORIA ESCAPOU!' : survived ? 'A ÚLTIMA SOBREVIVEU!' : allFallen ? 'TODAS AS FORMIGAS CAÍRAM' : allDown ? 'NINGUÉM DE PÉ PARA RESGATAR' : 'O PREDADOR VENCEU', settings.colorblind ? '#2a7fff' : antsWin ? '#58ffc8' : '#ff5a4a', survived ? 'o monstro não pegou a última formiga a tempo' : `${eg.escaped} escaparam · ${eg.caught} capturadas`);
+        this.juice.banner(eg.escaped >= eg.need ? 'MAIORIA ESCAPOU!' : survived ? 'A ÚLTIMA SOBREVIVEU!' : allFallen ? 'TODAS AS FORMIGAS CAÍRAM' : allDown ? 'NINGUÉM DE PÉ PARA RESGATAR' : 'O PREDADOR VENCEU', settings.colorblind ? '#2a7fff' : antsWin ? '#58ffc8' : '#ff5a4a', this.lastStandWon ? 'o monstro não pegou a última formiga a tempo' : `${eg.escaped} escaparam · ${eg.caught} capturadas`);
         setTimeout(() => this.onEnd(this.results()), 2200);
       }
     }
@@ -2602,7 +2645,8 @@ export class Game {
 
   results() {
     const { escaped, caught, need } = this.escapeGoal();
-    return { points: this.juice.total, cats: this.juice.summary(), escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= need || !!this.lastStandWon, lastStand: !!this.lastStandWon, role: this.role, monster: this.monster.def.name, you: this.local.state };
+    return { points: this.juice.total, cats: this.juice.summary(), escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= need || !!this.lastStandWon, lastStand: !!this.lastStandWon, time: this.now, story: this.story.slice(), snap: this.snap, monsterOf: this.monsterOf(), monsterScore: this.monster.score || 0,
+      ants: this.ants.map((a) => ({ name: a === this.local ? 'Você' : a.name, you: a === this.local, state: a.state, score: a.score || 0, eggs: a.eggsIn || 0, saves: a.saves || 0, at: a.state === 'caught' ? a.caughtAt : a.state === 'escaped' ? a.escapedAt : null })), role: this.role, monster: this.monster.def.name, you: this.local.state };
   }
 
   // marcadores na tela (nome + tempo) para quem precisa de ajuda / onde enterrar
@@ -2801,6 +2845,12 @@ export class Game {
     this.crumbMesh.count = pts.length;
     this.crumbMesh.instanceMatrix.needsUpdate = true;
     this.crumbMesh.visible = pts.length > 0;
+  }
+
+  // "da Aranha" / "do Escorpião"
+  monsterOf() {
+    const n = this.monster.def.name;
+    return (['Aranha', 'Lacraia', 'Vespa'].includes(n) ? 'da ' : 'do ') + n;
   }
 
   render(dt) {
@@ -3024,6 +3074,7 @@ export class Game {
     });
     if (this.intro && !this.intro.done) this.intro.frame(cam);
     this.look.render(this.scene, cam, dt, this.now);
+    if (this.snapAt !== null && this.now >= this.snapAt) this.takeSnap();
   }
 
   // biomas e regiões escuras/claras: neblina, luz ambiente e partículas

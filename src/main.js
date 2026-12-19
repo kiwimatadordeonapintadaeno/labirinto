@@ -338,6 +338,11 @@ const ui = {
     setTimeout(() => d.remove(), dur * 1000);
   },
   // nome do lugar (câmara marcante ou andar) no alto da tela
+  // transição do fim: a imagem do jogo desbota (derrota) ou estoura de luz (vitória)
+  endFx(kind) {
+    document.body.classList.remove('end-lose', 'end-win');
+    if (kind) document.body.classList.add('end-' + kind);
+  },
   lastAnt(on) {
     const el = $('lastAnt');
     if (!el) return;
@@ -634,6 +639,8 @@ function start(role, type, tutorial = false, themeId = null) {
   if (!coarse) {
     try { $('c').requestPointerLock()?.catch?.(() => {}); } catch {}
   }
+  ui.endFx(null);
+  clearTimeout(winTimer);
   game = new Game({ renderer, ui, sfx, controls, role, monsterType: type, seed: currentSeed, onEnd: end, tutorial, coarse, themeId, settings, intro: true });
   if (game.camera) { game.camera.fov = settings.fov; game.camera.updateProjectionMatrix(); }
   minimap.build(game.map);
@@ -649,36 +656,141 @@ function start(role, type, tutorial = false, themeId = null) {
 }
 
 let lastTutorial = false;
+const fmtT = (t) => { t = Math.max(0, Math.floor(t || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const antColor = (st) => st === 'escaped' ? (settings.colorblind ? '#4da3ff' : '#58ffc8') : st === 'caught' ? (settings.colorblind ? '#ff8c1a' : '#ff4a3a') : '#8a8a8a';
+const antSvg = (color, cls = '') => `<svg class="${cls}" viewBox="0 0 120 70" style="color:${color}" aria-hidden="true"><use href="#antIco"/></svg>`;
+let winTimer = 0;
+
+// recorde (só fora do tutorial); devolve o HTML da linha de pontos
+function recordLine(r) {
+  if (lastTutorial || !r.points) return '';
+  const key = 'formigueiro.best.' + r.role;
+  let best = 0;
+  try { best = +localStorage.getItem(key) || 0; } catch {}
+  if (r.points > best) { try { localStorage.setItem(key, String(r.points)); } catch {} return `<b>${r.points}</b> pontos · ${best ? 'NOVO RECORDE!' : 'primeiro recorde'}`; }
+  return `<b>${r.points}</b> pontos · recorde ${best}`;
+}
+
 function end(r) {
   running = false;
   sfx.play(false);
   controls.enabled = false;
   $('hud').hidden = true;
   try { document.exitPointerLock?.(); } catch {}
+  ui.endFx(null);
+  clearTimeout(winTimer);
   show('end');
   const youWin = r.role === 'ant' ? r.antsWin : !r.antsWin;
-  $('enK').textContent = youWin ? 'Vitória' : 'Derrota';
-  $('enWho').textContent = r.lastStand ? 'A última formiga sobreviveu!' : r.antsWin ? 'A maioria escapou!' : `${r.monster} venceu`;
-  $('enWho').style.color = r.antsWin
-    ? (settings.colorblind ? '#4da3ff' : '#58ffc8')
-    : (settings.colorblind ? '#ff8c1a' : '#e0392b');
-  // pontos só aparecem aqui, no fim (durante a partida a contagem é silenciosa)
-  let rec = '';
-  if (!lastTutorial && r.points) {
-    const key = 'formigueiro.best.' + r.role;
-    let best = 0;
-    try { best = +localStorage.getItem(key) || 0; } catch {}
-    if (r.points > best) { try { localStorage.setItem(key, String(r.points)); } catch {} rec = best ? `<div class="rec">NOVO RECORDE!</div>` : ''; }
-    else rec = `<div class="best">Recorde: ${best}</div>`;
+  const seed = currentSeed !== null ? `Seed do mapa: ${currentSeed} (repita com ?seed=${currentSeed})` : '';
+  $('end').classList.toggle('win', youWin);
+  $('end').classList.toggle('lose', !youWin);
+  $('endWin').hidden = !youWin;
+  $('endLose').hidden = youWin;
+  if (youWin) endWin(r, seed); else endLose(r, seed);
+}
+
+// derrota: álbum do predador (foto do momento + linha do tempo)
+function endLose(r, seed) {
+  const ant = r.role === 'ant';
+  const you = (r.ants || []).find((a) => a.you);
+  const caught = ant && r.you !== 'escaped';
+  const img = $('alPhoto');
+  if (r.snap) { img.src = r.snap; img.hidden = false; } else { img.removeAttribute('src'); img.hidden = true; }
+  $('alX').style.display = caught ? '' : 'none';
+  const when = ant && you && you.at != null ? you.at : r.time;
+  $('alCap').textContent = `${ant ? 'você' : r.monster.toLowerCase()} · ${fmtT(when)}`;
+  if (ant) {
+    $('alK').textContent = r.you === 'escaped' ? 'Você escapou, a colônia não' : r.you === 'caught' ? 'Capturada' : 'Ninguém pra te salvar';
+    $('alT').textContent = r.you === 'escaped' ? `O ninho ficou com ${r.monsterOf.replace(/^d/, '')}` : `Virou presa ${r.monsterOf}`;
+  } else {
+    $('alK').textContent = 'Derrota';
+    $('alT').textContent = r.lastStand ? 'A última formiga te venceu' : 'As formigas escaparam';
   }
-  $('enPts').innerHTML = r.cats ? rec + `<div class="tot">${r.points} pontos</div>` + r.cats.map((c) => `<div class="row"><span style="color:${c.color}">${esc(c.name)}</span><b>${c.v}</b></div>`).join('') : '';
-  const totalEggs = Math.min(r.total || 4, 4);
-  $('enStats').innerHTML = `<div><b>${r.eggs}/${totalEggs}</b>ovos</div><div><b>${r.escaped}/5</b>escaparam</div><div><b>${r.caught}</b>não escaparam</div>`;
-  $('enText').textContent = r.role === 'ant'
-    ? r.lastStand ? (r.you === 'caught' ? 'A última formiga aguentou: o monstro perdeu.' : 'Você aguentou até o fim: o monstro perdeu.') : r.you === 'escaped' ? 'Você chegou à superfície.' : 'Você ficou no fundo do formigueiro.'
-    : r.lastStand ? 'Você não pegou a última formiga a tempo.' : r.antsWin ? 'A maioria das formigas (3 de 5) chegou à superfície.' : 'A maioria não escapou: o formigueiro é seu.';
-  $('enSeed').textContent = currentSeed !== null ? `Seed do mapa: ${currentSeed} (repita com ?seed=${currentSeed})` : '';
+  const log = (r.story || []).filter((e, i, l) => !(e.text === 'pegou um ovo' && l[i + 1] && l[i + 1].text === 'entregou um ovo à rainha')).slice(-6);
+  $('alLog').innerHTML = log.length
+    ? log.map((e, i) => `<li class="${e.kind}" style="animation-delay:${1.5 + i * 0.22}s"><b>${fmtT(e.t)}</b> · ${esc(e.text)}</li>`).join('')
+    : `<li style="animation-delay:1.5s">nada pra contar: a partida foi curta demais</li>`;
+  $('alAnts').innerHTML = (r.ants || []).map((a) => antSvg(antColor(a.state))).join('');
+  $('alAnts').setAttribute('aria-label', (r.ants || []).map((a) => `${a.name}: ${a.state === 'escaped' ? 'escapou' : a.state === 'caught' ? 'capturada' : 'ficou'}`).join(', '));
+  $('alPts').innerHTML = recordLine(r);
+  $('enSeed').textContent = seed;
+  // a polaroide "cai" na mesa: reinicia as animações
+  for (const el of [$('alPol'), $('alK'), $('alT')]) { el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; }
+  setTimeout(() => sfx.clack?.(), 650);
+  setTimeout(() => sfx.sting?.(), 1250);
   $('enAgain').focus();
+}
+
+// vitória: superfície (A) e em seguida os cards das 5 (B)
+function endWin(r, seed) {
+  const ant = r.role === 'ant';
+  const sf = $('surface');
+  sf.classList.toggle('nest', !ant);
+  $('cards').hidden = true;
+  sf.hidden = false;
+  for (const el of sf.querySelectorAll('.sfFlash,.sfT,.sfS,.sfSkip,.sfA1,.sfA2,.sfA3')) { el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; }
+  const esc5 = `${r.escaped} de 5 escaparam`;
+  if (ant) {
+    $('sfT').textContent = r.lastStand ? 'SOBREVIVEU!' : 'SUPERFÍCIE!';
+    $('sfS').textContent = r.lastStand ? `${r.monster} não te pegou a tempo` : `${esc5} · ${r.monsterOf.replace(/^d/, '')} ficou com fome`;
+  } else {
+    $('sfT').textContent = 'O NINHO É SEU';
+    $('sfS').textContent = `${r.caught} formigas capturadas · ${r.eggs}/4 ovos salvos`;
+  }
+  sfx.exit?.();
+  setTimeout(() => sfx.collect?.(), 300);
+  const next = () => { if (!$('cards').hidden || $('endWin').hidden) return; clearTimeout(winTimer); showCards(r, seed); };
+  sf.onclick = next;
+  sf.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); next(); } };
+  winTimer = setTimeout(next, 3200);
+  sf.focus();
+}
+
+function showCards(r, seed) {
+  const ant = r.role === 'ant';
+  $('surface').hidden = true;
+  const w = $('cards');
+  w.hidden = false;
+  w.classList.toggle('monwin', !ant);
+  w.style.animation = 'none'; void w.offsetWidth; w.style.animation = '';
+  $('cdT').textContent = ant ? (r.lastStand ? 'A ÚLTIMA SOBREVIVEU' : 'VITÓRIA DA COLÔNIA') : 'VITÓRIA DO PREDADOR';
+  $('cdS').textContent = `${r.eggs}/4 ovos · ${r.escaped} escaparam · ${r.caught} capturadas · ${fmtT(r.time)}`;
+  const list = (r.ants || []).map((a) => ({ ...a, score: a.you ? r.points || a.score : a.score }));
+  if (!ant) list.unshift({ name: 'Você', you: true, monster: true, state: 'monster', score: r.points || r.monsterScore, eggs: 0, saves: 0 });
+  const top = list.reduce((m, a) => (a.score > (m ? m.score : 0) ? a : m), null);
+  const note = (a) => {
+    if (a.monster) return `${r.monster} · ${r.caught} capturadas`;
+    const bits = [];
+    if (a.eggs) bits.push(`${a.eggs} ovo${a.eggs > 1 ? 's' : ''}`);
+    if (a.saves) bits.push(`${a.saves} resgate${a.saves > 1 ? 's' : ''}`);
+    if (a.state === 'caught' && a.at != null) bits.push(`aos ${fmtT(a.at)}`);
+    if (a.state === 'escaped' && !bits.length) bits.push(`saiu aos ${fmtT(a.at)}`);
+    return bits.join(' · ') || '—';
+  };
+  const stTxt = (a) => a.monster ? '<span style="color:#ff7a60">☠ PREDADOR</span>'
+    : a.state === 'escaped' ? `<span style="color:${antColor('escaped')}">↗ ESCAPOU</span>`
+    : a.state === 'caught' ? `<span style="color:${antColor('caught')}">✕ CAPTURADA</span>`
+    : `<span style="color:#bbb">● FICOU</span>`;
+  $('cdList').innerHTML = list.map((a, i) => {
+    const out = !a.monster && a.state !== 'escaped' && !(ant && r.lastStand && a.state !== 'caught');
+    const color = a.monster ? '#ff5a40' : a === top ? '#ffcf3a' : antColor(a.state === 'escaped' || a.state === 'ok' || a.state === 'hurt' ? 'escaped' : a.state);
+    const icon = a.monster
+      ? `<svg viewBox="0 0 120 70" aria-hidden="true"><g fill="#ff5a40"><ellipse cx="60" cy="44" rx="22" ry="18"/><ellipse cx="60" cy="24" rx="14" ry="11"/></g><g stroke="#ff5a40" stroke-width="5" fill="none" stroke-linecap="round"><path d="M44 36 L20 14 L6 30M42 44 L14 40 L4 60M76 36 L100 14 L114 30M78 44 L106 40 L116 60"/></g><g fill="#fff"><circle cx="55" cy="22" r="3"/><circle cx="65" cy="22" r="3"/></g></svg>`
+      : antSvg(color).replace('<svg class=""', '<svg');
+    return `<div class="cd${out ? ' out' : ''}${a === top ? ' mvp' : ''}" style="animation-delay:${0.15 + i * 0.18}s">${a === top ? `<div class="crown" style="animation-delay:${0.4 + list.length * 0.18 + 1.1}s">👑</div>` : ''}${icon}<div class="nm">${esc(a.name)}</div><div class="st">${stTxt(a)}</div><div class="pt" data-v="${a.score | 0}">0</div><div class="nt">${a === top ? 'MVP · ' : ''}${esc(note(a))}</div></div>`;
+  }).join('');
+  // pontos contam subindo
+  const t0 = performance.now() + 500;
+  const els = [...$('cdList').querySelectorAll('.pt')];
+  const tick = (now) => {
+    const k = Math.min(1, Math.max(0, (now - t0) / 1300)), e = 1 - Math.pow(1 - k, 3);
+    for (const el of els) el.textContent = Math.round(+el.dataset.v * e).toLocaleString('pt-BR');
+    if (k < 1 && !w.hidden) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  $('cdPts').innerHTML = recordLine(r);
+  $('winSeed').textContent = seed;
+  $('winAgain').focus();
 }
 
 function pause(on) {
@@ -696,6 +808,8 @@ function pause(on) {
 }
 
 function toMenu() {
+  ui.endFx(null);
+  clearTimeout(winTimer);
   running = false;
   sfx.play(false);
   paused = false;
@@ -714,6 +828,8 @@ $('pkBack').onclick = () => show('menu');
 $('pkRand').onclick = () => chooseMonster(randomMonster());
 $('enAgain').onclick = again;
 $('enMenu').onclick = toMenu;
+$('winAgain').onclick = again;
+$('winMenu').onclick = toMenu;
 $('psGo').onclick = () => pause(false);
 $('psMenu').onclick = toMenu;
 $('bPause').onclick = () => pause(true);
