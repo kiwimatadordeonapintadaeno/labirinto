@@ -139,7 +139,7 @@ const ui = {
         .join('');
     }
     // vigor / habilidade
-    $('meter').firstChild.style.width = (L.stamina / (L.kind === 'ant' ? ANT.stamina : MON_SPRINT.stamina)) * 100 + '%';
+    $('meter').firstChild.style.width = (L.stamina / (L.kind === 'ant' ? ANT.stamina : (L.run || MON_SPRINT).stamina)) * 100 + '%';
     $('meter').classList.toggle('low', L.exhausted);
     $('meter').hidden = !L.alive;
     if (g.role === 'ant') {
@@ -737,7 +737,7 @@ function pickMonster() {
     const d = MONSTERS[k];
     const b = document.createElement('button');
     b.className = 'mon';
-    b.innerHTML = `<b style="color:${d.color}">${esc(d.name)}</b><span><i>Q</i> ${esc(d.ability.name)} · <i>R</i> ${esc(d.ability2.name)} · <i>Passiva</i> ${esc(d.passive.name)}</span>`;
+    b.innerHTML = `<b style="color:${d.color}">${esc(d.name)}</b><span><i>Q</i> ${esc(d.ability.name)} · <i>R</i> ${esc(d.ability2.name)} · <i>Passiva</i> ${esc(d.passive.name)}${d.trait ? ' · <i>' + esc(d.trait) + '</i>' : ''}</span>`;
     b.style.animationDelay = `${list.children.length * 0.05}s`;
     b.onclick = viaWipe(() => chooseMonster(k));
     list.appendChild(b);
@@ -795,14 +795,14 @@ function card(role, type) {
     $('rvK').textContent = 'Você é o monstro';
     $('rvWho').textContent = d.name;
     $('rvWho').style.color = d.color;
-    $('rvText').textContent = `${d.tagline} São 5 formigas e 4 ovos. Derrube (2 golpes), carregue até uma parede marcada e enterre — depois defenda o enterro dos resgates. Em ${BURY_TIME} s enterrada, ela é eliminada. Ouça passos, arranhões e o barulho dos ovos; se a maioria (3 de 5) escapar, elas vencem.`;
-    $('rvAbil').innerHTML = `<b>${esc(d.ability.name)}</b> (Q ou clique direito) · ${esc(cleanDesc(d.ability.desc))}<br><b>${esc(d.ability2.name)}</b> (R) · ${esc(cleanDesc(d.ability2.desc))}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(cleanDesc(d.passive.desc))}`;
+    $('rvText').textContent = `${d.tagline} São 5 formigas e 4 ovos. Derrube (4 golpes), carregue até uma parede marcada e enterre — depois defenda o enterro dos resgates. Em ${BURY_TIME} s enterrada, ela é eliminada. Ouça passos, arranhões e o barulho dos ovos; se a maioria (3 de 5) escapar, elas vencem.`;
+    $('rvAbil').innerHTML = `<b>${esc(d.ability.name)}</b> (Q ou clique direito) · ${esc(cleanDesc(d.ability.desc))}<br><b>${esc(d.ability2.name)}</b> (R) · ${esc(cleanDesc(d.ability2.desc))}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(cleanDesc(d.passive.desc))}${d.trait ? '<br><i>' + esc(d.trait) + '</i>' : ''}`;
   } else {
     $('rvK').textContent = 'Você é uma formiga';
     $('rvWho').textContent = 'Sobreviva';
     $('rvWho').style.color = '#ffd34d';
-    $('rvText').textContent = `O monstro desta partida é: ${d.name}. Vocês são 5 formigas: segure E (ou segure COLETAR) para pegar cada um dos 4 ovos e leve à rainha. Depois encostem numa saída liberada pra fugir — maioria (3 de 5) escapando vence. Dois golpes e você cai; aperte sem parar pra desenterrar colegas do casulo, segure pra levantar caídas (${BURY_TIME} s). O coração acelera com o monstro perto: fuja ou se esconda.`;
-    $('rvAbil').innerHTML = `Cuidado: <b>${esc(d.ability.name)}</b> · ${esc(cleanDesc(d.ability.desc))}<br><b>${esc(d.ability2.name)}</b> · ${esc(cleanDesc(d.ability2.desc))}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(cleanDesc(d.passive.desc))}`;
+    $('rvText').textContent = `O monstro desta partida é: ${d.name}. Vocês são 5 formigas: segure E (ou segure COLETAR) para pegar cada um dos 4 ovos e leve à rainha. Depois encostem numa saída liberada pra fugir — maioria (3 de 5) escapando vence. Quatro golpes e você cai; aperte sem parar pra desenterrar colegas do casulo, segure pra levantar caídas (${BURY_TIME} s). O coração acelera com o monstro perto: fuja ou se esconda.`;
+    $('rvAbil').innerHTML = `Cuidado: <b>${esc(d.ability.name)}</b> · ${esc(cleanDesc(d.ability.desc))}<br><b>${esc(d.ability2.name)}</b> · ${esc(cleanDesc(d.ability2.desc))}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(cleanDesc(d.passive.desc))}${d.trait ? '<br><i>' + esc(d.trait) + '</i>' : ''}`;
   }
   $('rvGo').onclick = viaWipe(() => start(role, type), { lock: true });
   $('rvGo').focus();

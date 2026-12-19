@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { AntMap, TOP, LANDMARKS, LEVEL_NAMES, glowTexture } from './map.js';
 import { makeAnt, makeCocoon, makeWallMound, builders, makeViewmodel, animateViewmodel, setXray, setAlpha } from './models.js';
 import {
-  MON_SPRINT, MISS_CD, LUNGE_CD, LUNGE_SPEED, LUNGE_TIME, LUNGE_LIFT, LUNGE_RECOVER, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME, BREAK_CD,
+  MON_SPRINT, monRun, MISS_CD, LUNGE_CD, LUNGE_SPEED, LUNGE_TIME, LUNGE_LIFT, LUNGE_RECOVER, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME, BREAK_CD,
   ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, ANT_COUNT, MONSTERS,
   BURY_TIME, MAX_BURIALS, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
@@ -271,7 +271,8 @@ export class Game {
     m.actReady = 0;
     m.bites = 0;
     m.lastBite = -99;
-    m.stamina = MON_SPRINT.stamina;
+    m.run = monRun(m.def); // v1.10 fôlego/velocidade de corrida próprios
+    m.stamina = m.run.stamina;
     m.slideVX = m.slideVZ = 0;
     m.sleepUntil = 0; // sem espera: acabou a abertura, ele já caça
     // monstro nasce longe (>= 26 m se possível), fora da vista, onde ele cabe
@@ -344,7 +345,7 @@ export class Game {
   makeEntity(kind, o) {
     return {
       kind, ...o, x: 0, z: 0, y: 0, yaw: 0, pitch: 0, vy: 0, air: false, lift: 0,
-      radius: ANT.radius, eye: ANT.eye, hp: 2, state: 'ok',
+      radius: ANT.radius, eye: ANT.eye, hp: ANT.hp, state: 'ok',
       stamina: ANT.stamina, exhausted: false, boostUntil: -1e9, safeUntil: -1e9, stuckUntil: -1e9, revealUntil: -1e9, shieldUntil: -1e9,
       atkReady: 0, recoverUntil: 0, atkT: -1, abilityReady: 3, camo: false, camoUntil: 0,
       dashT: 0, dashDur: 0.55, dashLift: 0.9, ability2Ready: 8, sprintUntil: -1e9, chargeUntil: -1e9, venomUntil: -1e9, armorUntil: -1e9, poisonUntil: -1e9, dazeUntil: -1e9, pullT: 0, stunUntil: -1e9, slowUntil: -1e9, item: null, tongueT: -1, tongueLen: 0, stepT: 0, speedNow: 0,
@@ -799,7 +800,7 @@ export class Game {
     }
     a.item = null;
     if (k === 'mel') {
-      if (a.state === 'hurt' && this.now >= a.poisonUntil) { a.state = 'ok'; a.hp = 2; a.heal = 0; }
+      if (a.state === 'hurt' && this.now >= a.poisonUntil) { a.state = 'ok'; a.hp = ANT.hp; a.heal = 0; }
       a.stamina = ANT.stamina;
       a.exhausted = false;
       if (a === this.local) { this.sfx.collect(); this.ui.toast('Melada: curada e com fôlego', 'good', 2); }
@@ -1729,7 +1730,7 @@ export class Game {
       return;
     }
     a.hp--;
-    if (m.type === 'louva' && (m.camo || m.camoStrike)) { a.hp--; m.camoStrike = false; this.ui.toast(a === this.local ? 'Emboscada do louva-a-deus!' : 'O louva-a-deus derrubou da camuflagem!', a === this.local ? 'bad' : ''); } // assinatura: golpe invisivel = derruba direto
+    if (m.type === 'louva' && (m.camo || m.camoStrike)) { a.hp = 0; m.camoStrike = false; this.ui.toast(a === this.local ? 'Emboscada do louva-a-deus!' : 'O louva-a-deus derrubou da camuflagem!', a === this.local ? 'bad' : ''); } // assinatura: golpe invisivel = derruba direto
     if (a === this.local && !this.reduceFx()) this.ui.flash();
     this.pts(m, 'bru', 200, 'Golpe certeiro');
     this.burst.emit(a.x, a.y + 0.4, a.z, settings.colorblind ? 0xff8c1a : 0xff4a2a, 36, 4, 3);
@@ -1747,7 +1748,7 @@ export class Game {
     a.stamina = Math.max(a.stamina, 1.5);
     a.exhausted = false;
     if (a.ctrl) { a.ctrl.flee = 4; a.ctrl.repath = 0; }
-    this.ui.toast(a === this.local ? 'Você foi ferida! Mais um golpe e você cai.' : `${a.name} foi ferida`, a === this.local ? 'bad' : '');
+    this.ui.toast(a === this.local ? (a.hp > 1 ? `Ferida! Mais ${a.hp} golpes e você cai.` : 'Ferida! Mais um golpe e você cai.') : `${a.name} foi ferida`, a === this.local ? 'bad' : '');
   }
 
   // perseguição rende pontos aos dois lados
@@ -1936,7 +1937,7 @@ export class Game {
   standUp(a, by, msg = null) {
     if (by && by !== a) { if (a.ctrl) this.bark(a, 'thanks'); else if (by.ctrl) this.bark(by, 'saved'); }
     a.state = 'hurt';
-    a.hp = 1;
+    a.hp = Math.ceil(ANT.hp / 2); // levantada: metade da vida
     a.rescue = 0;
     a.heal = 0;
     a.air = false;
@@ -1967,7 +1968,7 @@ export class Game {
       return;
     }
     a.state = 'ok';
-    a.hp = 2;
+    a.hp = ANT.hp;
     a.heal = 0;
     if (by && by !== a) this.pts(by, 'alt', 250, `Curou ${a.name}`);
     if (a === this.local || by === this.local) this.sfx.collect();
@@ -2095,7 +2096,7 @@ export class Game {
         t.shieldUntil = 0; // assinatura escorpiao: ferrao FURA o escudo pos-resgate
         this.damage(t, m);
         // ferrão: um segundo golpe na hora (escudo aguenta só o primeiro)
-        if (t.alive) { t.safeUntil = 0; this.damage(t, m); }
+        for (let i = 1; i < ANT.hp && t.alive && t.state !== 'carried' && t.state !== 'down'; i++) { t.safeUntil = 0; this.damage(t, m); }
         m.recoverUntil = this.now + 1.6;
       }
       m.abilityReady = this.now + cd;
@@ -2657,9 +2658,9 @@ export class Game {
       if (run) {
         e.stamina -= dt;
         if (e.stamina <= 0) { e.stamina = 0; e.exhausted = true; }
-        sp *= MON_SPRINT.mult;
+        sp *= e.run.mult;
       } else {
-        e.stamina = Math.min(MON_SPRINT.stamina, e.stamina + dt * MON_SPRINT.regen);
+        e.stamina = Math.min(e.run.stamina, e.stamina + dt * e.run.regen);
         if (e.stamina > 1.2) e.exhausted = false;
       }
       e.running = run;

@@ -1,6 +1,7 @@
 // Números do jogo num lugar só, pra facilitar o balanceamento.
 
 export const ANT = {
+  hp: 4,                 // v1.10: cai no 4º golpe (pedido do dono; era 2)
   walk: 3.4,
   sprint: 4.75,          // v1.3.0: fuga viável (era 4.6)
   stamina: 6.5,        // segundos de corrida (v1.3.0: era 5)
@@ -94,6 +95,8 @@ export const LUNGE_TIME = 0.38;      // duração do voo (~4,75 m)
 export const LUNGE_LIFT = 0.85;      // altura do arco do pulo
 export const LUNGE_RECOVER = 0.3;    // freio curto ao pousar/bater (já pode combar)
 export const MON_SPRINT = { mult: 1.22, stamina: 3.5, regen: 0.4 } // v1.3.0: era 1.3/4; // monstro correndo (Shift)
+// v1.10: cada monstro corre diferente (MONSTERS[x].run sobrescreve MON_SPRINT)
+export const monRun = (def) => ({ ...MON_SPRINT, ...(def && def.run) });
 export const PLAYER_MONSTER_SPEED = 1;   // sem bônus escondido para o monstro jogador
 export const TRACK_RANGE = 10;     // v1.3.0: era 12       // monstro vê pegadas das formigas até essa distância
 export const TRACK_TIME = 2.6;     // v1.3.0: era 3.5 — quebrar a vista apaga o rastro antes         // segundos até a pegada sumir
@@ -109,6 +112,7 @@ export const MONSTERS = {
     name: 'Aranha',
     tagline: 'Arma armadilhas de teia nos túneis.',
     speed: 3.8, eye: 1.05, radius: 0.5, range: 1.9,
+    run: { mult: 1.22, stamina: 3.5, regen: 0.4 }, trait: 'equilibrada', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Teia', cd: 7, desc: 'Teia no chão: quem pisar fica presa 4,5 s e revelada.' },
     ability2: { name: 'Vibração', cd: 36, desc: 'Sente os fios do formigueiro TODO: revela todas por 3 s.' },
     passive: { name: 'Tecelã', desc: 'Até 6 teias armadas. Ninguém escapa dos fios dela.' },
@@ -118,7 +122,8 @@ export const MONSTERS = {
     size: 3,
     name: 'Louva-a-deus',
     tagline: 'Some na escuridão e pula em cima da presa.',
-    speed: 3.7, eye: 1.5, radius: 0.45, range: 1.9,
+    speed: 3.5, eye: 1.5, radius: 0.45, range: 1.9,
+    run: { mult: 1.34, stamina: 2.0, regen: 0.45 }, trait: 'lento · bote curto e explosivo', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Camuflagem', cd: 14, desc: 'Some. O golpe saindo da camuflagem DERRUBA direto.' },
     ability2: { name: 'Emboscada', cd: 24, desc: 'Some na hora e a investida (pulo) fica pronta de novo imediatamente.' },
     passive: { name: 'Silencioso', desc: 'As formigas só ouvem o coração quando ele já está bem perto.' },
@@ -128,7 +133,8 @@ export const MONSTERS = {
     size: 3,
     name: 'Sapo',
     tagline: 'Lento, mas puxa de longe com a língua.',
-    speed: 3.5, eye: 1.15, radius: 0.5, range: 2.0,
+    speed: 3.45, eye: 1.15, radius: 0.5, range: 2.0,
+    run: { mult: 1.25, stamina: 5.5, regen: 0.5 }, trait: 'lento · aguenta correr muito', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Língua', cd: 16, desc: 'Língua de 13 m: puxa até a boca JÁ AGARRANDO.' },
     ability2: { name: 'Coaxar', cd: 26, desc: 'Coaxo que treme o túnel: formigas a até 8 m ficam lentas e reveladas por 2 s.' },
     passive: { name: 'Pele grossa', desc: 'Precisa de 11 mordidas (em vez de 8) para soltar quem carrega.' },
@@ -139,6 +145,7 @@ export const MONSTERS = {
     name: 'Grilo',
     tagline: 'Rápido e barulhento, pula em cima das presas.',
     speed: 4.0, eye: 0.95, radius: 0.45, range: 1.8,
+    run: { mult: 1.15, stamina: 2.4, regen: 0.4 }, trait: 'rápido · fôlego curto', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Salto', cd: 7, desc: 'Pulo enorme: o pouso é uma onda que empurra e atordoa em área.' },
     ability2: { name: 'Disparada', cd: 26, desc: 'Corre 35% mais rápido por 4 s.' },
     passive: { name: 'Antenas', desc: 'Sente formigas a até 4,5 m, mesmo atrás das paredes.' },
@@ -148,7 +155,8 @@ export const MONSTERS = {
     size: 1,
     name: 'Lacraia',
     tagline: 'Comprida e cheia de patas, atropela tudo pelo túnel.',
-    speed: 3.8, eye: 0.85, radius: 0.5, range: 1.9,
+    speed: 3.6, eye: 0.85, radius: 0.5, range: 1.9,
+    run: { mult: 1.28, stamina: 6.5, regen: 0.6 }, trait: 'maratonista · corre muito tempo', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Atropelo', cd: 11, desc: 'Dispara reto atravessando até parede de terra. Quem estiver no caminho, cai.' },
     ability2: { name: 'Veneno', cd: 30, desc: 'Por 8 s, quem ela ferir fica envenenada: revelada SEM PARAR e sem cura por 20 s.' },
     passive: { name: 'Muitas patas', desc: 'Quebra portas de folha e gravetos com metade dos golpes.' },
@@ -158,7 +166,8 @@ export const MONSTERS = {
     size: 2,
     name: 'Vespa',
     tagline: 'Voa baixo pelos túneis e ferroa de longe.',
-    speed: 4.1, eye: 1.5, radius: 0.45, range: 1.8,
+    speed: 4.15, eye: 1.5, radius: 0.45, range: 1.8,
+    run: { mult: 1.1, stamina: 2.0, regen: 0.35 }, trait: 'o mais rápido · quase sem fôlego', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Ferroada', cd: 9, desc: 'Dispara o ferrão até 7 m à frente.' },
     ability2: { name: 'Zumbido', cd: 30, desc: 'Zumbido que INVERTE os controles de quem estiver a até 10 m por 3 s.' },
     passive: { name: 'Voo', desc: 'Não gruda na seiva e não fica tonta com graveto.' },
@@ -168,7 +177,8 @@ export const MONSTERS = {
     size: 1,
     name: 'Escorpião',
     tagline: 'Blindado, com pinças e um ferrão que derruba de uma vez.',
-    speed: 3.5, eye: 0.8, radius: 0.55, range: 2.0,
+    speed: 3.4, eye: 0.8, radius: 0.55, range: 2.0,
+    run: { mult: 1.22, stamina: 4, regen: 0.4 }, trait: 'o mais lento · couraçado', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Ferrão', cd: 14, desc: 'Ferrão de 3,6 m que FURA o escudo: saudável cai na hora.' },
     ability2: { name: 'Couraça', cd: 30, desc: 'Por 7 s não fica tonto e as mordidas não contam.' },
     passive: { name: 'Pinças', desc: 'Mordidas não deixam ele mais lento enquanto carrega.' },
@@ -179,6 +189,7 @@ export const MONSTERS = {
     name: 'Formiga-leão',
     tagline: 'Cava funis de areia e espera no fundo.',
     speed: 3.6, eye: 0.75, radius: 0.5, range: 1.9,
+    run: { mult: 1.15, stamina: 3, regen: 0.4 }, trait: 'lento na caça · vive de armadilha', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Funil', cd: 8, desc: 'Funil que SUGA quem passa perto. Caiu, só sai martelando.' },
     ability2: { name: 'Areia', cd: 24, desc: 'Joga um leque de areia até 7 m à frente: quem leva fica tonta, lenta e revelada.' },
     passive: { name: 'Fundo do funil', desc: 'Sente quem está presa num funil, de qualquer distância. Até 4 funis.' },

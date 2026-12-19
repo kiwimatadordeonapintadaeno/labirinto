@@ -2,6 +2,7 @@
 // frenesi leve e ovo dourado pesado (precisa carregar e entregar; não é ovo grátis).
 import * as THREE from 'three';
 import { clamp } from './util.js';
+import { ANT } from './config.js';
 
 const FIRST = 70, EVERY = [60, 90];
 const distLabel = (d) => (d < 8 ? 'perto' : d < 20 ? 'longe' : 'muito longe');
@@ -167,7 +168,7 @@ export class MatchEvents {
       if (!a.alive || hyp(a, j) > 1.3 || Math.abs(a.y - j.y) > 1.2) continue;
       j.on = false;
       j.mesh.visible = false;
-      if (a.state === 'hurt') { a.state = 'ok'; a.hp = 2; a.heal = 0; }
+      if (a.state === 'hurt') { a.state = 'ok'; a.hp = ANT.hp; a.heal = 0; }
       a.stamina = Math.max(a.stamina, 5);
       a.exhausted = false;
       a.boostUntil = g.now + 10;

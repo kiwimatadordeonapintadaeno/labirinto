@@ -117,7 +117,7 @@ console.log(`escuridão: 1 até ${DARK_START}m -> ${DARK_ALPHA} em ${DARK_FULL}m
   const dt = 1 / 60;
   for (let t = 0; t < FUNGUS_REVIVE_TIME + 1 && L.state === 'down'; t += dt) { g.now += dt; g.step(L, inp, dt); }
   assert.equal(L.state, 'hurt', 'levantou nos cogumelos (ferida)');
-  assert.equal(L.hp, 1, 'vigor de ferida (1 golpe p/ cair de novo)');
+  assert.equal(L.hp, 2, 'levanta com metade da vida (2 de 4 golpes)');
   assert.ok(L.stamina >= 6, 'fôlego cheio ao levantar');
   assert.ok(L.shieldUntil > g.now, 'escudo pós-resgate aplicado');
   assert.ok(spot.cooldownUntil > g.now, 'tufo entra em descanso');
