@@ -63,8 +63,9 @@ export const ITEMS = {
   seiva: { name: 'Seiva grudenta', desc: 'deixa uma poça que gruda e atrasa o monstro', color: 0xd8e04a, weight: 2 },
   esporo: { name: 'Esporo luminoso', desc: 'clarão: o monstro perto e de frente fica tonto e solta quem carrega', color: 0x7affd8, weight: 2 },
   pa: { name: 'Pá de quitina', desc: 'cava saídas e desenterra 2x mais rápido (só carregar)', color: 0xc89a5a, weight: 0 },
+  vagalume: { name: 'Vagalume', desc: 'ilumina ao redor, mas ele te denuncia; usar solta', color: 0xc6ff5e, weight: 0 },
 };
-export const ITEM_COUNT = 11;   // espalhados pelo mapa (mais 2 pás garantidas)
+export const ITEM_COUNT = 11;   // total no mapa = ITEM_COUNT + 2, com 2 pás e 1 vagalume garantidos (v1.9.8)
 export const SAP_SLOW = 0.45;    // monstro na seiva anda a essa fração
 export const SAP_TIME = 4;
 export const SPORE_STUN = 2.2;

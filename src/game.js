@@ -34,6 +34,7 @@ import { NoiseRings } from './noise.js';
 import { LightSlots } from './lightslots.js';
 import { mergeStatic } from './batch.js';
 import { Feign } from './feign.js';
+import { Firefly } from './firefly.js';
 import { FungusBlink } from './fungusblink.js';
 import { proximityGain, PROXIMITY_MONSTER_GAIN, monsterStepGain } from './audio.js';
 import { watchedGaze, WatchedTracker } from './tension.js';
@@ -298,8 +299,9 @@ export class Game {
     this.makeEggs();
     this.events = new MatchEvents(this);
     // nº fixo de PointLights visíveis: trocar a contagem recompila tudo (~1 s travado)
-    // lanterna + luzes do mapa (cap por qualidade) + geleia + ovo de ouro + abertura
-    this.lightSlots = new LightSlots(this.scene, 1 + (settings.quality === 'low' ? 2 : settings.quality === 'high' ? 6 : 3) + 3);
+    // lanterna + luzes do mapa (cap por qualidade) + geleia + ovo de ouro + abertura + vagalume (v1.9.8)
+    this.lightSlots = new LightSlots(this.scene, 1 + (settings.quality === 'low' ? 2 : settings.quality === 'high' ? 6 : 3) + 3 + 1);
+    this.firefly = new Firefly(this); // v1.9.8: a luz nasce visível no makeItems, orçada acima
     // parâmetro balance é ignorado de propósito: sem bônus escondido de velocidade
     this.makeExits();
     this.makeHatch();
@@ -712,7 +714,7 @@ export class Game {
     const R = this.R, map = this.map;
     const pool = [];
     for (const [k, d] of Object.entries(ITEMS)) for (let i = 0; i < d.weight; i++) pool.push(k);
-    const kinds = ['pa', 'pa'];
+    const kinds = ['pa', 'pa', 'vagalume']; // v1.9.8: um vagalume por partida (weight 0, fora do sorteio)
     while (kinds.length < ITEM_COUNT + 2) kinds.push(pool[(R() * pool.length) | 0]);
     this.items = [];
     this.puddles = [];
@@ -736,7 +738,7 @@ export class Game {
     const d = ITEMS[kind];
     const g = new THREE.Group();
     g.position.set(x, y, z);
-    const mat = new THREE.MeshStandardMaterial({ color: d.color, emissive: d.color, emissiveIntensity: kind === 'esporo' ? 0.9 : 0.35, roughness: kind === 'mel' || kind === 'seiva' ? 0.15 : 0.8 });
+    const mat = new THREE.MeshStandardMaterial({ color: d.color, emissive: d.color, emissiveIntensity: kind === 'esporo' || kind === 'vagalume' ? 0.9 : 0.35, roughness: kind === 'mel' || kind === 'seiva' ? 0.15 : 0.8 });
     let m;
     if (kind === 'pedra') m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13), mat);
     else if (kind === 'pa') {
@@ -752,11 +754,14 @@ export class Game {
       if (kind === 'mel' || kind === 'seiva') m.scale.set(1, 1.25, 1);
     }
     m.position.y = 0.16;
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: d.color, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-    halo.scale.setScalar(0.7);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: d.color, transparent: true, opacity: kind === 'vagalume' ? 0.65 : 0.45, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    halo.scale.setScalar(kind === 'vagalume' ? 1.1 : 0.7);
     halo.position.y = 0.18;
     g.add(m, halo);
     this.scene.add(g);
+    // v1.9.8: só o spawn do nascimento da partida cria a luz (visível, orçada
+    // no LightSlots); soltar/trocar depois só move a mesma luz (firefly.js)
+    if (kind === 'vagalume') this.firefly?.birth(x, y, z);
     return { kind: 'item', type: kind, x, y, z, group: g, mesh: m };
   }
 
@@ -777,6 +782,7 @@ export class Game {
     this.scene.remove(it.group);
     a.item = it.type;
     if (old) this.items.push(this.spawnItem(old, a.x, a.y, a.z));
+    this.firefly?.update(); // v1.9.8: a luz pula pra portadora (ou fica no vagalume trocado)
     if (a === this.local) { this.sfx.pickup(); this.ui.toast(`${ITEMS[it.type].name}: ${ITEMS[it.type].desc}`, 'good', 3.5); }
   }
 
@@ -785,6 +791,13 @@ export class Game {
     if (!k) return;
     const m = this.monster;
     if (k === 'pa') { if (a === this.local) this.ui.toast('A pá funciona sozinha: cave uma saída ou desenterre alguém', '', 2.5); return; }
+    if (k === 'vagalume') { // v1.9.8: usar = soltar no chão, sem consumir; a luz fica onde soltou
+      a.item = null;
+      this.items.push(this.spawnItem('vagalume', a.x, a.y, a.z));
+      this.firefly?.update();
+      if (a === this.local) this.ui.toast('Vagalume solto: a luz fica aqui', '', 2);
+      return;
+    }
     a.item = null;
     if (k === 'mel') {
       if (a.state === 'hurt' && this.now >= a.poisonUntil) { a.state = 'ok'; a.hp = 2; a.heal = 0; }
@@ -2970,6 +2983,7 @@ export class Game {
       a.z = m.z + fwdZ(m.yaw) * (m.radius + 0.15);
       a.y = m.y + m.eye * 0.55;
     }
+    this.firefly?.update(); // v1.9.8: luz segue a portadora (até no casulo) ou fica no chão
     // seiva grudenta
     for (const p of [...this.puddles]) {
       if (this.now > p.until) { this.scene.remove(p.mesh); this.puddles.splice(this.puddles.indexOf(p), 1); continue; }
