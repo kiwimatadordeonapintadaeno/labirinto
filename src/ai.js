@@ -646,14 +646,18 @@ export class MonsterBot {
       // cuida das quinas). Antes exigia clear() estrito; perto de parede ele
       // seguia o caminho até o ponto da formiga, o caminho esgotava a ~0,5 m
       // dela e ele ficava parado virado para o lado, sem atacar nem encarar.
-      if (d < 6 && (clear || losNow) && g.now >= (this.pf.rawUntil || 0)) steer(m, inp, best.x, best.z, dt, 6);
+      // presa dentro de fresta/vertical: espera na boca (ponto alcançável),
+      // mesmo que o pathfinding ache um nó perto dela — ir direto na parede
+      // da fresta fazia o bot oscilar indo e voltando
+      const inCrack = d > 2.5 && g.map.antOnlyAt(best.x, best.y, best.z) && g.map.field(best.x, best.y + 0.45, best.z) < 0.45;
+      if (d < 6 && !inCrack && (clear || losNow) && g.now >= (this.pf.rawUntil || 0)) steer(m, inp, best.x, best.z, dt, 6);
       else {
         if (this.mode !== 'chase' || this.repath <= 0) {
           const again = this.mode === 'chase';
           this.mode = 'chase';
           this.repath = 0.35;
           this.pf.set(g, m, best, again);
-          if (this.pf.failed) {
+          if (this.pf.failed || inCrack) {
             // vê a formiga mas não cabe até ela: vai até o ponto alcançável mais
             // perto e fica encarando. O ponto é estável enquanto a presa não se
             // mexer muito (recalcular a cada 0,35 s podia alternar entre dois
@@ -668,7 +672,12 @@ export class MonsterBot {
           } else this.edge = null;
         }
         if (this.edge && hyp2(this.edge, m) < 1.2) face(m, inp, best, dt);
-        else if (!this.pf.follow(m, inp, dt, 6)) steer(m, inp, best.x, best.z, dt, 6);
+        // presa inalcançável (fresta/vertical): espera encarando no ponto
+        // alcançável; ir direto nela quando o caminho esgota fazia oscilar
+        else if (!this.pf.follow(m, inp, dt, 6)) {
+          if (this.edge) face(m, inp, best, dt);
+          else steer(m, inp, best.x, best.z, dt, 6);
+        }
       }
       const fa = Math.abs(angDiff(m.yaw, yawTo(best.x - m.x, best.z - m.z)));
       const canAct = g.now >= this.reactUntil;

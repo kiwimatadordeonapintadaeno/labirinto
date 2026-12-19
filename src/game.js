@@ -16,7 +16,7 @@ import {
   BURY_TIME, MAX_BURIALS, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
   ITEMS, ITEM_COUNT, SAP_SLOW, SAP_TIME, SPORE_STUN, HIDES, HIDE_REACH, SEARCH_MISS_CD, LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN,
-  EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, LAST_STAND_TIME, HATCH_REACH,
+  EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, HATCH_REACH,
   ATK_ANIM, ATK_BUFFER, HIT_SAFE, HIT_KNOCKBACK, DARK_START, DARK_FULL, DARK_ALPHA,
   FUNGUS_REVIVE_TIME, FUNGUS_REACH, FUNGUS_COOLDOWN,
 } from './config.js';
@@ -34,7 +34,7 @@ import { proximityGain, PROXIMITY_MONSTER_GAIN } from './audio.js';
 const SLIDE = { time: 0.55, cd: 2.4, mult: 1.65, cost: 0.8 }; // v1.3.0: slide de fuga melhor (era 0.5/3/1.55/1.0)
 const EGG_SLOW = 0.85;
 const HEAVY_EGG_SLOW = 0.68;
-const BOT_PROGRESS = 0.5; // v1.3.0: frestas/fôlego ajudaram as formigas; bot no objetivo mais devagar // bots progridem objetivos/resgates mais devagar que um humano
+const BOT_PROGRESS = 0.4; // v1.7.0: mais rotas verticais ajudaram as formigas; bot no objetivo mais devagar // v1.3.0: frestas/fôlego ajudaram as formigas; bot no objetivo mais devagar // bots progridem objetivos/resgates mais devagar que um humano
 const BOT_OBJECTIVE_MAX = 2; // no máx. 2 bots formiga em objetivo ao mesmo tempo
 const STEP = 1 / 60;
 import { clamp, fwdX, fwdZ, yawTo, angDiff, rng, canvas } from './util.js';
@@ -53,6 +53,42 @@ export function monsterDarkAlpha(d) {
   if (d >= DARK_FULL) return DARK_ALPHA;
   const u = (d - DARK_START) / (DARK_FULL - DARK_START);
   return 1 - (1 - DARK_ALPHA) * (u * u * (3 - 2 * u)); // smoothstep
+}
+
+// v1.7.0: câmera da formiga carregada vendo o ROSTO do monstro.
+// Antes a câmera ficava na boca e atravessava a cabeça (só se via o corpo).
+// Agora ela fica nas garras, à frente e abaixo do rosto, olhando para cima
+// para ele — offsets por espécie a partir da cabeça/olhos reais do modelo
+// (frente do modelo = -Z; face/cam em metros à frente do centro do monstro).
+export const CARRIED_FACE = {
+  aranha:   { faceDist: 0.47, faceH: 0.85, camDist: 1.18, camH: 0.34 }, // presas/olhos baixos
+  louva:    { faceDist: 0.50, faceH: 1.58, camDist: 1.08, camH: 0.82 }, // cabeça alta, foices
+  sapo:     { faceDist: 0.78, faceH: 1.05, camDist: 1.50, camH: 0.42 }, // bocão e olhos salientes
+  grilo:    { faceDist: 0.80, faceH: 0.72, camDist: 1.28, camH: 0.34 },
+  lacraia:  { faceDist: 1.02, faceH: 0.40, camDist: 1.68, camH: 0.16 }, // cabeça guia à frente
+  vespa:    { faceDist: 0.68, faceH: 1.30, camDist: 1.22, camH: 0.72 }, // flutua, mandíbulas
+  escorpiao:{ faceDist: 0.68, faceH: 0.54, camDist: 1.58, camH: 0.26 }, // entre as pinças
+};
+// pose testável: posição da câmera + ponto do rosto, com balanço do
+// transporte (cortado com reduzir efeitos) e olhar limitado do jogador
+// aplicado depois, na rotação. Jumpscare usa a mesma pose (advance>0 =
+// câmera mais longe, avançando até a pose de transporte: sem corte).
+export function carriedCameraPose(m, now = 0, reduceFx = false, advance = 0) {
+  const o = CARRIED_FACE[m.type] || CARRIED_FACE.aranha;
+  const fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
+  const rx = -fz, rz = fx; // direita do monstro
+  const sway = reduceFx ? 0 : Math.sin(now * 7) * 0.035;
+  const bobY = reduceFx ? 0 : Math.abs(Math.sin(now * 7)) * 0.03;
+  const camDist = o.camDist + advance;
+  return {
+    cam: {
+      x: m.x + fx * camDist + rx * sway,
+      y: m.y + o.camH + advance * 0.35 + bobY,
+      z: m.z + fz * camDist + rz * sway,
+    },
+    face: { x: m.x + fx * o.faceDist, y: m.y + o.faceH, z: m.z + fz * o.faceDist },
+    roll: reduceFx ? 0 : Math.sin(now * 7) * 0.045,
+  };
 }
 
 // v1.5.0: estágio visual de desgaste de folha/galho/pedra pelo HP restante
@@ -101,8 +137,6 @@ export class Game {
     this.objSlots = new Map(); // bot -> desde quando está em objetivo
     this.lastKnownEgg = null;
     this.over = false;
-    this.lastStand = null;     // última formiga: { ant, end } — 5:00 para sobreviver
-    this.lastStandWon = false;
     this.eggsTaken = 0;
     this.exitsPowered = false; // 4 ovos entregues: dá para cavar as saídas
     this.collapseEnd = null;   // hora em que o formigueiro desaba
@@ -313,7 +347,11 @@ export class Game {
     const map = this.map, R = this.R;
     // candidatos por andar: câmaras primeiro, depois entroncamentos e meio de túneis
     const byLevel = [[], [], []];
+    // câmaras de ovo primeiro (área aberta designada; único beco permitido)
+    for (const o of map.eggRooms || [])
+      byLevel[o.level].push({ x: o.x, y: o.f, z: o.z, r: o.r * 0.6, big: true, eggRoom: true });
     for (const o of map.rooms) {
+      if (o.eggRoom) continue;
       if (o.role === 'spawn' || o.role === 'exit' || o.kind === 'balcony') continue;
       byLevel[o.level].push({ x: o.x, y: o.f, z: o.z, r: o.kind === 'junc' ? 1 : o.r * 0.6, big: o.kind !== 'junc' });
     }
@@ -323,7 +361,7 @@ export class Game {
         const j = (R() * (i + 1)) | 0;
         [l[i], l[j]] = [l[j], l[i]];
       }
-      l.sort((a, b) => b.big - a.big);
+      l.sort((a, b) => (b.eggRoom - a.eggRoom) || (b.big - a.big));
     }
     const cands = [];
     for (let k = 0; byLevel.some((l) => l.length); k++) {
@@ -1500,6 +1538,8 @@ export class Game {
     m.carrying = a;
     m.bites = 0;
     a.state = 'carried';
+    a.carryLookYaw = 0; // olhar a partir do rosto do monstro (v1.7.0)
+    a.carryLookPitch = 0;
     a.rescue = 0;
     a.slideVX = a.slideVZ = 0;
     if (m.camo) this.endCamo(m);
@@ -1546,6 +1586,7 @@ export class Game {
     a.burials++;
     if (a.burials >= MAX_BURIALS) return this.eliminate(a, `${a.name} foi enterrada pela ${a.burials}ª vez e não voltou.`);
     a.state = 'buried';
+    a.carryLookYaw = a.carryLookPitch = 0;
     a.spot = s;
     a.buryT = BURY_TIME;
     a.rescue = 0;
@@ -2018,6 +2059,15 @@ export class Game {
   }
 
   step(e, inp, dt) {
+    if (e.kind === 'ant' && e.state === 'carried') {
+      // carregada: não anda nem se solta, mas pode olhar ao redor do rosto
+      // do monstro com limites (±37° lado, ±26° cima/baixo) — sem enjoo
+      e.carryLookYaw = clamp((e.carryLookYaw || 0) + inp.dyaw, -0.65, 0.65);
+      e.carryLookPitch = clamp((e.carryLookPitch || 0) + inp.dpitch, -0.45, 0.45);
+      e.speedNow = 0;
+      e.running = false;
+      return;
+    }
     const u = e.unstickTo;
     if (u) {
       // desliza suave até o caminho livre
@@ -2322,6 +2372,8 @@ export class Game {
     m.atkReady = this.now + 0.5;
     this.place(a, m.x + fwdX(m.yaw) * 0.8, m.y, m.z + fwdZ(m.yaw) * 0.8);
     a.state = 'down';
+    a.carryLookYaw = a.carryLookPitch = 0;
+    a.yaw = m.yaw + Math.PI; // continua olhando para o monstro: sem pop
     a.rescue = 0;
     if (m === this.local) this.ui.toast(`Você largou ${a.name}`);
   }
@@ -2335,6 +2387,7 @@ export class Game {
     m.actReady = this.now + 2;
     this.place(a, m.x + fwdX(m.yaw) * 0.8, m.y, m.z + fwdZ(m.yaw) * 0.8);
     a.yaw = m.yaw + Math.PI;
+    a.carryLookYaw = a.carryLookPitch = 0;
     this.standUp(a, null);
   }
 
@@ -2481,32 +2534,16 @@ export class Game {
         break;
       }
     this.updateEndgame(dt);
-    // última formiga: sobrou só uma em jogo e alguma já foi eliminada ->
-    // o jogo não acaba; ela tem 5:00 para sobreviver (o desabamento é cancelado)
-    if (!this.over && !this.lastStand) {
-      const left = this.ants.filter((a) => a.inGame);
-      if (left.length === 1 && left[0].alive && this.ants.some((a) => a.state === 'caught')) {
-        this.lastStand = { ant: left[0], end: this.now + LAST_STAND_TIME };
-        this.collapseEnd = Infinity;
-        this.juice.banner('ÚLTIMA FORMIGA', settings.colorblind ? '#ff8c1a' : '#ff5a4a', this.role === 'monster' ? 'pegue ela em 5:00 ou você perde' : 'sobreviva 5:00 e o monstro perde');
-        this.sfx.lungeWarn?.();
-        this.caption('[última formiga: 5 minutos para sobreviver]');
-      }
-    }
-    // fim sem travar: maioria escapada, ninguém mais pode ser salvo, ou a última sobreviveu ao timer
+    // fim sem travar: maioria decidida (escapadas ou capturadas) ou ninguém mais pode ser salvo
     if (!this.over) {
       const eg = this.escapeGoal();
-      const ls = this.lastStand;
+      const decided = eg.escaped >= eg.need || eg.caught >= eg.need;
       const nobodyLeft = !this.ants.some((a) => a.alive || a.state === 'down' || a.state === 'carried' || a.state === 'buried');
       const allDown = this.allAntsDown();
-      // a última escapou pela escotilha ou aguentou o tempo todo: o monstro perde
-      const survived = !!ls && (ls.ant.state === 'escaped' || (this.now >= ls.end && ls.ant.alive));
-      if (eg.escaped >= eg.need || survived || nobodyLeft || allDown) {
+      if (decided || nobodyLeft || allDown) {
         this.over = true;
-        this.lastStandWon = survived;
-        const antsWin = eg.escaped >= eg.need || survived;
         const allFallen = allDown && this.ants.filter((a) => a.inGame).every((a) => a.state === 'down');
-        this.juice.banner(eg.escaped >= eg.need ? 'MAIORIA ESCAPOU!' : survived ? 'A ÚLTIMA SOBREVIVEU!' : allFallen ? 'TODAS AS FORMIGAS CAÍRAM' : allDown ? 'NINGUÉM DE PÉ PARA RESGATAR' : 'O PREDADOR VENCEU', settings.colorblind ? '#2a7fff' : antsWin ? '#58ffc8' : '#ff5a4a', survived ? 'o monstro não pegou a última formiga a tempo' : `${eg.escaped} escaparam · ${eg.caught} capturadas`);
+        this.juice.banner(eg.escaped >= eg.need ? 'MAIORIA ESCAPOU!' : allFallen ? 'TODAS AS FORMIGAS CAÍRAM' : allDown ? 'NINGUÉM DE PÉ PARA RESGATAR' : 'O PREDADOR VENCEU', settings.colorblind ? '#2a7fff' : eg.escaped >= eg.need ? '#58ffc8' : '#ff5a4a', `${eg.escaped} escaparam · ${eg.caught} capturadas`);
         setTimeout(() => this.onEnd(this.results()), 2200);
       }
     }
@@ -2547,7 +2584,7 @@ export class Game {
 
   results() {
     const { escaped, caught, need } = this.escapeGoal();
-    return { points: this.juice.total, cats: this.juice.summary(), escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= need || !!this.lastStandWon, lastStand: !!this.lastStandWon, role: this.role, monster: this.monster.def.name, you: this.local.state };
+    return { points: this.juice.total, cats: this.juice.summary(), escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= need, role: this.role, monster: this.monster.def.name, you: this.local.state };
   }
 
   // marcadores na tela (nome + tempo) para quem precisa de ajuda / onde enterrar
@@ -2865,22 +2902,31 @@ export class Game {
     const fast = !this.reduceFx() && v === this.local && v.inGame ? (v.slideT > 0 ? 8 : v.running && v.speedNow > 2 ? 4 : 0) : 0;
     const fov = cam.fov + (this.baseFov + fast - cam.fov) * Math.min(1, dt * 6);
     if (Math.abs(fov - cam.fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
-    if (this.scareUntil > this.now && v === this.local) {
-      // cara a cara: o monstro avança na câmera nos primeiros 0,35 s e fica
+    // v1.7.0: carregada (e jumpscare) — câmera nas garras olhando o ROSTO
+    // do monstro, por espécie, sem atravessar a cabeça. O jumpscare avança
+    // até a pose de transporte nos primeiros 0,35 s: transição contínua,
+    // sem corte, e o rosto continua enquadrado durante todo o transporte.
+    const scareOn = this.scareUntil > this.now && v === this.local;
+    if (v === this.local && (v.state === 'carried' || scareOn)) {
       const m = this.monster, dur = this.scareDur || 0.75;
-      const el = dur - (this.scareUntil - this.now), k = (this.scareUntil - this.now) / dur;
-      const dist = m.radius + 0.95 - 0.5 * Math.min(1, el / 0.35);
-      const sh = this.reduceFx() ? 0 : 0.08;
-      const hx = m.x + fwdX(m.yaw) * dist, hz = m.z + fwdZ(m.yaw) * dist;
-      cam.position.set(hx + (Math.random() - 0.5) * sh, m.y + m.eye * 0.8 + (Math.random() - 0.5) * sh, hz);
-      cam.lookAt(m.x, m.y + m.eye * 0.75, m.z);
-      if (!this.reduceFx()) cam.rotation.z += Math.sin(this.now * 50) * 0.06 * k;
+      const el = scareOn ? dur - (this.scareUntil - this.now) : 1;
+      const advance = scareOn ? 0.55 * (1 - Math.min(1, el / 0.35)) : 0;
+      const pose = carriedCameraPose(m, this.now, this.reduceFx(), advance);
+      const sh = scareOn && !this.reduceFx() ? 0.05 * Math.max(0, 1 - el / dur) : 0;
+      cam.position.set(
+        pose.cam.x + (Math.random() - 0.5) * sh,
+        pose.cam.y + (Math.random() - 0.5) * sh,
+        pose.cam.z + (Math.random() - 0.5) * sh,
+      );
+      cam.lookAt(pose.face.x, pose.face.y, pose.face.z);
+      if (v.state === 'carried') {
+        cam.rotateY(v.carryLookYaw || 0);
+        cam.rotateX(v.carryLookPitch || 0);
+      }
+      cam.rotation.z += pose.roll + (scareOn && !this.reduceFx() ? Math.sin(this.now * 50) * 0.05 * Math.max(0, 1 - el / dur) : 0);
       m.model.root.visible = true;
     }
-    // carregada: a câmera balança nas garras enquanto é levada
-    if (v === this.local && v.state === 'carried' && !this.reduceFx() && !(this.scareUntil > this.now))
-      cam.rotation.z += Math.sin(this.now * 7) * 0.045;
-    const showVm = v === this.local && (v.kind === 'monster' || (v.alive && !v.hidden));
+    const showVm = v === this.local && v.state !== 'carried' && (v.kind === 'monster' || (v.alive && !v.hidden));
     this.viewmodel.visible = showVm;
     if (!this.vmEgg) {
       this.vmEgg = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshLambertMaterial({ color: 0xf4ecd6, emissive: 0x5a4c2a, flatShading: true }));

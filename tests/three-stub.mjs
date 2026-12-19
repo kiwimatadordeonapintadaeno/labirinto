@@ -7,7 +7,7 @@ class Stub {
     const vec = () => { const v = { x: 0, y: 0, z: 0 }; for (const m of ['set','copy','add','sub','multiplyScalar','normalize','lerp','setLength']) v[m] = () => v; v.length = () => 1; v.distanceTo = () => 0; return v; };
     this.position = vec();
     this.rotation = vec(); this.rotation.order = 'XYZ';
-    const sc = function () { return sc; }; sc.x = 1; sc.y = 1; sc.z = 1; sc.set = () => {}; sc.setScalar = () => {}; this.scale = sc;
+    const sc = function () { return sc; }; sc.x = 1; sc.y = 1; sc.z = 1; sc.set = () => sc; sc.setScalar = () => sc; sc.multiply = () => sc; this.scale = sc;
     this.userData = {};
     this.matrix = { clone: () => ({ elements: new Array(16).fill(0) }), elements: new Array(16).fill(0), copy() {}, makeRotationY() { return this; } };
     this.quaternion = new Proxy({ x: 0, y: 0, z: 0, w: 1 }, { get: (q, p) => p in q ? q[p] : () => q });

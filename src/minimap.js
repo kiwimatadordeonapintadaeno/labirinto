@@ -32,14 +32,16 @@ export class Minimap {
       const L = levelOf(n.y);
       const off = n.y - LEVELS[L];
       const ramp = Math.abs(off) > 1.2 && n.mon;
+      // vertical só-de-formiga: violeta, como a boca no mundo
+      const vert = !!n.vertical;
       // túneis na cor da região (bioma): ajuda a saber onde está
       const th = map.themeAt ? map.themeAt(n.x, n.y, n.z) : null;
       const tc = th?.mapColor || '#a07a52';
-      const col = ramp ? '#f1e6d4' : n.mon ? tc : '#3fd8e8';
+      const col = vert ? '#b18cff' : ramp ? '#f1e6d4' : n.mon ? tc : '#3fd8e8';
       ctxs[L].fillStyle = col;
       ctxs[L].fillRect(n.cx, n.cz, 1, 1);
-      // rampa aparece nos dois andares que ela liga
-      if (ramp) {
+      // rampa/vertical aparece nos dois andares que ela liga
+      if (ramp || vert) {
         const L2 = off > 0 ? L + 1 : L - 1;
         if (L2 >= 0 && L2 < 3) {
           ctxs[L2].fillStyle = col;

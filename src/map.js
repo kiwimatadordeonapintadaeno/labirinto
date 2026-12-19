@@ -120,6 +120,8 @@ export class AntMap {
     this.makeNoise();
 
     const rooms = (this.rooms = []);
+    this.roomLinks = []; // ligações físicas entre áreas (túneis/rampas): base da regra "sem beco"
+    this.eggRooms = [];
     const inBounds = (x, z, r) => x > r + 2.5 && z > r + 2.5 && x < SIZE - r - 2.5 && z < SIZE - r - 2.5;
 
     // salão alto (andar de baixo até o meio)
@@ -203,16 +205,41 @@ export class AntMap {
     this.tunnelMids = [];
     for (const [a, b] of edges) this.carveTunnel(a, b, R);
 
-    // rampas entre andares
+    // rampas entre andares (v1.7.0: muitas e espalhadas — antes o sorteio
+    // cego quase sempre entregava só 1 por par de andares e o jogador se
+    // perdia procurando subida; agora enumera pares, pontua por distância
+    // ideal/espalhamento e tenta vários desvios por par. Alvo 6 por par.)
     this.ramps = [];
     for (let L = 0; L < 2; L++) {
-      const want = L === 0 ? 3 : 3;
-      for (let t = 0, n = 0; n < want && t < 400; t++) {
-        const A = rooms.filter((o) => o.level === L && o.kind !== 'balcony');
-        const B = rooms.filter((o) => o.level === L + 1 && o.kind !== 'balcony');
-        const a = L === 0 && n === 0 && t < 80 ? hall : A[(R() * A.length) | 0];
-        const b = B[(R() * B.length) | 0];
-        if (this.tryRamp(a, b, R)) n++;
+      const A = rooms.filter((o) => o.level === L && o.kind !== 'balcony');
+      const B = rooms.filter((o) => o.level === L + 1 && o.kind !== 'balcony');
+      const pairs = [];
+      for (const a of A) for (const b of B) {
+        const d = d2(a, b);
+        if (d < 8.5 || d > 30) continue;
+        pairs.push({ a, b, d, score: R() * 9 - Math.abs(d - 17) * 0.22 + (a === hall ? 2.5 : 0) });
+      }
+      pairs.sort((p, q) => q.score - p.score);
+      const usedPair = new Set(), endUse = new Map();
+      let n = 0;
+      for (const spacing of [8, 6.5, 5, 3.5, 2.5]) {
+        for (const p of pairs) {
+          if (n >= 5) break;
+          const key = rooms.indexOf(p.a) + '-' + rooms.indexOf(p.b);
+          if (usedPair.has(key)) continue;
+          if (spacing >= 6.5 && ((endUse.get(p.a) || 0) >= 2 || (endUse.get(p.b) || 0) >= 2)) continue;
+          for (let t = 0; t < 10 && n < 5; t++) {
+            let off = (R() - 0.5) * p.d * 0.7;
+            if (this.tryRamp(p.a, p.b, R, false, { off, spacing })) {
+              usedPair.add(key);
+              endUse.set(p.a, (endUse.get(p.a) || 0) + 1);
+              endUse.set(p.b, (endUse.get(p.b) || 0) + 1);
+              n++;
+              break;
+            }
+          }
+        }
+        if (n >= 5) break;
       }
     }
 
@@ -265,6 +292,16 @@ export class AntMap {
     shuffle(free, R);
     ['fungo', 'agua', 'raizes', 'bercario', 'folhas', 'carcaca'].forEach((k, i) => free[i] && (free[i].landmark = k));
     this.landmarks = rooms.filter((o) => o.landmark);
+    // câmaras de ovo (v1.7.0): 2 por andar, área aberta onde os ovos nascem
+    // preferencialmente. São o ÚNICO beco permitido pela regra do Mateus —
+    // todo o resto ganha segunda ligação logo abaixo.
+    this.eggRooms = [];
+    for (let L = 0; L < 3; L++) {
+      const cand = big.filter((o) => o.level === L && !o.role && o !== hall)
+        .sort((a, b) => ((b.landmark === 'bercario') - (a.landmark === 'bercario')) || (R() - 0.5));
+      for (const o of cand.slice(0, 2)) { o.eggRoom = true; this.eggRooms.push(o); }
+    }
+    this.closeRoomLoops(R);
     this.addSolids(R);
 
     // garantir que tudo se liga (para o monstro, que é o maior)
@@ -313,9 +350,14 @@ export class AntMap {
     this.monCls = 2;
     this.finalize();
     this.buildNav();
+    // bolsões de grade sem saída (pontas de geometria) ganham ligação de volta
+    this.closePocketLoops(R);
 
-    // atalhos estreitos onde só formiga cabe
+    // atalhos estreitos onde só formiga cabe (+ verticais só-de-formiga)
     this.makeShortcuts(R);
+    this.repairRampFloors();
+    // regra "sem beco" no mapa final, já com frestas/verticais
+    this.cleanupDeadEnds(R);
     // ninguém pode nascer longe de tudo
     this.reach = this.flood(this.nearestNode(this.spawnRoom.x, this.spawnRoom.f, this.spawnRoom.z, 'mon'), true);
     this.makeSpawnPoints(R);
@@ -380,6 +422,7 @@ export class AntMap {
 
   // túnel curvo no mesmo andar (chão quase plano, com pequenas ondulações)
   carveTunnel(a, b, R, straight = false, extra = 0) {
+    if (this.roomLinks && a.kind && b.kind) this.roomLinks.push({ a, b, kind: 'tunnel' });
     const len = d2(a, b);
     const px = -(b.z - a.z) / len, pz = (b.x - a.x) / len;
     const off = straight ? 0 : (R() - 0.5) * len * 0.5;
@@ -410,14 +453,13 @@ export class AntMap {
   }
 
   // rampa entre andares: só aceita se passar por terra firme (sem furar outros túneis)
-  tryRamp(a, b, R, force = false) {
+  tryRamp(a, b, R, force = false, opts = {}) {
     if (!a || !b || a === b) return false;
     const dxz = d2(a, b);
-    if (dxz < 9 || dxz > 26) return false;
+    if (dxz < 8.5 || dxz > 30) return false;
     const len = dxz;
     const px = -(b.z - a.z) / len, pz = (b.x - a.x) / len;
-    let off = (R() - 0.5) * len * 0.8;
-    if (Math.abs(off) < len * 0.2) off = Math.sign(off || 1) * len * 0.25;
+    let off = opts.off ?? (R() - 0.5) * len * 0.7;
     const mx = clamp((a.x + b.x) / 2 + px * off, 5, SIZE - 5), mz = clamp((a.z + b.z) / 2 + pz * off, 5, SIZE - 5);
     const pts = [];
     const steps = Math.ceil(len * 1.5 / 0.8);
@@ -425,31 +467,361 @@ export class AntMap {
     for (let s = 0; s <= steps; s++) {
       const t = s / steps, u = 1 - t;
       // boca alargada nas pontas: entrar na rampa fora do centro não pode travar
-      const flare = Math.max(0, 1 - Math.min(t, 1 - t) / 0.18) * 0.32;
-      const p = { x: u * u * a.x + 2 * u * t * mx + t * t * b.x, z: u * u * a.z + 2 * u * t * mz + t * t * b.z, r: TR + 0.02 + flare };
+      const flare = Math.max(0, 1 - Math.min(t, 1 - t) / 0.18) * 0.45;
+      const p = { x: u * u * a.x + 2 * u * t * mx + t * t * b.x, z: u * u * a.z + 2 * u * t * mz + t * t * b.z, r: TR + 0.25 + flare };
       if (pts.length) plen += d2(p, pts[pts.length - 1]);
       pts.push(p);
     }
     // altura: plana até sair das câmaras, subida constante no meio
     const s0 = a.r * 0.95 + 0.8, s1 = plen - (b.r * 0.95 + 0.8), run = s1 - s0;
-    if (run < 4 || Math.abs(b.f - a.f) / run > 0.45) return false;
+    if (run < 4 || Math.abs(b.f - a.f) / run > 0.42) return false;
     let acc = 0;
     for (let s = 0; s < pts.length; s++) {
       if (s) acc += d2(pts[s], pts[s - 1]);
       const t = clamp((acc - s0) / run, 0, 1);
       pts[s].f = a.f + (b.f - a.f) * t;
     }
-    if (!force) {
+    {
+      // terra firme no meio (não furar outro túnel), tolerando encostar de
+      // leve: a regra antiga rejeitava quase toda rampa e sobrava 1 por par.
+      // Vazio sob o piso (centro e laterais) = buraco: o monstro grande cai
+      // no túnel de baixo no meio da descida — vale até para rampa forçada.
+      let open = 0;
       for (let s = Math.floor(pts.length * 0.22); s < pts.length * 0.78; s++) {
-        const p = pts[s];
-        if (this.baseAt(p.x, p.f + 1, p.z) > -1.6) return false;
+        const p = pts[s], v = this.baseAt(p.x, p.f + 1, p.z);
+        if (v > 0.35) return false;
+        if (v > -1.6 && ++open > 2) return false;
+        const q = pts[Math.min(s + 1, pts.length - 1)];
+        const dl = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+        const nx = -(q.z - p.z) / dl, nz = (q.x - p.x) / dl;
+        for (const side of [0, 1, -1])
+          if (this.baseAt(p.x + nx * side, p.f - 0.8, p.z + nz * side) > -0.8) return false;
       }
-      if (this.ramps.some((r) => d2(r.mid, pts[pts.length >> 1]) < 7)) return false;
+      if (!force && this.ramps.some((r) => d2(r.mid, pts[pts.length >> 1]) < (opts.spacing ?? 7))) return false;
     }
     this.carvePath(this.base, pts);
     const m = pts[pts.length >> 1];
     this.ramps.push({ mid: { x: m.x, y: m.f, z: m.z }, a, b, pts });
+    if (this.roomLinks) this.roomLinks.push({ a, b, kind: 'ramp' });
     return true;
+  }
+
+  // grau de cada área no grafo físico (ligações únicas entre áreas)
+  roomDegrees() {
+    const deg = new Map(this.rooms.map((o) => [o, 0]));
+    const seen = new Set();
+    for (const { a, b } of this.roomLinks || []) {
+      const key = [this.rooms.indexOf(a), this.rooms.indexOf(b)].sort((x, y) => x - y).join('-');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      deg.set(a, (deg.get(a) || 0) + 1);
+      deg.set(b, (deg.get(b) || 0) + 1);
+    }
+    return deg;
+  }
+
+  // v1.7.0, regra do Mateus: NÃO pode ter espaço sem saída — só câmara de
+  // ovo pode ser beco (área aberta no final). Toda área (câmara, entronca-
+  // mento, sacada, spawn, rainha/salão, saídas, escotilha, monstro) ganha
+  // pelo menos 2 ligações físicas: todo caminho leva a outro caminho.
+  closeRoomLoops(R) {
+    const linked = (a, b) => (this.roomLinks || []).some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a));
+    const failed = new Set();
+    for (let guard = 0; guard < 80; guard++) {
+      const deg = this.roomDegrees();
+      const dead = this.rooms.filter((o) => !o.eggRoom && (deg.get(o) || 0) < 2 && !failed.has(o));
+      if (!dead.length) return;
+      const o = dead[0];
+      const cands = this.rooms.filter((p) => p !== o && !linked(o, p))
+        .sort((p, q) => {
+          const score = (x) => (x.level === o.level ? 0 : Math.abs(x.level - o.level) === 1 ? 14 : 60) + d2(o, x) + R() * 3;
+          return score(p) - score(q);
+        });
+      let done = false;
+      for (const p of cands) {
+        if (p.level === o.level) {
+          // sacada não pode furar o salão: o miolo do túnel contorna por fora
+          // (a ponta da sacada já nasce na borda do salão, não conta)
+          if ((o.kind === 'balcony' || p.kind === 'balcony') &&
+            [0.2, 0.35, 0.5, 0.65, 0.8].some((t) => Math.hypot(o.x + (p.x - o.x) * t - this.hall.x, o.z + (p.z - o.z) * t - this.hall.z) < this.hall.r + 0.7)) continue;
+          this.carveTunnel(o, p, R, d2(o, p) > 24);
+          done = true;
+          break;
+        }
+        if (Math.abs(p.level - o.level) === 1 && this.tryRamp(o, p, R, false, { spacing: 3.5 })) { done = true; break; }
+      }
+      if (!done && o.kind === 'balcony') {
+        // sacada cercada pelo salão: desce uma vertical estreita até o
+        // chão do salão (formiga sobe/desce; monstro pode pular de volta)
+        const hall = this.hall;
+        const dx = hall.x - o.x, dz = hall.z - o.z, l = Math.hypot(dx, dz) || 1;
+        const tx = o.x + (dx / l) * 3.2, tz = o.z + (dz / l) * 3.2;
+        const pts = [], steps = 16;
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps;
+          pts.push({ x: o.x + (tx - o.x) * t, z: o.z + (tz - o.z) * t, f: o.f + (hall.f - o.f) * t - 0.05, r: CRACK_R + 0.25 * Math.max(0, 1 - Math.min(t, 1 - t) / 0.25) });
+        }
+        this.carvePath(this.narrowBase, pts);
+        this.roomLinks.push({ a: o, b: hall, kind: 'antVertical' });
+        done = true;
+      }
+      if (!done) failed.add(o); // tenta a próxima área; não trava a geração
+    }
+  }
+
+  // ramos sem saída de um grafo de nós: poda de folhas iterativa — o que
+  // sobra podado é caminho que só tem entrada (beco). Clusters ligados.
+  deadEndBranches(pred) {
+    const nodes = this.nodes.filter(pred);
+    const set = new Set(nodes.map((n) => n.i));
+    const deg = new Map(nodes.map((n) => [n.i, n.nb.filter((j) => set.has(j)).length]));
+    const queue = nodes.filter((n) => deg.get(n.i) <= 1).map((n) => n.i);
+    const removed = new Set();
+    while (queue.length) {
+      const i = queue.pop();
+      if (removed.has(i)) continue;
+      removed.add(i);
+      for (const j of this.nodes[i].nb)
+        if (set.has(j) && !removed.has(j)) {
+          deg.set(j, deg.get(j) - 1);
+          if (deg.get(j) <= 1) queue.push(j);
+        }
+    }
+    const seen = new Set(), clusters = [];
+    for (const i of removed) {
+      if (seen.has(i)) continue;
+      const st = [i], c = [];
+      seen.add(i);
+      while (st.length) {
+        const n = this.nodes[st.pop()];
+        c.push(n);
+        for (const j of n.nb) if (removed.has(j) && !seen.has(j)) { seen.add(j); st.push(j); }
+      }
+      clusters.push(c);
+    }
+    return { clusters, core: set.size ? new Set([...set].filter((i) => !removed.has(i))) : new Set() };
+  }
+
+  // nó isento da regra: dentro de câmara de ovo (beco permitido) ou na
+  // chaminé de saída (destino: a superfície)
+  deadEndExempt(n) {
+    if (n.y > LEVELS[2] + 1.2) return true;
+    return (this.eggRooms || []).some((o) => Math.abs(n.y - o.f) < 1.6 && Math.hypot(n.x - o.x, n.z - o.z) < o.r + 0.6);
+  }
+
+  // relatório testável de becos: áreas com <2 ligações (fora ovo) + ramos
+  // podados nos grafos da formiga e do monstro grande (fora ovo/chaminé)
+  deadEndReport() {
+    const deg = this.roomDegrees();
+    const rooms = this.rooms.filter((o) => !o.eggRoom && (deg.get(o) || 0) < 2);
+    // beco = ramo ALCANÇÁVEL a partir do núcleo (ligado a ele) cuja ponta
+    // não é câmara de ovo/chaminé. Nó isolado de grade (sem vizinho) não é
+    // caminho nem espaço: é artefato de amostragem dentro da rocha/fresta,
+    // removido da navegação em pruneIsolatedNodes().
+    const branch = (pred) => {
+      const { clusters, core } = this.deadEndBranches(pred);
+      const set = new Set(this.nodes.filter(pred).map((n) => n.i));
+      return clusters.filter((c) => {
+        if (!c.some((n) => n.nb.some((j) => core.has(j)))) return false;
+        const tips = c.filter((n) => n.nb.filter((j) => set.has(j)).length <= 1);
+        return !tips.length || !tips.every((n) => this.deadEndExempt(n));
+      });
+    };
+    return {
+      rooms,
+      ant: branch((n) => n.ant),
+      monster: branch((n) => (n.sz ?? 0) >= 3 && !n.narrow),
+    };
+  }
+
+  // remove nós de grade sem nenhum vizinho (artefatos dentro da rocha)
+  pruneIsolatedNodes() {
+    this.pruneNodes(new Set(this.nodes.filter((n) => n.nb.length === 0).map((n) => n.i)));
+  }
+
+  pruneNodes(drop) {
+    if (!drop.size) return;
+    const keep = this.nodes.filter((n) => !drop.has(n.i));
+    const remap = new Map(keep.map((n, i) => [n.i, i]));
+    for (const n of keep) {
+      n.nb = n.nb.filter((j) => remap.has(j)).map((j) => remap.get(j));
+      n.i = remap.get(n.i);
+    }
+    this.nodes = keep;
+    this.cols = Array.from({ length: SIZE * SIZE }, () => []);
+    for (const n of keep) this.cols[n.cz * SIZE + n.cx].push(n);
+    for (const sc of this.shortcuts || []) if (sc.chain) sc.chain = sc.chain.filter((i) => remap.has(i)).map((i) => remap.get(i));
+  }
+
+  // fechamento final de becos depois das frestas/verticais: bolsão pequeno
+  // de geometria é selado (deixa de ser espaço), ramo grande ganha ligação
+  // de volta. Revalida as passagens estreitas após cada rodada.
+  cleanupDeadEnds(R) {
+    for (let round = 0; round < 10; round++) {
+      const rep = this.deadEndReport();
+      const clusters = [
+        ...rep.monster.map((c) => ({ c, monster: true })),
+        ...rep.ant.map((c) => ({ c, monster: false })),
+      ];
+      if (!clusters.length) break;
+      const sealed = new Set();
+      const scPts = [...(this.shortcuts || []).flatMap((sc) => sc.pts.filter((_, i) => i % 2 === 0)), ...(this.ramps || []).flatMap((r) => r.pts.filter((_, i) => i % 2 === 0))];
+      const prune = new Set();
+      for (const { c, monster } of clusters) {
+        // bolsão colado numa fresta/vertical: selar quebraria a passagem;
+        // poda os nós da navegação (alcova de grade, não é caminho)
+        if (c.length < 6 && c.some((n) => scPts.some((p) => Math.abs(p.f - n.y) < 1.4 && (p.x - n.x) ** 2 + (p.z - n.z) ** 2 < 2.6))) {
+          for (const n of c) if (!n.chain) prune.add(n.i);
+          continue;
+        }
+        const tip = c[c.length - 1];
+        const key = Math.round(tip.x) + ':' + Math.round(tip.y) + ':' + Math.round(tip.z);
+        if (sealed.has(key)) continue;
+        sealed.add(key);
+        if (c.length >= 6) {
+          // ramo de verdade: liga a ponta de volta ao núcleo
+          const pred = monster ? (n) => (n.sz ?? 0) >= 3 && !n.narrow : (n) => n.ant;
+          const { core } = this.deadEndBranches(pred);
+          const target = [...core].map((i) => this.nodes[i])
+            .filter((m) => Math.abs(m.y - tip.y) < 1.3)
+            .sort((p, q) => Math.hypot(p.x - tip.x, p.z - tip.z) - Math.hypot(q.x - tip.x, q.z - tip.z))
+            .find((m) => Math.hypot(m.x - tip.x, m.z - tip.z) > 2.6);
+          if (target) { this.carvePocketLoop(tip, target, monster, R); continue; }
+        }
+        const r = monster ? 0.55 : 0.38;
+        this.solids.push({ ax: tip.x, ay: tip.y + 0.35, az: tip.z, bx: tip.x, by: tip.y + 0.35, bz: tip.z, r, kind: 'seal' });
+      }
+      if (prune.size && sealed.size === 0) {
+        this.pruneNodes(prune);
+        continue;
+      }
+      this.finalize();
+      this.buildNav();
+      this.buildShortcutChains();
+      const invalid = (this.shortcuts || []).filter((sc) => !this.validateShortcut(sc));
+      if (invalid.length) {
+        for (const sc of invalid) {
+          const pts = sc.pts, i0 = Math.floor(pts.length * 0.38), i1 = Math.ceil(pts.length * 0.62);
+          this.solids.push({ ax: pts[i0].x, ay: pts[i0].f + 0.35, az: pts[i0].z, bx: pts[i1].x, by: pts[i1].f + 0.35, bz: pts[i1].z, r: 0.85, kind: 'seal' });
+        }
+        this.shortcuts = this.shortcuts.filter((sc) => !invalid.includes(sc));
+        this.finalize();
+        this.buildNav();
+        this.buildShortcutChains();
+      }
+    }
+    this.pruneIsolatedNodes();
+  }
+
+  // túneis/frestas escavados depois das rampas podem furar o piso delas;
+  // preenche uma laje fina sob cada rampa (sem bloquear outra rampa/fresta
+  // que cruze) para o monstro grande não cair no andar de baixo descendo
+  repairRampFloors() {
+    const others = [
+      ...(this.ramps || []).flatMap((r, ri) => r.pts.map((p) => ({ ...p, ri }))),
+      ...(this.shortcuts || []).flatMap((sc) => sc.pts.filter((_, i) => i % 2 === 0).map((p) => ({ ...p, ri: -1 }))),
+    ];
+    (this.ramps || []).forEach((r, ri) => {
+      for (const p of r.pts) {
+        const x0 = Math.max(0, Math.floor((p.x - 1.5) / H)), x1 = Math.min(NX - 1, Math.ceil((p.x + 1.5) / H));
+        const z0 = Math.max(0, Math.floor((p.z - 1.5) / H)), z1 = Math.min(NZ - 1, Math.ceil((p.z + 1.5) / H));
+        const y0 = Math.max(0, Math.floor((p.f - 0.75) / H)), y1 = Math.min(NY - 1, Math.ceil((p.f - 0.1) / H));
+        for (let iz = z0; iz <= z1; iz++)
+          for (let iy = y0; iy <= y1; iy++)
+            for (let ix = x0; ix <= x1; ix++) {
+              const x = ix * H, y = iy * H, z = iz * H;
+              if (Math.hypot(x - p.x, z - p.z) > 1.45) continue;
+              // não invadir o interior da própria rampa no trecho inclinado
+              if (r.pts.some((q) => y > q.f - 0.15 && (q.x - x) ** 2 + (q.z - z) ** 2 < 2.1)) continue;
+              if (others.some((q) => q.ri !== ri && Math.abs(q.f - y) < 1.8 && (q.x - x) ** 2 + (q.z - z) ** 2 < 4.84)) continue;
+              const i = iz * SZ + iy * SY + ix;
+              const v = y - p.f - 0.3;
+              if (v < this.base[i]) this.base[i] = v;
+            }
+      }
+    });
+    this.finalize();
+    this.buildNav();
+    this.buildShortcutChains();
+  }
+
+  carvePocketLoop(tip, target, monster, R) {
+    const dxz = Math.hypot(target.x - tip.x, target.z - tip.z) || 1;
+    const px = -(target.z - tip.z) / dxz, pz = (target.x - tip.x) / dxz;
+    const off = (R() - 0.5) * Math.min(2.4, dxz * 0.35);
+    const pts = [], steps = Math.max(4, Math.ceil(dxz / 0.7));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps, o = Math.sin(t * Math.PI) * off;
+      const end = Math.min(t, 1 - t);
+      pts.push({
+        x: tip.x + (target.x - tip.x) * t + px * o,
+        z: tip.z + (target.z - tip.z) * t + pz * o,
+        f: tip.y + (target.y - tip.y) * t - 0.03,
+        r: monster ? TR + 0.05 : CRACK_R + 0.3 * Math.max(0, 1 - end / 0.25),
+      });
+    }
+    this.carvePath(monster ? this.base : this.narrowBase, pts);
+  }
+
+  // bolsões de geometria (pontas onde a grade termina em nada) ganham uma
+  // ligação de volta ao núcleo: normal se o monstro grande entra neles,
+  // estreita só-formiga se só a formiga entra. Poucas rodadas, custo baixo.
+  closePocketLoops(R) {
+    const carveLoop = (tip, target, monster) => {
+      const dxz = Math.hypot(target.x - tip.x, target.z - tip.z) || 1;
+      const px = -(target.z - tip.z) / dxz, pz = (target.x - tip.x) / dxz;
+      const off = (R() - 0.5) * Math.min(2.4, dxz * 0.35);
+      const pts = [], steps = Math.max(4, Math.ceil(dxz / 0.7));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps, o = Math.sin(t * Math.PI) * off;
+        const end = Math.min(t, 1 - t);
+        pts.push({
+          x: tip.x + (target.x - tip.x) * t + px * o,
+          z: tip.z + (target.z - tip.z) * t + pz * o,
+          f: tip.y + (target.y - tip.y) * t - 0.03,
+          r: monster ? TR + 0.05 : CRACK_R + 0.3 * Math.max(0, 1 - end / 0.25),
+        });
+      }
+      this.carvePath(monster ? this.base : this.narrowBase, pts);
+    };
+    for (let round = 0; round < 3; round++) {
+      let carved = 0;
+      for (const monster of [true, false]) {
+        const pred = monster ? (n) => (n.sz ?? 0) >= 3 && !n.narrow : (n) => n.ant;
+        const { clusters, core } = this.deadEndBranches(pred);
+        for (const c of clusters) {
+          if (c.some((n) => this.deadEndExempt(n))) continue;
+          // ponta = nó do ramo mais longe do núcleo
+          const coreNodes = [...core].map((i) => this.nodes[i]);
+          if (!coreNodes.length) continue;
+          let tip = c[0], tipD = -1;
+          for (const n of c) {
+            const d = Math.min(...coreNodes.map((m) => Math.hypot(m.x - n.x, m.z - n.z)));
+            if (d > tipD) { tipD = d; tip = n; }
+          }
+          const targets = coreNodes
+            .filter((m) => Math.abs(m.y - tip.y) < 1.3)
+            .map((m) => ({ m, d: Math.hypot(m.x - tip.x, m.z - tip.z) }))
+            .filter(({ d }) => d > 2.6 && d < 11)
+            .sort((p, q) => p.d - q.d);
+          for (const { m: target } of targets.slice(0, 14)) {
+            // não furar sólido (rainha/pilar/raiz/casca) nem atravessar vazio
+            if ((this.solids || []).some((s) => segDist3((tip.x + target.x) / 2, (tip.y + target.y) / 2 + 0.4, (tip.z + target.z) / 2, s) < s.r + 1.2)) continue;
+            let open = 0;
+            for (let k = 1; k < 8; k++) {
+              const t = k / 8;
+              if (this.baseAt(tip.x + (target.x - tip.x) * t, tip.y + (target.y - tip.y) * t + 0.6, tip.z + (target.z - tip.z) * t) > 0.4) open++;
+            }
+            if (open > 2) continue;
+            carveLoop(tip, target, monster);
+            carved++;
+            break;
+          }
+        }
+        if (carved) { this.finalize(); this.buildNav(); }
+      }
+      if (!carved) return;
+    }
   }
 
   addSolids(R) {
@@ -576,8 +948,8 @@ export class AntMap {
 
     // boca de fresta longe de rampa: o funil perto da saída vira bolso onde
     // o monstro grande encaixa e não sai (seed 42, rampa 0)
-    const rampPts = this.ramps.flatMap((r) => r.pts.filter((_, i) => i % 3 === 0));
-    const nearRamp = (p) => rampPts.some((q) => Math.abs(q.f - p.y) < 2 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 4.8);
+    const rampPts = this.ramps.flatMap((r) => r.pts.filter((_, i) => i % 2 === 0));
+    const nearRamp = (p) => rampPts.some((q) => Math.abs(q.f - p.y) < 2 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 2.8);
     const tryAdd = (L, crack, relax = false) => {
       const list = pairLists[L];
       for (let scanned = 0; list.at < list.pairs.length && scanned < 1400; scanned++) {
@@ -615,7 +987,7 @@ export class AntMap {
         // nem passar sobre vazio (salão/chaminé/túnel baixo): o chão da fresta some
         if (this.solids.some((s) => pts.some((p, i) => i % 2 === 0 && segDist3(p.x, p.f + 0.4, p.z, s) < s.r + 0.5))) continue;
         // nem cruzar rampa: o corte vira entalhe onde o monstro encaixa descendo
-        if (pts.some((p, i) => i % 2 === 0 && rampPts.some((q) => Math.abs(q.f - p.f) < 1.6 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 2.6))) continue;
+        if (pts.some((p, i) => i % 2 === 0 && rampPts.some((q) => Math.abs(q.f - p.f) < 3.2 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 4.5))) continue;
         if (pts.some((p, i) => i > 1 && i < pts.length - 2 && this.field(p.x, p.f - 0.35, p.z) > 0.25)) continue;
         // caminho normal tem que ser bem mais longo (é atalho/fuga, não enfeite).
         // findPath é a parte cara: orçamento global para não pesar no celular.
@@ -635,7 +1007,71 @@ export class AntMap {
       return false;
     };
 
-    const crackCount = () => this.shortcuts.filter((s) => s.crack).length;
+    // v1.7.0: verticais só-de-formiga entre andares (poço inclinado estreito
+    // com boca violeta, como as frestas). Candidatos: centros de câmaras/
+    // entroncamentos e meios de túnel dos dois andares, a 6,8–12 m na
+    // horizontal — íngreme para formiga escalar, estreito demais p/ monstro.
+    const vertPoints = [0, 1, 2].map((L) => [
+      ...this.rooms.filter((o) => o.level === L && o.kind !== 'balcony' && o !== this.hall)
+        .map((o) => ({ x: o.x, y: o.f, z: o.z })),
+      ...this.tunnelMids.filter((t) => t.level === L).map((t) => ({ x: t.x, y: t.y, z: t.z })),
+      // nós de túnel amostrados: mais bocas possíveis, melhor espalhamento
+      ...this.nodes.filter((n) => n.mon && !n.narrow && Math.abs(n.y - LEVELS[L]) < 0.85 && n.cx % 3 === 0 && n.cz % 3 === 0)
+        .map((n) => ({ x: n.x, y: n.y, z: n.z })),
+    ]);
+    const vertLists = [0, 1].map((L) => {
+      const pairs = [];
+      for (const a of vertPoints[L]) for (const b of vertPoints[L + 1]) {
+        const dxz = Math.hypot(a.x - b.x, a.z - b.z);
+        if (dxz < 6.2 || dxz > 13) continue;
+        pairs.push({ a, b, dxz, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }, score: R() * 2 - Math.abs(dxz - 9) * 0.12 });
+      }
+      pairs.sort((p, q) => q.score - p.score);
+      return { pairs, at: 0 };
+    });
+    const tryAddVertical = (L, relax = false) => {
+      const list = vertLists[L];
+      for (let scanned = 0; list.at < list.pairs.length && scanned < 1600; scanned++) {
+        const { a, b, dxz, mid } = list.pairs[list.at++];
+        stats.attempts++;
+        if (this.shortcuts.some((s) => Math.hypot(s.x - mid.x, s.z - mid.z) < (relax ? 4 : 6.5) && Math.abs(s.y - mid.y) < 4)) continue;
+        if (this.ramps.some((r) => Math.hypot(r.mid.x - mid.x, r.mid.z - mid.z) < (relax ? 3 : 5))) continue;
+        if (!relax && (nearRamp(a) || nearRamp(b))) continue;
+        const dy = b.y - a.y;
+        const pts = [], steps = Math.ceil(Math.hypot(dxz, dy) / 0.32), w = (R() - 0.5) * 1.6;
+        for (let s = 0; s <= steps; s++) {
+          const k = s / steps, o = Math.sin(k * Math.PI) * w;
+          const endDist = Math.min(k, 1 - k) * dxz;
+          const u = clamp(1 - endDist / 1.7, 0, 1);
+          const rise = clamp((k - 0.1) / 0.8, 0, 1);
+          pts.push({
+            x: a.x + (b.x - a.x) * k + ((b.z - a.z) / dxz) * o,
+            z: a.z + (b.z - a.z) * k - ((b.x - a.x) / dxz) * o,
+            f: a.y + dy * rise - 0.05,
+            r: CRACK_R + 0.3 * u * u * (3 - 2 * u),
+          });
+        }
+        if (this.solids.some((s) => pts.some((p, i) => i % 2 === 0 && segDist3(p.x, p.f + 0.4, p.z, s) < s.r + 0.5))) continue;
+        if (pts.some((p, i) => i % 2 === 0 && rampPts.some((q) => Math.abs(q.f - p.f) < 3.2 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 4.5))) continue;
+        // meio tem que ser rocha (não atravessar salão/vazio nem duplicar túnel)
+        let solid = 0, open = 0;
+        for (let i = Math.floor(pts.length * 0.25); i < pts.length * 0.75; i += 2) {
+          const p = pts[i], v = this.field(p.x, p.f + 0.45, p.z);
+          if (v < -0.4) solid++;
+          if (v > 0.3) open++;
+        }
+        if (solid < 3 || open > 2) continue;
+        if (pts.some((p, i) => i > 2 && i < pts.length - 3 && this.field(p.x, p.f - 0.4, p.z) > 0.45)) continue;
+        this.carvePath(this.narrowBase, pts);
+        const ea = { x: a.x, y: a.y, z: a.z }, eb = { x: b.x, y: b.y, z: b.z };
+        this.shortcuts.push({ ...mid, pts, crack: true, vertical: true, level: L, a: ea, b: eb, ends: [ea, eb] });
+        return true;
+      }
+      return false;
+    };
+    const vertCount = (L) => this.shortcuts.filter((s) => s.vertical && s.level === L).length;
+
+    const crackCount = () => this.shortcuts.filter((s) => s.crack && !s.vertical).length;
     // valida tudo no mapa final; repara uma vez, senão remove e sela o meio
     const settle = () => {
       let repairedOnce = false;
@@ -656,7 +1092,7 @@ export class AntMap {
             const q0 = pts[pts.length - 1], q1 = pts[Math.max(0, pts.length - 3)];
             pts.unshift({ x: p0.x - (p1.x - p0.x) * 0.6, z: p0.z - (p1.z - p0.z) * 0.6, f: p0.f, r: p0.r });
             pts.push({ x: q0.x - (q1.x - q0.x) * 0.6, z: q0.z - (q1.z - q0.z) * 0.6, f: q0.f, r: q0.r });
-            for (const p of pts) p.r = Math.min(p.r + 0.02, sc.crack ? 0.87 : 0.98);
+            for (const p of pts) p.r = Math.min(p.r + 0.02, sc.crack ? (p.r <= 0.57 ? 0.569 : 0.87) : 0.98);
             this.carvePath(this.narrowBase, pts);
             stats.repaired++;
           }
@@ -672,7 +1108,10 @@ export class AntMap {
       }
     };
 
-    // cotas: primeiro garante fresta em todo andar, depois enche até 5/andar
+    // cotas: 4 verticais só-de-formiga por par de andares, fresta em todo
+    // andar (5/andar) e 1 toca por andar
+    for (let round = 0; round < 4; round++)
+      for (let L = 0; L < 2; L++) tryAddVertical(L);
     for (let round = 0; round < 5; round++)
       for (let L = 0; L < 3; L++) {
         tryAdd(L, true);
@@ -680,14 +1119,15 @@ export class AntMap {
       }
     settle();
     // remoção na validação ou andar pobre: completa onde der e revalida
-    const levelCount = (L) => this.shortcuts.filter((s) => s.crack && s.level === L).length;
-    for (let guard = 0; guard < 3 && (crackCount() < 13 || [0, 1, 2].some((L) => levelCount(L) < 4)); guard++) {
+    const levelCount = (L) => this.shortcuts.filter((s) => s.crack && !s.vertical && s.level === L).length;
+    for (let guard = 0; guard < 6 && (crackCount() < 13 || [0, 1, 2].some((L) => levelCount(L) < 4) || [0, 1].some((L) => vertCount(L) < 3)); guard++) {
       let progress = false;
       const perLevel = [0, 1, 2].map(levelCount);
       for (const L of [0, 1, 2].sort((u, v) => perLevel[u] - perLevel[v])) {
         if (crackCount() >= 13 && levelCount(L) >= 4) continue;
         if (tryAdd(L, true, true)) progress = true;
       }
+      for (const L of [0, 1]) if (vertCount(L) < 4 && tryAddVertical(L, true)) progress = true;
       if (!progress) break;
       settle();
     }
@@ -720,10 +1160,13 @@ export class AntMap {
         return { x: p.x, y: p.f, z: p.z, dx: (q.x - p.x) / l, dz: (q.z - p.z) / l };
       };
       sc.mouths = [mouthAt(true), mouthAt(false)];
+      if (sc.vertical) sc.mouths.forEach((m, i) => { m.vertical = true; m.dir = i === 0 ? 1 : -1; });
       sc.chain = [];
       for (const p of pts) {
-        const y = clamp(this.floorNear(p.x, p.z, p.f + 0.3, 0.6, 0.9) ?? p.f, p.f - 0.55, p.f + 0.55);
-        const n = { i: this.nodes.length, x: p.x, y, z: p.z, cx: clamp(Math.floor(p.x), 0, SIZE - 1), cz: clamp(Math.floor(p.z), 0, SIZE - 1), ant: true, mon: false, sz: 0, narrow: !!sc.crack, nb: [], chain: true, crack: sc.crack };
+        // vertical: o chão é o plano inclinado escavado; floorNear acharia
+        // superfícies de baixo e quebraria a cadeia com saltos de altura
+        const y = sc.vertical ? p.f : clamp(this.floorNear(p.x, p.z, p.f + 0.3, 0.6, 0.9) ?? p.f, p.f - 0.55, p.f + 0.55);
+        const n = { i: this.nodes.length, x: p.x, y, z: p.z, cx: clamp(Math.floor(p.x), 0, SIZE - 1), cz: clamp(Math.floor(p.z), 0, SIZE - 1), ant: true, mon: false, sz: 0, narrow: !!sc.crack, nb: [], chain: true, crack: sc.crack, vertical: !!sc.vertical };
         this.nodes.push(n);
         this.cols[n.cz * SIZE + n.cx].push(n);
         sc.chain.push(n.i);
@@ -1497,14 +1940,15 @@ export class AntMap {
         const cx = m.x - m.dx * 0.3, cz = m.z - m.dz * 0.3; // um passo fora da rocha
         for (let k = 0; k < perArc; k++) {
           const ang = (k / (perArc - 1)) * Math.PI;
-          dummy.position.set(cx + px * Math.cos(ang) * 0.8, m.y + 0.06 + Math.sin(ang) * 0.98, cz + pz * Math.cos(ang) * 0.8);
+          // vertical só-de-formiga: arco violeta mais alto (lê como "sobe/desce")
+          dummy.position.set(cx + px * Math.cos(ang) * 0.8, m.y + 0.06 + Math.sin(ang) * (m.vertical ? 1.38 : 0.98), cz + pz * Math.cos(ang) * 0.8);
           dummy.rotation.set(0, 0, 0);
           const s = 0.8 + Math.sin(ang) * 0.45;
           dummy.scale.set(s, s, s);
           dummy.updateMatrix();
           im.setMatrixAt(n++, dummy.matrix);
         }
-        if (crack && density >= 0.3) glow(cx, m.y + 0.55, cz, 0x9a7ad8, 1.5, 0.16);
+        if (crack && density >= 0.3) glow(cx, m.y + (m.vertical ? 0.8 : 0.55), cz, 0x9a7ad8, m.vertical ? 1.9 : 1.5, m.vertical ? 0.22 : 0.16);
       }
       im.count = n;
       im.computeBoundingSphere();
@@ -1568,6 +2012,39 @@ export class AntMap {
       const ringGeo = new THREE.RingGeometry(0.045, 0.085, 10);
       ringGeo.rotateX(-Math.PI / 2);
       trail(false, ringGeo, new THREE.MeshBasicMaterial({ color: 0xd89a3a, transparent: true, opacity: settings?.colorblind ? 0.85 : 0.55, side: THREE.DoubleSide }));
+    }
+
+    // bocas de rampa normal: chevrons claros no chão apontando para a subida/
+    // descida (leitura própria, sem violeta — todo mundo usa) + brilho fraco
+    {
+      const spots = [];
+      for (const r of this.ramps || []) {
+        for (const [room, other] of [[r.a, r.b], [r.b, r.a]]) {
+          const dx = other.x - room.x, dz = other.z - room.z, l = Math.hypot(dx, dz) || 1;
+          spots.push({ x: room.x + (dx / l) * Math.min(2.2, room.r * 0.55), y: room.f, z: room.z + (dz / l) * Math.min(2.2, room.r * 0.55), dx: dx / l, dz: dz / l, up: other.f > room.f });
+        }
+      }
+      const triGeo = new THREE.CircleGeometry(0.3, 3);
+      triGeo.rotateX(-Math.PI / 2);
+      const im = new THREE.InstancedMesh(triGeo, new THREE.MeshBasicMaterial({ color: 0xf1e6d4, transparent: true, opacity: 0.55, side: THREE.DoubleSide }), Math.max(1, spots.length * 2));
+      let n = 0;
+      for (const s of spots) {
+        for (let k = 0; k < 2; k++) {
+          const x = s.x + s.dx * k * 0.8, z = s.z + s.dz * k * 0.8;
+          const y = this.floorNear(x, z, s.y + 0.4, 0.8, 1.2);
+          if (y === null) continue;
+          dummy.position.set(x, y + 0.03, z);
+          dummy.rotation.set(0, -Math.atan2(s.dz, s.dx), 0);
+          const sc = s.up ? 1.15 - k * 0.2 : 0.8 + k * 0.2; // sobe: encolhe; desce: cresce
+          dummy.scale.set(sc, 1, sc);
+          dummy.updateMatrix();
+          im.setMatrixAt(n++, dummy.matrix);
+        }
+        if (density >= 0.3) glow(s.x, s.y + 0.7, s.z, 0xffe9c4, 1.7, 0.1);
+      }
+      im.count = n;
+      im.computeBoundingSphere();
+      scene.add(im);
     }
 
     // pedaços de folha: montes no depósito, alguns espalhados

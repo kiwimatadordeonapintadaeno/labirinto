@@ -294,14 +294,6 @@ const ui = {
     const cl = g.collapseEnd !== null && isFinite(g.collapseEnd) ? Math.max(0, g.collapseEnd - g.now) : null;
     $('collapse').hidden = cl === null;
     if (cl !== null) $('collapse').textContent = `Desabamento · ${Math.floor(cl / 60)}:${String(Math.floor(cl % 60)).padStart(2, '0')}`;
-    // última formiga: contagem de 5:00 no alto da tela (pra todo mundo)
-    const st = g.lastStand && !g.over ? Math.max(0, g.lastStand.end - g.now) : null;
-    $('standTimer').hidden = st === null;
-    if (st !== null) {
-      const s = Math.ceil(st), txt = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-      if ($('standTimer').textContent !== txt) $('standTimer').textContent = txt;
-      $('standTimer').classList.toggle('low', st < 30);
-    }
   },
   drawMarks(list, cam) {
     const box = $('marks');
@@ -658,7 +650,7 @@ function end(r) {
   show('end');
   const youWin = r.role === 'ant' ? r.antsWin : !r.antsWin;
   $('enK').textContent = youWin ? 'Vitória' : 'Derrota';
-  $('enWho').textContent = r.lastStand ? 'A última formiga sobreviveu!' : r.antsWin ? 'A maioria escapou!' : `${r.monster} venceu`;
+  $('enWho').textContent = r.antsWin ? 'A maioria escapou!' : `${r.monster} venceu`;
   $('enWho').style.color = r.antsWin
     ? (settings.colorblind ? '#4da3ff' : '#58ffc8')
     : (settings.colorblind ? '#ff8c1a' : '#e0392b');
@@ -675,8 +667,8 @@ function end(r) {
   const totalEggs = Math.min(r.total || 4, 4);
   $('enStats').innerHTML = `<div><b>${r.eggs}/${totalEggs}</b>ovos</div><div><b>${r.escaped}/5</b>escaparam</div><div><b>${r.caught}</b>não escaparam</div>`;
   $('enText').textContent = r.role === 'ant'
-    ? r.lastStand ? (r.you === 'caught' ? 'A última formiga aguentou: o monstro perdeu.' : 'Você aguentou até o fim: o monstro perdeu.') : r.you === 'escaped' ? 'Você chegou à superfície.' : 'Você ficou no fundo do formigueiro.'
-    : r.lastStand ? 'Você não pegou a última formiga a tempo.' : r.antsWin ? 'A maioria das formigas (3 de 5) chegou à superfície.' : 'A maioria não escapou: o formigueiro é seu.';
+    ? r.you === 'escaped' ? 'Você chegou à superfície.' : 'Você ficou no fundo do formigueiro.'
+    : r.antsWin ? 'A maioria das formigas (3 de 5) chegou à superfície.' : 'A maioria não escapou: o formigueiro é seu.';
   $('enSeed').textContent = currentSeed !== null ? `Seed do mapa: ${currentSeed} (repita com ?seed=${currentSeed})` : '';
   $('enAgain').focus();
 }
