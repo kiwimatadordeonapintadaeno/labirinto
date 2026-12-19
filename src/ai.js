@@ -430,15 +430,51 @@ export class MonsterBot {
     this.stuck = new Stuck();
     this.ignore = new Map();
     this.mode = '';
+    this.carryFor = null;
+    this.carrySpot = null;
+    this.badSpots = new Set();
   }
 
-  go(m, g, p, mode, every, inp, dt, turn) {
+  go(m, g, p, mode, every, inp, dt, turn, sticky = false) {
     if (this.mode !== mode || this.repath <= 0) {
       this.mode = mode;
       this.repath = every;
-      this.pf.set(g, m, p);
+      this.pf.set(g, m, p, sticky);
     }
     if (!this.pf.follow(m, inp, dt, turn)) steer(m, inp, p.x, p.z, dt);
+  }
+
+  // v1.6.2: escolhe o ponto de enterro pela ROTA REAL mais curta (não pela
+  // distância em linha reta) e se compromete com ele até enterrar. Antes ele
+  // reavaliava o "mais perto" euclidiano a cada tick: o ponto escolhido
+  // costumava estar em outro andar/atrás de parede (rota de 68-198 m!), ao
+  // andar outro ponto virava o "mais perto" e a rota invertia — o vai-e-vem
+  // carregando. A troca de destino também zerava o timer de desistência,
+  // então nenhum ponto era descartado e ele nunca enterrava.
+  chooseCarrySpot(m, g) {
+    let best = null, bestPath = null, bestLen = Infinity;
+    for (const s of g.spots) {
+      if (s.ant || this.badSpots.has(s)) continue;
+      const path = g.map.findPath(m, s.stand, false);
+      if (!path) continue;
+      const len = pathLen(m, path);
+      if (len < bestLen) { best = s; bestPath = path; bestLen = len; }
+    }
+    if (!best && this.badSpots.size) { this.badSpots.clear(); return this.chooseCarrySpot(m, g); }
+    if (!best) this.carryRetry = g.now + 2; // sem ponto alcançável: não refaz 10 A* por tick
+    this.carrySpot = best;
+    this.carryRouteLen = bestLen;
+    // prazo generoso (mordidas/barreiras atrasam): só desiste se realmente
+    // não chegou — aí descarta este ponto e escolhe outro, uma vez.
+    this.carryDeadline = g.now + Math.max(20, bestLen / Math.max(1, m.def.speed * 0.45) + 15);
+    if (best) {
+      this.mode = 'carry';
+      this.repath = 0.8;
+      this.pf.path = bestPath;
+      this.pf.failed = false;
+      this.pf.at = g.now;
+    }
+    return best;
   }
 
   update(m, g, dt) {
@@ -459,32 +495,94 @@ export class MonsterBot {
       this.patrol = null;
     }
 
-    // barreira (porta de folha / graveto derrubado) no caminho: quebrar clicando
+    // barreira (porta de folha / graveto derrubado) no caminho: quebrar clicando.
+    // Carregando, só ataca se o golpe realmente acerta a barreira: atacar sem
+    // barreira no cone SOLTA a vítima (dropCarried) e ele tinha que pegar de
+    // novo — ciclo solta/pega no meio do caminho de enterrar.
     const blk = g.blockers.find((b) => g.blocking(b) && Math.abs(b.y - m.y) < 2 && hyp2(b, m) < 2.3);
     if (blk) {
       face(m, inp, blk, dt);
       inp.mz = 0.4;
-      inp.attack = true;
+      inp.attack = !m.carrying || !!g.blockerAhead(m);
       return inp;
     }
 
-    // carregando: levar à parede marcada mais próxima e enterrar
+    // carregando: compromisso único — ir enterrar pela rota real mais curta,
+    // sem perseguir outra formiga no caminho (só a defesa contra mordidas).
     if (m.carrying) {
+      if (this.carryFor !== m.carrying) {
+        this.carryFor = m.carrying;
+        this.carrySpot = null;
+        this.badSpots.clear();
+        this.target = null;
+        this.lastKnown = null;
+        this.carryStuckT = 0;
+        this.carryLast = null;
+        this.carryEscape = null;
+        this.carryRetry = 0;
+      }
       // muitas mordidas: larga e bate em quem está mordendo
       if (m.type === 'escorpiao' && m.bites > 0 && g.now >= m.ability2Ready) inp.ability2 = true;
       if (m.bites >= Math.max(3, g.bitesToDrop() - 2) && g.ants.some((a) => a.alive && hyp(a, m) < 2.2)) { inp.attack = true; return inp; }
-      // lugar que não dá para alcançar: desiste dele e tenta outro
-      this.badSpots = this.badSpots || new Set();
-      const s = g.nearestFreeSpot(m, Infinity, this.badSpots);
-      if (!s) { this.badSpots.clear(); return inp; }
-      if (hyp(s, m) < 2) { face(m, inp, s, dt); inp.interact = true; return inp; }
-      if (this.carrySpot !== s) { this.carrySpot = s; this.carryBest = hyp(s, m); this.carryT = 0; }
-      const dS = hyp(s, m);
-      if (dS < this.carryBest - 1) { this.carryBest = dS; this.carryT = 0; }
-      else if ((this.carryT += dt) > 7) { this.badSpots.add(s); this.carrySpot = null; }
-      this.go(m, g, s.stand, 'carry', 1.5, inp, dt);
+      // passou do lado de um ponto livre: enterra ali mesmo
+      const nearSpot = g.nearestFreeSpot(m, 2);
+      if (nearSpot) { face(m, inp, nearSpot, dt); inp.interact = true; return inp; }
+      // destino ocupado, prazo estourado ou rota quebrou: descarta e reescolhe
+      // UMA vez (pela rota real), em vez de alternar a cada tick.
+      if (this.carrySpot && (this.carrySpot.ant || g.now > this.carryDeadline || (this.mode === 'carry' && this.pf.failed))) {
+        this.badSpots.add(this.carrySpot);
+        this.carrySpot = null;
+      }
+      const s = this.carrySpot || (g.now >= (this.carryRetry || 0) ? this.chooseCarrySpot(m, g) : null);
+      if (!s) return inp; // nenhum ponto alcançável agora; tenta de novo em 2 s
+      // travado carregando (waypoint de esquina que o corpo grande não alcança):
+      // o Stuck geral é desligado carregando, então detecta aqui pelo
+      // deslocamento em 1 s e sai do bolso até o nó alcançável.
+      this.carryStuckT = (this.carryStuckT || 0) + dt;
+      if (this.carryStuckT >= 1) {
+        this.carryStuckT = 0;
+        if (this.carryLast && hyp2(this.carryLast, m) < 0.35 && hyp(s, m) > 2.5) {
+          // O corte de esquina do caminho suavizado pode prender o corpo
+          // grande num bolso: troca para a rota nó a nó (sem cortar esquina)
+          // e segura o repath para ela não ser substituída no meio.
+          const raw = g.map.findPath(m, s.stand, false, true);
+          if (raw && raw.length) {
+            // findPath(raw) omite o nó de origem; preso fora dele, o primeiro
+            // waypoint pode ser a diagonal inalcançável. Volta primeiro ao
+            // nó alcançável mais perto e só então segue nó a nó.
+            const anchor = g.map.nearestNodes(m.x, m.y, m.z, 'mon', 6)
+              .find((n) => g.map.clear(m, n, false, 0.82)) || g.map.nearestNode(m.x, m.y, m.z, 'mon', 6);
+            if (anchor && hyp2(anchor, m) > 0.2) {
+              // sai do bolso até o nó antes de seguir a rota (o follow
+              // pularia esse ponto por estar a <0,55 m)
+              this.carryEscape = pt(anchor);
+              this.carryEscapeUntil = g.now + 3;
+            }
+            this.pf.path = raw;
+            this.pf.failed = false;
+            this.pf.at = g.now;
+            this.repath = 5;
+          } else if (this.pf.path && this.pf.path.length > 1) this.pf.path.shift();
+        }
+        this.carryLast = pt(m);
+      }
+      if (this.carryEscape) {
+        if (hyp2(this.carryEscape, m) < 0.22 || g.now > this.carryEscapeUntil) {
+          this.carryEscape = null;
+          // já fora do bolso: rota nó a nó daqui (o caminho suavizado
+          // cortaria a esquina de volta para o bolso)
+          const raw = g.map.findPath(m, s.stand, false, true);
+          if (raw && raw.length) { this.pf.path = raw; this.pf.failed = false; this.pf.at = g.now; }
+          this.repath = 5;
+        } else {
+          steer(m, inp, this.carryEscape.x, this.carryEscape.z, dt);
+          return inp;
+        }
+      }
+      this.go(m, g, s.stand, 'carry', 0.8, inp, dt, undefined, true);
       return inp;
     }
+    if (this.carryFor) { this.carryFor = null; this.carrySpot = null; this.badSpots.clear(); }
     // formiga caída só se viu/ouviu de perto (sem saber o mapa todo)
     let down = null, dd = 14;
     for (const a of g.ants)

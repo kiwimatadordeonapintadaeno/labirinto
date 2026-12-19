@@ -70,9 +70,12 @@ node --loader ./tests/loader.mjs tests/v140.mjs  # combo rápido, escuridão, to
 node --loader ./tests/loader.mjs tests/v150.mjs  # ataque corpo a corpo, investida-pulo, folha desgastando
 node --loader ./tests/loader.mjs tests/v160.mjs  # captura direta + jumpscare, loop de proximidade, áudios embutidos
 node --loader ./tests/loader.mjs tests/v161.mjs  # regressão: bot monstro sem vai-e-vem na frente da formiga
+node --loader ./tests/loader.mjs tests/v162.mjs  # regressão: carregando, vai enterrar sem vai-e-vem
 ```
 
 **v1.6.1** corrige o vai-e-vem do bot monstro (visto no sapo e no escorpião): ele adquiria a presa a 9 m mas a perdia se a rota de desvio passasse disso (histerese agora até 14 m com linha de vista), a memória de caça expirava no meio do caminho, de perto ele podia ficar parado de lado sem atacar (agora vai direto, encara e bate) e o pathfinding podia falhar por escolher um nó isolado atrás de parede fina (agora escolhe nós na mesma componente). Formiga inalcançável (fresta/andar): ele espera encarando no ponto mais perto, sem oscilar.
+
+**v1.6.2** corrige o vai-e-vem carregando uma formiga: o ponto de enterro era o mais perto em linha reta e reavaliado a cada tick — muitas vezes em outro andar/atrás de parede, com rota real de dezenas de metros; ao andar, outro ponto virava o "mais perto" e ele invertia a rota sem nunca enterrar. Agora escolhe o ponto pela rota real mais curta e se compromete até enterrar (só troca se ocupar, falhar ou estourar o prazo), ignora perseguir outra formiga enquanto carrega, e, se travar numa esquina, ele sai até o nó alcançável e segue nó a nó sem cortar diagonal onde o corpo grande não passa.
 
 ## Estrutura
 

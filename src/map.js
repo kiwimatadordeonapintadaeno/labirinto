@@ -1163,7 +1163,12 @@ export class AntMap {
       for (const j of n.nb) {
         const m = nodes[j];
         if (closed[j] || (!ant && (!m.mon || m.narrow))) continue;
-        const c = cost[cur] + Math.hypot(m.x - n.x, m.z - n.z, m.y - n.y) + (ant && !m.mon && !m.narrow ? 0.4 : 0);
+        // v1.6.2: na rota bruta (destravamento carregando), diagonal corta a
+        // esquina onde o corpo do monstro não passa — penaliza para ele
+        // preferir o caminho ortogonal, sem proibir quando é a única rota.
+        // Só no raw: a geração do mapa e as rotas normais ficam intactas.
+        const diag = raw && !ant && m.cx !== n.cx && m.cz !== n.cz;
+        const c = cost[cur] + Math.hypot(m.x - n.x, m.z - n.z, m.y - n.y) * (diag ? 2.5 : 1) + (ant && !m.mon && !m.narrow ? 0.4 : 0);
         if (c < cost[j]) {
           cost[j] = c;
           came[j] = cur;
