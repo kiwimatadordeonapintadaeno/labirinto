@@ -78,6 +78,7 @@ node --loader ./tests/loader.mjs tests/v170.mjs  # rosto do monstro carregando, 
 node --loader ./tests/loader.mjs tests/laststand.mjs  # timer de 5:00 da última formiga (não remover)
 node --loader ./tests/loader.mjs tests/v180.mjs  # martelar: 1,0× segurando, teto 1,6×, macro não acelera
 node --loader ./tests/loader.mjs tests/v180_loops.mjs  # loops de fuga, torrão no teto, parede de terra, bots usando
+node --loader ./tests/loader.mjs tests/fungus_blink.mjs  # fungos piscando: um trecho por vez, nunca onde alguém se cura
 ```
 
 **v1.8 (Pacote 1, Claude + Muse)** — martelar acelera até 1,6×; as bots falam (balão em cima da cabeça quando estão à vista, linha de rádio quando longe; frequência pela personalidade: medrosa grita mais, corajosa anuncia resgate); **ping de antena** (G no PC, botão AVISAR no celular) decide pelo contexto: monstro à vista → "monstro aqui!", mirando ovo perto → "vou pegar esse ovo!" (as bots evitam esse ovo), ovo longe → "ovo aqui!", carregada → "socorro!"; uma bot responde. Monstro atordoado (graveto, esporo e o torrão que vem do Muse) mostra "ATORDOADO!" com estrelas, barra de tempo, baque e tremida — tudo pela função única `stunMonster()`.

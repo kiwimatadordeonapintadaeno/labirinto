@@ -1951,25 +1951,37 @@ export class AntMap {
         caps.push(dummy.matrix.clone());
       }
       c.glow = this.themeAt(c.x, c.y, c.z).glow;
-            glow(c.x, c.y + 0.6, c.z, c.glow, c.big ? 4 : 3);
+      c.glowSprite = glow(c.x, c.y + 0.6, c.z, c.glow, c.big ? 4 : 3);
       c.capEnd = caps.length;
     }
-    // chapéus na cor de brilho do bioma de cada aglomerado
+    // chapéus por aglomerado (material próprio p/ o trecho poder apagar
+    // sozinho nos fungos piscando; são poucos aglomerados, custo ~zero)
     {
       let from = 0;
-      const byColor = new Map();
       for (const c of clusters) {
-        const list = byColor.get(c.glow) || [];
-        for (let i = from; i < c.capEnd; i++) list.push(caps[i]);
-        byColor.set(c.glow, list);
+        const list = caps.slice(from, c.capEnd);
         from = c.capEnd;
+        c.capMat = new THREE.MeshLambertMaterial({ color: c.glow, emissive: c.glow, emissiveIntensity: 0.9 });
+        inst(capGeo, c.capMat, list.length || 1, (put) => list.forEach(put));
       }
-      for (const [gc, list] of byColor) inst(capGeo, new THREE.MeshLambertMaterial({ color: gc, emissive: gc, emissiveIntensity: 0.9 }), list.length || 1, (put) => list.forEach(put));
     }
+    // trechos de fungo p/ piscar/apagar (game.js conduz via FungusBlink)
+    this.fungusClusters = clusters.map((c) => ({
+      x: c.x, y: c.y, z: c.z, big: !!c.big,
+      capMat: c.capMat, glowMat: c.glowSprite?.material || null, glowBase: 0.35, light: null,
+    }));
     inst(stemGeo, new THREE.MeshLambertMaterial({ color: 0xcfe8d8, emissive: 0x1a5a48 }), stems.length || 1, (put) => stems.forEach(put));
-    if (garden) { const gt = this.themeAt(garden.x, garden.f, garden.z); this.light(scene, gt.glow, 9 * (gt.fungusLight ?? 1), 14, garden.x, garden.f + 2.2, garden.z); }
+    if (garden) {
+      const gt = this.themeAt(garden.x, garden.f, garden.z);
+      const gl = this.light(scene, gt.glow, 9 * (gt.fungusLight ?? 1), 14, garden.x, garden.f + 2.2, garden.z);
+      if (gl.isLight) for (const fc of this.fungusClusters) if (fc.big) fc.light = gl;
+    }
     // fungos espalhados também iluminam um pouco
-    for (const c of clusters.filter((c) => !c.big).slice(0, 1)) this.light(scene, c.glow, 4, 8, c.x, c.y + 0.6, c.z);
+    for (const c of clusters.filter((c) => !c.big).slice(0, 1)) {
+      const l = this.light(scene, c.glow, 4, 8, c.x, c.y + 0.6, c.z);
+      const fc = this.fungusClusters[clusters.indexOf(c)];
+      if (l.isLight && fc) fc.light = l;
+    }
     // saída: claridade localizada descendo a chaminé (dá p/ ler de longe)
     for (const ex of this.exits || []) {
       glow(ex.x, ex.y + 1.6, ex.z, 0xffeec4, 3.2, 0.3);

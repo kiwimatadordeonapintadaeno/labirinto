@@ -31,6 +31,7 @@ import { Intro } from './intro.js';
 import { CaveIn } from './cavein.js';
 import { AntLion } from './antlion.js';
 import { NoiseRings } from './noise.js';
+import { FungusBlink } from './fungusblink.js';
 import { proximityGain, PROXIMITY_MONSTER_GAIN, monsterStepGain } from './audio.js';
 import { watchedGaze, WatchedTracker } from './tension.js';
 
@@ -209,6 +210,8 @@ export class Game {
     const before = new Set(scene.children);
     this.map.decorate(scene);
     this.mapLights = look.mapLights(scene, before);
+    this.fungusBlink = new FungusBlink((this.map.fungusClusters || []).length);
+    this._fungusT = 0;
 
     this.camera = new THREE.PerspectiveCamera(monsterView ? 80 : 74, innerWidth / innerHeight, 0.03, 90);
     this.camera.rotation.order = 'YXZ';
@@ -3168,6 +3171,44 @@ export class Game {
     if (D.t <= 0) D.pts.visible = false;
   }
 
+  // fungos piscando (tensão 5A): um trecho apaga por vez, suave, sem luz
+  // nova — só emissivo do chapéu, sprite de brilho e a luz que já existe.
+  // Trecho com formiga caída/ferida se curando nunca apaga. 10x/s basta.
+  updateFungusBlink(dt) {
+    const clusters = this.map.fungusClusters || [];
+    if (!clusters.length || !this.fungusBlink) return;
+    this._fungusT -= dt;
+    if (this._fungusT > 0) {
+      // níveis recalculam a 10x/s, mas o fator de luz vale todo frame
+      // (o flicker reseta a intensidade a partir da base a cada frame)
+      if (this._fungusLightFactors) for (const [l, f] of this._fungusLightFactors) if (l.visible) l.intensity *= f;
+      return;
+    }
+    this._fungusT = 0.1;
+    const levels = this.reduceFx()
+      ? clusters.map(() => 1)
+      : this.fungusBlink.update(this.now, clusters.map((c) =>
+          this.ants.some((a) => a.inGame && (a.state === 'down' || a.action?.kind === 'selfheal' || a.action?.kind === 'fungusrevive')
+            && Math.hypot(a.x - c.x, a.y - c.y, a.z - c.z) < 4)));
+    const lightFactor = new Map();
+    clusters.forEach((c, i) => {
+      const lv = levels[i];
+      if (Math.abs((c._lv ?? 1) - lv) > 0.01) {
+        c._lv = lv;
+        if (c.capMat) c.capMat.emissiveIntensity = 0.9 * lv;
+        if (c.glowMat) c.glowMat.opacity = c.glowBase * lv;
+      }
+      if (c.light) {
+        const f = lightFactor.get(c.light) || { sum: 0, n: 0 };
+        f.sum += lv; f.n++;
+        lightFactor.set(c.light, f);
+      }
+    });
+    // luz compartilhada (jardim) dimma na média dos trechos dela
+    this._fungusLightFactors = new Map([...lightFactor].map(([l, f]) => [l, f.sum / f.n]));
+    for (const [l, f] of this._fungusLightFactors) if (l.visible) l.intensity *= f;
+  }
+
   // luz que falha: fungos e lanterna piscam com o monstro perto; às vezes a lanterna apaga
   flicker(dt, v) {
     const m = this.monster, now = this.now;
@@ -3199,6 +3240,7 @@ export class Game {
       const p = l.userData.pos, k = m.camo ? 0 : clamp(1 - Math.hypot(p.x - m.x, p.y - m.y, p.z - m.z) / 14, 0, 1);
       l.intensity = l.userData.base * (k > 0 ? fl(l, k) : 1);
     }
+    this.updateFungusBlink(dt);
     const lamp = this.lamp;
     if (this.role === 'monster') { lamp.intensity = lamp.userData.base; return; }
     const k = m.camo || !v.inGame || this.reduceFx() ? 0 : clamp(1 - hyp(v, m) / 12, 0, 1);
