@@ -20,6 +20,29 @@ function face(e, inp, p, dt) {
   inp.dyaw = angDiff(e.yaw, yawTo(p.x - e.x, p.z - e.z)) * Math.min(1, dt * 8);
 }
 
+// sombra do desabamento (cavein.js): ponto de fuga para fora do raio de
+// impacto, ou null. lead = quantos segundos antes do impacto o bot reage
+// (formiga reage cedo, monstro tarde e imperfeito — pedra ainda atordoa).
+// Pedra já caída (hit) ou em outro andar não assusta ninguém.
+function rockDodge(e, g, lead) {
+  const rocks = g.cavein?.rocks;
+  if (!rocks?.length) return null;
+  let best = null, bt = 1e9;
+  for (const r of rocks) {
+    if (r.hit || Math.abs(r.y - e.y) > 1.2) continue;
+    const t = (r.land ?? 0) - g.now;
+    if (t < 0.12 || t > lead || t >= bt) continue;
+    if (Math.hypot(r.x - e.x, r.z - e.z) > 1.55) continue;
+    best = r; bt = t;
+  }
+  if (!best) return null;
+  let dx = e.x - best.x, dz = e.z - best.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.25) { dx = Math.cos(e.yaw || 0); dz = -Math.sin(e.yaw || 0); }
+  else { dx /= d; dz /= d; }
+  return { x: e.x + dx * 2.4, z: e.z + dz * 2.4 };
+}
+
 // comprimento do caminho a partir de e
 function pathLen(e, P) {
   let L = 0, a = e;
@@ -171,6 +194,15 @@ export class AntBot {
         this.go(e, g, fg, 'crawl-fungus', 1.5, inp, dt);
       } else if (mate && md > 1) this.go(e, g, mate, 'crawl', 1.5, inp, dt);
       else if (fg && g.now >= e.poisonUntil) this.go(e, g, fg, 'crawl-fungus', 1.5, inp, dt);
+      return inp;
+    }
+    // sombra de pedra do desabamento: sai de baixo antes de pensar no resto.
+    // Corajosa reage mais tarde (aproveita o tempo), medrosa sai cedo.
+    const dodge = rockDodge(e, g, 0.9 - this.brave * 0.3);
+    if (dodge) {
+      steer(e, inp, dodge.x, dodge.z, dt, 10);
+      inp.sprint = true;
+      this.repath = 0; // rota velha passava pela sombra
       return inp;
     }
     const dm = hyp(e, m);
@@ -522,6 +554,13 @@ export class MonsterBot {
       this.repath = 0;
       this.pf.rawUntil = g.now + 5;
       this.patrol = null;
+    }
+
+    // sombra de pedra: desvia tarde (0,45 s) e nunca carregando — a pedra
+    // do desabamento continua sendo uma chance real de atordoar o monstro.
+    if (!m.carrying) {
+      const dodge = rockDodge(m, g, 0.45);
+      if (dodge) { steer(m, inp, dodge.x, dodge.z, dt, 9); this.repath = 0; return inp; }
     }
 
     // barreira (porta de folha / graveto derrubado) no caminho: quebrar clicando.
