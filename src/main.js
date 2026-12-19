@@ -170,13 +170,13 @@ const ui = {
         // v1.4.0: migalhas levam aos cogumelos; segurar lá levanta sozinha
         if (L.action?.kind === 'fungusrevive') { prompt = 'Os cogumelos estão te levantando… martele!'; ring = L.fungusProg || 0; btn = 'Curar'; }
         else if (g.fungusSpotNear(L) && g.now >= L.poisonUntil) { prompt = key('se levantar nos cogumelos', 'Curar'); ring = L.fungusProg || 0; }
-        else { prompt = 'Você caiu! Siga as migalhas até os cogumelos — ou rasteje até uma colega'; ring = Math.max(L.rescue, L.fungusProg || 0); }
+        else { prompt = 'Caída! Siga as migalhas até os cogumelos'; ring = Math.max(L.rescue, L.fungusProg || 0); }
       } else if (L.state === 'carried') {
         const m = g.monster;
-        prompt = `Você está sendo carregada! Uma colega segurando para morder o monstro te solta (${m.bites}/${g.bitesToDrop()})`;
+        prompt = `Agarrada! Colegas mordendo te soltam · ${m.bites}/${g.bitesToDrop()}`;
         ring = m.bites / g.bitesToDrop();
       } else if (L.state === 'buried') {
-        prompt = `Enterrada na parede! ${Math.ceil(L.buryT)} s até alguém te desenterrar`;
+        prompt = `Enterrada! ${Math.ceil(L.buryT)} s pra te tirarem`;
         ring = L.rescue;
       } else if (L.hidden) {
         btn = 'Sair';
@@ -331,6 +331,17 @@ const ui = {
     }
     const v = this.v3 || (this.v3 = new THREE.Vector3());
     const W = innerWidth, H = innerHeight;
+    // v1.8: nada de marcador por cima de marcador ou do aviso do centro.
+    // Obstáculos fixos: aviso do centro e nome do lugar. Cada marcador que
+    // bater em algo já colocado é empurrado pra longe (até 6 tentativas).
+    const placed = [];
+    for (const id of ['prompt', 'place', 'stunPop']) {
+      const el = $(id);
+      if (!el || el.hidden || !el.textContent || getComputedStyle(el).opacity === '0') continue;
+      const r = el.getBoundingClientRect();
+      if (r.width) placed.push({ l: r.left - 4, r: r.right + 4, t: r.top - 4, b: r.bottom + 4 });
+    }
+    const hit = (a) => placed.find((p) => a.l < p.r && a.r > p.l && a.t < p.b && a.b > p.t);
     this.marks.forEach((d, i) => {
       const mk = list[i];
       if (!mk) { d.hidden = true; return; }
@@ -345,6 +356,15 @@ const ui = {
       d.className = 'mk ' + mk.cls;
       const clean = String(mk.text).replace(/\s*·\s*\d+\s*m\b/g, '').replace(/\s*\d+\s*m\b/g, '').replace(/↑/g, ' · suba').replace(/↓/g, ' · desça');
       if (d.textContent !== clean) d.textContent = clean;
+      const w = d.offsetWidth || 80, h = d.offsetHeight || 26;
+      for (let k = 0; k < 6; k++) {
+        const box = { l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2 };
+        const o = hit(box);
+        if (!o) break;
+        y = y < (o.t + o.b) / 2 ? o.t - h / 2 - 3 : o.b + h / 2 + 3;
+        if (y < 50 || y > H - 30) { y = Math.min(Math.max(y, 50), H - 30); x += x < W / 2 ? -(w * 0.6) : w * 0.6; }
+      }
+      placed.push({ l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2 });
       d.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
     });
   },
@@ -654,7 +674,7 @@ function closeSettings() {
   if (settingsReturnFocus && settingsReturnFocus.focus) settingsReturnFocus.focus();
 }
 for (const [id, key] of SET_FIELDS) $(id).addEventListener('input', (e) => saveSettings({ [key]: Number(e.target.value) }));
-for (const [id, key] of SET_CHECKS) $(id).addEventListener('change', (e) => saveSettings(key === 'reduceEffects' ? { reduceEffects: e.target.checked, fxChosen: true } : { [key]: e.target.checked }));
+for (const [id, key] of SET_CHECKS) $(id).addEventListener('change', (e) => saveSettings(key === 'reduceEffects' ? { reduceEffects: e.target.checked, fxChosen: true } : key === 'captions' ? { captions: e.target.checked, capChosen: true } : { [key]: e.target.checked }));
 $('setQuality').addEventListener('change', (e) => saveSettings({ quality: e.target.value }));
 $('openSettings').onclick = () => openSettings('menu');
 $('psSettings').onclick = () => openSettings('pause');

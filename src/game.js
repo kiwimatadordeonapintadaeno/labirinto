@@ -1622,7 +1622,7 @@ export class Game {
     } else if (m === this.local) this.sfx.capture(0.9);
     else this.soundAt(a, () => this.sfx.capture(0.95));
     if (!this.teamAlert(a, `${a.name} foi capturada! Mordam o monstro`))
-      this.ui.toast(a === this.local ? 'O monstro te agarrou! Só uma colega mordendo ele (segurando E perto) te solta.' : `Carregando ${a.name}. Leve até uma parede marcada.`, m === this.local ? 'good' : 'bad', 3.5);
+      if (a !== this.local) this.ui.toast(m === this.local ? `Carregando ${a.name}. Leve até uma parede marcada.` : `${a.name} foi agarrada!`, m === this.local ? 'good' : 'bad', 3);
   }
 
   // monstro aperta "interagir": pegar formiga caída ou enterrar na parede
@@ -1669,8 +1669,8 @@ export class Game {
     s.pit.visible = false;
     this.near(a) && this.sfx.sting();
     this.pts(this.monster, 'sac', 500, 'Enterrou!');
-    if (!this.teamAlert(a, `${a.name} foi enterrada! ${BURY_TIME} s`)) this.ui.toast(
-      a === this.local ? `Você foi enterrada na parede! ${BURY_TIME} s para alguém te desenterrar.` : this.role === 'monster' ? `${a.name} enterrada!` : `${a.name} foi enterrada! ${BURY_TIME} s para desenterrar.`,
+    if (!this.teamAlert(a, `${a.name} foi enterrada! ${BURY_TIME} s`) && a !== this.local) this.ui.toast(
+      this.role === 'monster' ? `${a.name} enterrada!` : `${a.name} foi enterrada! ${BURY_TIME} s para desenterrar.`,
       this.role === 'monster' ? 'good' : 'bad', 4,
     );
   }
@@ -2834,6 +2834,10 @@ export class Game {
         if (a.state === 'down' && hyp(a, m) < 20) push(a.x, a.y + 0.6, a.z, `${a.name} caída · ${distLabel(hyp(a, m))}${arrow(a.y - m.y)}`, 'down');
         if (a.state === 'buried') push(a.spot.x, a.spot.y + 1.4, a.spot.z, `${a.name} · ${Math.ceil(a.buryT)} s${arrow(a.spot.y - m.y)}`, 'buried');
       }
+    } else if (v === this.local && (v.state === 'carried' || v.state === 'buried')) {
+      // v1.8: presa ou enterrada você não age: tela limpa, só os pings da equipe
+      for (const pg of this.pings) if (this.now - pg.t <= 6) push(pg.x, pg.y + 1.2, pg.z, `${pg.by === v ? '' : pg.by.name + ': '}${PING_TEXT[pg.kind]}`, 'ping ping-' + pg.kind);
+      return out;
     } else {
       // só quem precisa de ajuda; colega saudável não tem marcador; sem distância exata
       for (const a of this.ants) {

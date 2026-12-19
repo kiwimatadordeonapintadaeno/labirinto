@@ -396,7 +396,8 @@ body.shake canvas#c{animation:shake .5s linear}
 #cross.hit::before{animation:hm .35s ease-out}#cross.hit::after{animation:hm2 .35s ease-out}
 @keyframes hm{0%{opacity:1;width:54px}100%{opacity:0;width:30px}}
 @keyframes hm2{0%{opacity:1;width:54px}100%{opacity:0;width:30px}}
-#prompt{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%);background:rgba(0,0,0,.55);padding:4px 14px;border-radius:8px;font-size:19px;white-space:nowrap;color:var(--egg)}
+#prompt{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%);background:rgba(0,0,0,.55);padding:4px 14px;border-radius:8px;font-size:19px;max-width:min(62vw,620px);width:max-content;text-align:center;color:var(--egg);z-index:2}
+@media (max-height:500px){#prompt{font-size:16px;top:calc(50% + 30px)}#caption{font-size:14px;bottom:calc(12px + var(--sb))}}
 #prompt:empty{display:none}
 #barks{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 #stunPop{position:absolute;left:50%;top:22%;transform:translateX(-50%);text-align:center;pointer-events:none}
