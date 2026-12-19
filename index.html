@@ -118,7 +118,8 @@ body.colorblind #marks .exit{color:#7db8ff;border-color:#7db8ff}
 body.colorblind #compass{color:#7db8ff}
 body.colorblind #vig{background:radial-gradient(ellipse at center,transparent 45%,rgba(255,120,0,.8) 100%)}
 body[data-quality=retro] canvas#c{image-rendering:pixelated}
-body.reduce-effects *,body.reduce-effects *::before,body.reduce-effects *::after{animation:none!important;transition:none!important}
+body.reduce-effects #flash,body.reduce-effects #flashW,body.reduce-effects #hitDir,body.reduce-effects .sfFlash,body.reduce-effects .sfRays,body.reduce-effects #wipe .crumbs{animation:none!important}
+body.reduce-effects .sfFlash{opacity:0}
 body.reduce-effects.shake canvas#c{animation:none!important}
 body.reduce-effects #banner.on{opacity:1}
 body.reduce-effects #place.on{opacity:1}
@@ -248,6 +249,101 @@ body.end-win canvas#c{filter:brightness(2.6) saturate(.5)}
 body.reduce-effects .xmark path{stroke-dashoffset:0}body.reduce-effects .alLog li,body.reduce-effects .cd,body.reduce-effects .cd .crown{opacity:1}
 @keyframes cdIn{from{opacity:0;transform:translateY(40px) scale(.9)}to{opacity:1}}
 @media (max-height:500px){.cd svg{margin:8px auto 2px;width:min(84px,80%)}.cd .nt{display:none}}
+
+/* ---------- transições entre telas ---------- */
+#wipe{position:fixed;inset:0;z-index:80;pointer-events:all;overflow:hidden}
+#wipe .slab{position:absolute;left:-5%;right:-5%;top:-12%;height:124%;background:radial-gradient(circle at 20% 30%,#4a2c16 0 2px,transparent 3px) 0 0/38px 38px,radial-gradient(circle at 70% 60%,#1c0f07 0 3px,transparent 4px) 0 0/52px 52px,linear-gradient(#3b2311,#24140a);clip-path:polygon(0 5%,4% 1%,9% 4%,14% 0,20% 3%,27% 1%,33% 5%,40% 2%,47% 0,53% 4%,60% 1%,66% 3%,73% 0,80% 4%,86% 1%,92% 3%,100% 0,100% 95%,95% 99%,89% 96%,83% 100%,76% 97%,70% 99%,63% 95%,57% 99%,50% 96%,43% 100%,37% 97%,30% 99%,23% 95%,17% 99%,10% 96%,4% 100%,0 96%);transform:translateY(-110%)}
+#wipe.in .slab{animation:slabIn .38s cubic-bezier(.55,0,.9,.6) forwards}
+#wipe.out .slab{transform:none;animation:slabOut .5s .05s cubic-bezier(.3,0,.8,.4) forwards}
+#wipe.lose .slab{background:radial-gradient(circle at 30% 40%,#5a0e08 0 2px,transparent 3px) 0 0/40px 40px,linear-gradient(#2a0805,#120303)}
+#wipe .runner{position:absolute;top:50%;left:-140px;width:120px;height:70px;margin-top:-35px;opacity:0}
+#wipe.in .runner,#wipe.out .runner{opacity:1;filter:drop-shadow(0 0 1px rgba(255,210,120,.5));animation:runAcross .85s linear forwards}
+#wipe .runner .legs{animation:legs .12s steps(2) infinite}
+#wipe .crumbs i{position:absolute;bottom:2%;width:10px;height:8px;border-radius:40%;background:#3b2311;opacity:0}
+#wipe.out .crumbs i{animation:crumb .7s ease-in forwards}
+#wipe .crumbs i:nth-child(1){left:8%}#wipe .crumbs i:nth-child(2){left:21%;animation-delay:.05s}#wipe .crumbs i:nth-child(3){left:33%;animation-delay:.1s}#wipe .crumbs i:nth-child(4){left:47%}#wipe .crumbs i:nth-child(5){left:58%;animation-delay:.08s}#wipe .crumbs i:nth-child(6){left:70%;animation-delay:.02s}#wipe .crumbs i:nth-child(7){left:82%;animation-delay:.12s}#wipe .crumbs i:nth-child(8){left:93%;animation-delay:.06s}
+@keyframes slabIn{0%{transform:translateY(-110%)}82%{transform:translateY(2%)}100%{transform:none}}
+@keyframes slabOut{0%{transform:none}15%{transform:translateY(-3%)}100%{transform:translateY(115%)}}
+@keyframes runAcross{from{transform:translateX(0)}to{transform:translateX(calc(100vw + 300px))}}
+@keyframes legs{to{transform:translateX(3px)}}
+@keyframes crumb{0%{opacity:1;transform:none}100%{opacity:0;transform:translateY(140px) rotate(160deg)}}
+/* íris fechando (derrota) e estouro de luz (vitória) */
+#iris{position:fixed;inset:0;z-index:79;pointer-events:all;overflow:hidden}
+#iris i{position:absolute;left:50%;top:46%;width:260vmax;height:260vmax;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 300vmax #050302,inset 0 0 60px 30px rgba(170,0,0,.85)}
+#iris.close i{animation:irisClose .75s cubic-bezier(.6,0,.85,.4) forwards}
+#iris.fade{animation:fadeOut .5s .1s forwards}
+@keyframes irisClose{0%{width:260vmax;height:260vmax}70%{width:22vmin;height:22vmin}82%{width:26vmin;height:26vmin}100%{width:0;height:0}}
+@keyframes fadeOut{to{opacity:0}}
+#whiteout{position:fixed;inset:0;z-index:79;background:#fff;opacity:0;pointer-events:all}
+#whiteout.on{animation:whiteIn .45s ease-in forwards}
+#whiteout.fade{opacity:1;animation:fadeOut .7s .05s forwards}
+@keyframes whiteIn{to{opacity:1}}
+/* câmera do fim: zoom lento */
+canvas#c{transition:filter 1.8s ease-in,transform 2.4s cubic-bezier(.2,.6,.3,1)}
+body.end-lose canvas#c{transform:scale(1.14) rotate(-1.2deg)}
+body.end-win canvas#c{transform:scale(1.08)}
+
+/* ---------- menu vivo ---------- */
+#menu h1 .lt{display:inline-block;animation:ltDrop .7s cubic-bezier(.3,1.6,.5,1) both}
+#menu h1 .lt.wob{animation:ltWob .6s ease-in-out}
+@keyframes ltDrop{0%{opacity:0;transform:translateY(-120px) rotate(-14deg)}60%{opacity:1}100%{transform:none}}
+@keyframes ltWob{0%,100%{transform:none}30%{transform:translateY(-10px) rotate(-6deg)}60%{transform:translateY(2px) rotate(4deg)}}
+#menu h1{animation:none}
+#mBeast{transition:transform .25s ease-out}
+#mBeast.hide{transform:translateY(-70px) scale(.8)!important;opacity:0;transition:transform .35s cubic-bezier(.6,0,.9,.4),opacity .3s}
+#mBeast{transform-box:view-box;transform-origin:600px 130px;transition:transform .25s ease-out,opacity .5s}
+#mBeast.peek{transition:transform .7s cubic-bezier(.2,1.4,.4,1)}
+.mPlay{position:relative;overflow:hidden;animation:mFade 1s .7s both,playBreath 2.4s 1.8s ease-in-out infinite}
+.mPlay::after{content:"";position:absolute;top:0;bottom:0;width:40%;left:-60%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);transform:skewX(-20deg);animation:shine 3.6s 2.2s ease-in-out infinite}
+@keyframes playBreath{0%,100%{box-shadow:0 6px 0 #000,0 0 30px rgba(255,170,40,.2)}50%{box-shadow:0 6px 0 #000,0 0 60px rgba(255,170,40,.55)}}
+@keyframes shine{0%,60%{left:-60%}85%,100%{left:130%}}
+.mPlay:hover{transform:translateY(-3px) scale(1.04) rotate(-1deg)}
+.mPlay:active{transform:translateY(4px) scale(.97,.93)}
+.mBtn:hover{animation:wiggle .4s ease-in-out}
+.mBtn:active{transform:translateY(3px) scale(.96,.92)}
+@keyframes wiggle{0%,100%{transform:translateY(-2px) rotate(0)}25%{transform:translateY(-2px) rotate(-2.5deg)}75%{transform:translateY(-2px) rotate(2.5deg)}}
+.mRow,.mLinks{animation:mFade .8s both}
+.mRow{animation-delay:.95s}.mLinks{animation-delay:1.15s}
+.mBtns{animation:none}
+.mLinks button{transition:color .15s,transform .15s}
+.mLinks button:hover{transform:translateY(-2px)}
+#menu .mAntL{animation:antIdle 3s ease-in-out infinite}
+#menu .mAntR{animation:antIdle 2.4s .8s ease-in-out infinite}
+#menu .mRunner{animation:runBottom 16s 4s linear infinite}
+#menu .mRunner .legs{animation:legs .12s steps(2) infinite}
+@keyframes antIdle{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes runBottom{0%{transform:translateX(0)}22%{transform:translateX(1500px)}100%{transform:translateX(1500px)}}
+.dirtPop{position:fixed;z-index:81;width:9px;height:7px;border-radius:40%;background:#ffcf4d;pointer-events:none;animation:dirtPop .6s ease-out forwards}
+@keyframes dirtPop{to{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(200deg) scale(.4)}}
+
+/* ---------- sorteio / escolha / configurações ---------- */
+#reveal:not([hidden]) .card{animation:cardIn .55s cubic-bezier(.2,1.3,.4,1) both}
+#rvRoll{display:inline-block;animation:rollTick .12s ease-out infinite alternate}
+#rvBody:not([hidden]) .who{animation:slam .5s cubic-bezier(.3,1.6,.5,1) both}
+#rvBody:not([hidden]) #rvText{animation:mFade .5s .25s both}
+#rvBody:not([hidden]) .abil{animation:mFade .5s .45s both}
+#rvBody:not([hidden]) .go{animation:mFade .5s .65s both,playBreath 2.4s 1.4s ease-in-out infinite}
+@keyframes cardIn{from{opacity:0;transform:scale(.7) rotate(-4deg)}to{opacity:1;transform:none}}
+@keyframes rollTick{from{transform:translateY(-4px) scale(1.06)}to{transform:translateY(3px)}}
+@keyframes slam{0%{opacity:0;transform:scale(2.6)}60%{opacity:1;transform:scale(.92)}100%{transform:none}}
+#pick:not([hidden]) .pickw>.k{animation:slam .5s both}
+#pickList .mon{animation:cdIn .4s cubic-bezier(.2,1.3,.4,1) both;transition:transform .15s,border-color .15s}
+#pickList .mon:hover{transform:translateY(-4px) rotate(-1deg);box-shadow:0 8px 24px rgba(0,0,0,.5)}
+#settings:not([hidden]) .settings-card{animation:cardIn .4s cubic-bezier(.2,1.2,.4,1) both}
+.big{transition:transform .12s,filter .12s}
+.big:hover{filter:brightness(1.15);transform:translateY(-2px)}
+.big:active{transform:translateY(2px) scale(.97)}
+/* derrota: polaroide balança de leve; vitória: cards pulsam no hover */
+.polaroid{animation:polIn .8s cubic-bezier(.2,.9,.3,1.15) both,polSway 5s 1.8s ease-in-out infinite}
+@keyframes polSway{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(-3.6deg) translateY(-3px)}}
+.cd{transition:transform .15s}
+.cd:hover{transform:translateY(-6px)}
+.cd.mvp{animation:cdIn .45s cubic-bezier(.2,.9,.3,1.3) forwards,mvpGlow 1.8s 2.5s ease-in-out infinite}
+@keyframes mvpGlow{0%,100%{box-shadow:0 0 24px rgba(255,207,58,.3)}50%{box-shadow:0 0 50px rgba(255,207,58,.7)}}
+.cd .crown{animation:crownDrop .6s cubic-bezier(.3,1.6,.5,1) forwards}
+@keyframes crownDrop{from{opacity:0;transform:translateY(-40px) rotate(-30deg)}to{opacity:1;transform:none}}
+.cd .pt.done{animation:ptPop .3s ease-out}
+@keyframes ptPop{50%{transform:scale(1.25);color:#ffd34d}}
 
 /* ---------- HUD ---------- */
 #hud{position:fixed;inset:0;pointer-events:none;z-index:10}
@@ -386,6 +482,13 @@ body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect abilit
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="wipe" hidden aria-hidden="true">
+  <div class="slab"><div class="crumbs"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <svg class="runner" viewBox="0 0 120 70"><g fill="#120a05"><ellipse cx="22" cy="38" rx="20" ry="14"/><ellipse cx="55" cy="36" rx="13" ry="8"/><circle cx="84" cy="30" r="12"/></g><g class="legs" fill="none" stroke="#120a05" stroke-width="3.5" stroke-linecap="round"><path d="M50 40 L38 62 L30 66"/><path d="M56 41 L58 64 L66 68"/><path d="M60 39 L78 58 L88 60"/></g><g fill="none" stroke="#120a05" stroke-width="3" stroke-linecap="round"><path d="M90 22 Q100 4 112 6"/><path d="M86 20 Q90 2 100 0"/></g></svg>
+  </div>
+</div>
+<div id="iris" hidden aria-hidden="true"><i></i></div>
+<div id="whiteout" hidden aria-hidden="true"></div>
 
 <section id="menu" class="screen">
   <svg class="art" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
@@ -398,6 +501,7 @@ body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect abilit
     <!-- fresta no teto: o predador espia -->
     <ellipse cx="600" cy="150" rx="260" ry="120" fill="url(#mEyeHalo)" class="mHalo"/>
     <path d="M0 0 H1200 V150 L1100 185 L1010 140 L905 210 L810 172 L715 240 L610 186 L505 244 L410 182 L305 216 L200 160 L95 196 L0 158Z" fill="#000"/>
+    <g id="mBeast">
     <g class="mLegs" stroke="#000" stroke-width="11" fill="none" stroke-linecap="round" stroke-linejoin="round">
       <path d="M520 185 L455 285 L415 308"/><path d="M680 185 L752 278 L800 296"/>
       <path d="M560 200 L540 300 L512 330"/><path d="M640 200 L664 298 L694 326"/>
@@ -407,15 +511,17 @@ body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect abilit
       <circle cx="518" cy="113" r="7" fill="#ff5030"/><circle cx="682" cy="113" r="7" fill="#ff5030"/>
       <circle cx="588" cy="104" r="4.5" fill="#ff7050"/><circle cx="612" cy="104" r="4.5" fill="#ff7050"/>
     </g>
+    </g>
     <!-- poeira caindo da fresta -->
     <g class="mDust" fill="#c9a070">
       <circle cx="380" cy="230" r="2"/><circle cx="610" cy="260" r="1.6"/><circle cx="830" cy="240" r="2.2"/><circle cx="720" cy="300" r="1.4"/><circle cx="470" cy="280" r="1.8"/><circle cx="960" cy="260" r="1.3"/><circle cx="250" cy="250" r="1.6"/>
     </g>
     <!-- formigas no chão, de costas pra ameaça -->
     <g fill="#120a05" stroke="#120a05" stroke-linecap="round">
-      <g transform="translate(120 680) scale(1.4)"><ellipse cx="22" cy="38" rx="20" ry="14"/><ellipse cx="55" cy="36" rx="13" ry="8"/><circle cx="84" cy="30" r="12"/><g fill="none" stroke-width="3.5"><path d="M50 40 L38 62 L30 66"/><path d="M56 41 L58 64 L66 68"/><path d="M60 39 L78 58 L88 60"/><path d="M90 22 Q100 4 112 6"/><path d="M86 20 Q90 2 100 0"/></g></g>
-      <g transform="translate(1080 690) scale(-1.25 1.25)"><ellipse cx="22" cy="38" rx="20" ry="14"/><ellipse cx="55" cy="36" rx="13" ry="8"/><circle cx="84" cy="30" r="12"/><g fill="none" stroke-width="3.5"><path d="M50 40 L38 62 L30 66"/><path d="M56 41 L58 64 L66 68"/><path d="M60 39 L78 58 L88 60"/><path d="M90 22 Q100 4 112 6"/><path d="M86 20 Q90 2 100 0"/></g></g>
+      <g class="mAntL"><g transform="translate(120 680) scale(1.4)"><ellipse cx="22" cy="38" rx="20" ry="14"/><ellipse cx="55" cy="36" rx="13" ry="8"/><circle cx="84" cy="30" r="12"/><g fill="none" stroke-width="3.5"><path d="M50 40 L38 62 L30 66"/><path d="M56 41 L58 64 L66 68"/><path d="M60 39 L78 58 L88 60"/><path d="M90 22 Q100 4 112 6"/><path d="M86 20 Q90 2 100 0"/></g></g></g>
+      <g class="mAntR"><g transform="translate(1080 690) scale(-1.25 1.25)"><ellipse cx="22" cy="38" rx="20" ry="14"/><ellipse cx="55" cy="36" rx="13" ry="8"/><circle cx="84" cy="30" r="12"/><g fill="none" stroke-width="3.5"><path d="M50 40 L38 62 L30 66"/><path d="M56 41 L58 64 L66 68"/><path d="M60 39 L78 58 L88 60"/><path d="M90 22 Q100 4 112 6"/><path d="M86 20 Q90 2 100 0"/></g></g></g>
     </g>
+    <g class="mRunner"><g transform="translate(-160 742) scale(.55)"><g fill="#120a05"><ellipse cx="22" cy="38" rx="20" ry="14"/><ellipse cx="55" cy="36" rx="13" ry="8"/><circle cx="84" cy="30" r="12"/></g><g class="legs" fill="none" stroke="#120a05" stroke-width="3.5" stroke-linecap="round"><path d="M50 40 L38 62 L30 66"/><path d="M56 41 L58 64 L66 68"/><path d="M60 39 L78 58 L88 60"/></g><g fill="none" stroke="#120a05" stroke-width="3" stroke-linecap="round"><path d="M90 22 Q100 4 112 6"/><path d="M86 20 Q90 2 100 0"/></g></g></g>
   </svg>
   <div class="mVig" aria-hidden="true"></div>
   <div class="mWrap">

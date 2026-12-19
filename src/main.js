@@ -340,8 +340,11 @@ const ui = {
   // nome do lugar (câmara marcante ou andar) no alto da tela
   // transição do fim: a imagem do jogo desbota (derrota) ou estoura de luz (vitória)
   endFx(kind) {
+    const c = $('c');
+    if (!kind) c.style.transition = 'none';
     document.body.classList.remove('end-lose', 'end-win');
     if (kind) document.body.classList.add('end-' + kind);
+    if (!kind) { void c.offsetWidth; c.style.transition = ''; }
   },
   lastAnt(on) {
     const el = $('lastAnt');
@@ -456,7 +459,91 @@ let game = null, running = false, paused = false, last = performance.now();
 
 function show(id) {
   for (const s of ['menu', 'pick', 'reveal', 'end', 'pause', 'rotate', 'settings']) $(s).hidden = s !== id;
+  if (id === 'menu') menuEnter();
 }
+
+// cortina de terra: cai cobrindo a tela, troca o que tem atrás e sai caindo
+let wiping = false;
+function wipe(fn, kind = '') {
+  const w = $('wipe');
+  if (wiping) { fn(); return; }
+  wiping = true;
+  w.hidden = false;
+  w.className = 'in ' + kind;
+  sfx.whoosh?.();
+  setTimeout(() => {
+    try { fn(); } finally {
+      sfx.thud?.();
+      w.className = 'out ' + kind;
+      setTimeout(() => { w.hidden = true; w.className = ''; wiping = false; }, 600);
+    }
+  }, 400);
+}
+// o clique precisa abrir som/tela cheia/mouse na hora (o navegador exige o gesto)
+function viaWipe(fn, { lock = false, kind = '' } = {}) {
+  return (...a) => {
+    sfx.start();
+    goFull();
+    if (lock && !coarse) { try { $('c').requestPointerLock()?.catch?.(() => {}); } catch {} }
+    wipe(() => fn(...a), kind);
+  };
+}
+
+// ---------- menu vivo ----------
+// título: cada letra cai com quique; de vez em quando uma se mexe
+(() => {
+  const h = document.querySelector('#menu h1');
+  const txt = h.textContent;
+  h.setAttribute('aria-label', txt);
+  h.innerHTML = [...txt].map((ch, i) => `<span class="lt" aria-hidden="true" style="animation-delay:${0.15 + i * 0.06}s">${ch}</span>`).join('');
+})();
+let menuTimers = [];
+function menuEnter() {
+  for (const t of menuTimers) clearTimeout(t);
+  menuTimers = [];
+  const beast = $('mBeast');
+  beast.classList.remove('hide', 'peek');
+  const loop = () => {
+    if ($('menu').hidden) return;
+    const r = Math.random();
+    if (r < 0.45) {
+      // some na fresta e volta de supetão
+      beast.classList.add('hide');
+      menuTimers.push(setTimeout(() => { beast.classList.remove('hide'); beast.classList.add('peek'); }, 1300 + Math.random() * 1500));
+      menuTimers.push(setTimeout(() => beast.classList.remove('peek'), 3600));
+    } else {
+      const lts = document.querySelectorAll('#menu h1 .lt');
+      const el = lts[(Math.random() * lts.length) | 0];
+      el.style.animationDelay = '0s';
+      el.classList.remove('wob'); void el.offsetWidth; el.classList.add('wob');
+    }
+    menuTimers.push(setTimeout(loop, 3500 + Math.random() * 4500));
+  };
+  menuTimers.push(setTimeout(loop, 4000));
+}
+// os olhos acompanham o mouse/dedo
+addEventListener('pointermove', (e) => {
+  if ($('menu').hidden) return;
+  const b = $('mBeast');
+  if (b.classList.contains('hide')) return;
+  const dx = (e.clientX / innerWidth - 0.5) * 2, dy = (e.clientY / innerHeight - 0.3) * 2;
+  b.style.transform = `translate(${(dx * 22).toFixed(1)}px,${(Math.max(-0.4, dy) * 10).toFixed(1)}px)`;
+}, { passive: true });
+// terra espirrando do botão clicado
+addEventListener('pointerdown', (e) => {
+  const btn = e.target.closest?.('.mPlay,.mBtn,.big,.mon');
+  if (!btn) return;
+  for (let i = 0; i < 10; i++) {
+    const d = document.createElement('i');
+    d.className = 'dirtPop';
+    const a = Math.random() * Math.PI * 2, r = 40 + Math.random() * 60;
+    d.style.left = e.clientX + 'px'; d.style.top = e.clientY + 'px';
+    d.style.setProperty('--dx', `${Math.cos(a) * r}px`); d.style.setProperty('--dy', `${Math.sin(a) * r - 20}px`);
+    d.style.background = i % 3 ? '#6b4024' : '#ffcf4d';
+    document.body.appendChild(d);
+    setTimeout(() => d.remove(), 650);
+  }
+}, { passive: true });
 
 // ---------- configurações (menu e pausa) ----------
 let settingsReturn = 'menu';
@@ -493,7 +580,7 @@ function closeSettings() {
   if (settingsReturnFocus && settingsReturnFocus.focus) settingsReturnFocus.focus();
 }
 for (const [id, key] of SET_FIELDS) $(id).addEventListener('input', (e) => saveSettings({ [key]: Number(e.target.value) }));
-for (const [id, key] of SET_CHECKS) $(id).addEventListener('change', (e) => saveSettings({ [key]: e.target.checked }));
+for (const [id, key] of SET_CHECKS) $(id).addEventListener('change', (e) => saveSettings(key === 'reduceEffects' ? { reduceEffects: e.target.checked, fxChosen: true } : { [key]: e.target.checked }));
 $('setQuality').addEventListener('change', (e) => saveSettings({ quality: e.target.value }));
 $('openSettings').onclick = () => openSettings('menu');
 $('psSettings').onclick = () => openSettings('pause');
@@ -546,7 +633,8 @@ function pickMonster() {
     const b = document.createElement('button');
     b.className = 'mon';
     b.innerHTML = `<b style="color:${d.color}">${esc(d.name)}</b><span><i>Q</i> ${esc(d.ability.name)} · <i>R</i> ${esc(d.ability2.name)} · <i>Passiva</i> ${esc(d.passive.name)}</span>`;
-    b.onclick = () => chooseMonster(k);
+    b.style.animationDelay = `${list.children.length * 0.05}s`;
+    b.onclick = viaWipe(() => chooseMonster(k));
     list.appendChild(b);
   }
   show('pick');
@@ -611,7 +699,7 @@ function card(role, type) {
     $('rvText').textContent = `O monstro desta partida é: ${d.name}. Vocês são 5 formigas: segure E (ou segure COLETAR) para pegar cada um dos 4 ovos e leve à rainha. Depois cavem a saída — a maioria (3 de 5) escapando vence. Dois golpes e você cai; segure para resgatar colegas caídas ou enterradas (${BURY_TIME} s). O coração acelera com o monstro perto: fuja ou se esconda.`;
     $('rvAbil').innerHTML = `Cuidado: <b>${esc(d.ability.name)}</b> · ${esc(cleanDesc(d.ability.desc))}<br><b>${esc(d.ability2.name)}</b> · ${esc(cleanDesc(d.ability2.desc))}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(cleanDesc(d.passive.desc))}`;
   }
-  $('rvGo').onclick = () => start(role, type);
+  $('rvGo').onclick = viaWipe(() => start(role, type), { lock: true });
   $('rvGo').focus();
 }
 
@@ -675,12 +763,24 @@ function end(r) {
   running = false;
   sfx.play(false);
   controls.enabled = false;
-  $('hud').hidden = true;
   try { document.exitPointerLock?.(); } catch {}
-  ui.endFx(null);
   clearTimeout(winTimer);
-  show('end');
   const youWin = r.role === 'ant' ? r.antsWin : !r.antsWin;
+  const fx = youWin ? $('whiteout') : $('iris');
+  fx.hidden = false;
+  fx.className = youWin ? 'on' : 'close';
+  if (!youWin) sfx.thud?.();
+  setTimeout(() => {
+    ui.endFx(null);
+    $('hud').hidden = true;
+    showEnd(r, youWin);
+    fx.className = 'fade';
+    setTimeout(() => { fx.hidden = true; fx.className = ''; }, 800);
+  }, youWin ? 450 : 760);
+}
+
+function showEnd(r, youWin) {
+  show('end');
   const seed = currentSeed !== null ? `Seed do mapa: ${currentSeed} (repita com ?seed=${currentSeed})` : '';
   $('end').classList.toggle('win', youWin);
   $('end').classList.toggle('lose', !youWin);
@@ -786,6 +886,7 @@ function showCards(r, seed) {
     const k = Math.min(1, Math.max(0, (now - t0) / 1300)), e = 1 - Math.pow(1 - k, 3);
     for (const el of els) el.textContent = Math.round(+el.dataset.v * e).toLocaleString('pt-BR');
     if (k < 1 && !w.hidden) requestAnimationFrame(tick);
+    else if (k >= 1) { for (const el of els) el.classList.add('done'); sfx.collect?.(); }
   };
   requestAnimationFrame(tick);
   $('cdPts').innerHTML = recordLine(r);
@@ -819,19 +920,19 @@ function toMenu() {
   show('menu');
 }
 
-$('play').onclick = begin;
-$('playAnt').onclick = beginAnt;
-$('playMon').onclick = pickMonster;
-$('tutAnt').onclick = () => { sfx.start(); goFull(); lastMode = 'ant'; start('ant', 'aranha', true); };
-$('tutMon').onclick = () => { sfx.start(); goFull(); lastMode = 'monster'; lastType = 'aranha'; start('monster', 'aranha', true); };
-$('pkBack').onclick = () => show('menu');
-$('pkRand').onclick = () => chooseMonster(randomMonster());
-$('enAgain').onclick = again;
-$('enMenu').onclick = toMenu;
-$('winAgain').onclick = again;
-$('winMenu').onclick = toMenu;
+$('play').onclick = viaWipe(begin);
+$('playAnt').onclick = viaWipe(beginAnt);
+$('playMon').onclick = viaWipe(pickMonster);
+$('tutAnt').onclick = viaWipe(() => { lastMode = 'ant'; start('ant', 'aranha', true); }, { lock: true });
+$('tutMon').onclick = viaWipe(() => { lastMode = 'monster'; lastType = 'aranha'; start('monster', 'aranha', true); }, { lock: true });
+$('pkBack').onclick = viaWipe(() => show('menu'));
+$('pkRand').onclick = viaWipe(() => chooseMonster(randomMonster()));
+$('enAgain').onclick = viaWipe(again);
+$('enMenu').onclick = viaWipe(toMenu);
+$('winAgain').onclick = viaWipe(again);
+$('winMenu').onclick = viaWipe(toMenu);
 $('psGo').onclick = () => pause(false);
-$('psMenu').onclick = toMenu;
+$('psMenu').onclick = viaWipe(toMenu);
 $('bPause').onclick = () => pause(true);
 $('tutSkip').onclick = () => { if (game && game.tut) game.tut.skip(); $('tutSkip').hidden = true; };
 const minimap = new Minimap($('mini'), $('bigmap'));
@@ -877,13 +978,14 @@ function loop(t) {
   requestAnimationFrame(loop);
   const dt = (t - last) / 1000;
   last = t;
-  if (game && running && !paused) { adaptResolution(dt); game.update(dt); }
+  if (game && running && !paused) { adaptResolution(dt); game.update(dt * (game.over ? 0.35 : 1)); }
   else if (game && !running) game.render(0);
 }
 requestAnimationFrame(loop);
 
 // menu pronto: some a tela de carregamento (o vigia no index.html cuida de falhas)
 syncSettingsUi();
+menuEnter();
 document.body.dataset.booted = '1';
 $('loading').hidden = true;
 $('loadError').hidden = true;

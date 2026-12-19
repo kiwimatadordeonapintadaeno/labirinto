@@ -24,14 +24,6 @@ export function defaultQualityFor(env = {}) {
   return (mem >= 8 && cores >= 8) ? 'med' : 'low';
 }
 
-const prefersReduced = () => {
-  try {
-    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    return false;
-  }
-};
-
 const DEFAULTS = {
   // playtest: sensibilidade inicial era baixa demais no celular
   mouseSens: 1.15,
@@ -45,8 +37,10 @@ const DEFAULTS = {
   muted: false,
   quality: defaultQualityFor(),
   qualityChosen: false,
-  // Sem nada salvo, quem pediu menos movimento no sistema já começa com efeitos reduzidos.
-  reduceEffects: prefersReduced(),
+  // Desligado por padrão: o Windows com "animações desligadas" ligava isso sozinho
+  // e a interface ficava toda dura. Só vale se a pessoa marcar nas configurações.
+  reduceEffects: false,
+  fxChosen: false,
   colorblind: false,
   captions: true,
   buttonScale: 1,
@@ -78,7 +72,8 @@ function sanitize(raw = {}) {
     muted: bool(src.muted, DEFAULTS.muted),
     quality: QUALITIES.includes(src.quality) ? src.quality : DEFAULTS.quality,
     qualityChosen: bool(src.qualityChosen, false),
-    reduceEffects: bool(src.reduceEffects, DEFAULTS.reduceEffects),
+    fxChosen: bool(src.fxChosen, false),
+    reduceEffects: src.fxChosen === true ? bool(src.reduceEffects, false) : false,
     colorblind: bool(src.colorblind, DEFAULTS.colorblind),
     captions: bool(src.captions, DEFAULTS.captions),
     buttonScale: clamp(src.buttonScale, 0.7, 1.5, DEFAULTS.buttonScale),
