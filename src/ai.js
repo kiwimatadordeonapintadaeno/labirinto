@@ -779,6 +779,7 @@ export class MonsterBot {
         if (m.type === 'lacraia' && clear && d > 3 && d < 10 && fa < 0.12) inp.ability = true;
         if (m.type === 'vespa' && los && d > 2.4 && d < 6.8 && fa < 0.1) inp.ability = true;
         if (m.type === 'escorpiao' && d < 2.7 && fa < 0.25) { inp.ability = true; inp.attack = false; }
+        if (m.type === 'leao' && d > 4 && this.R() < dt * 0.6) inp.ability = true; // funil no caminho da volta (Claude)
       }
       // segunda habilidade
       if (canAct && g.now >= m.ability2Ready) {
@@ -787,6 +788,7 @@ export class MonsterBot {
         if (m.type === 'grilo' && d > 5) inp.ability2 = true;
         if (m.type === 'lacraia' && d < 6) inp.ability2 = true;
         if (m.type === 'vespa' && d < 9) inp.ability2 = true;
+        if (m.type === 'leao' && los && d > 1.5 && d < 6.5 && fa < 0.3) inp.ability2 = true;
       }
     } else {
       this.edge = null;
@@ -830,6 +832,7 @@ export class MonsterBot {
       if (m.type === 'louva' && !m.camo) inp.ability = true;
       if (m.type === 'aranha' && g.now >= m.ability2Ready && this.R() < dt * 0.08) inp.ability2 = true;
       if (m.type === 'aranha' && g.map.field(m.x, m.y + 1, m.z) < 1.6 && this.R() < dt * 0.2) inp.ability = true;
+      if (m.type === 'leao' && g.map.field(m.x, m.y + 1, m.z) < 1.6 && this.R() < dt * 0.2) inp.ability = true; // funil nas passagens estreitas
     }
     return inp;
   }

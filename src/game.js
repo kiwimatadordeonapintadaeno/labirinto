@@ -29,6 +29,7 @@ import { Ambience } from './themes.js';
 import { Juice, Burst, Debris } from './juice.js';
 import { Intro } from './intro.js';
 import { CaveIn } from './cavein.js';
+import { AntLion } from './antlion.js';
 import { proximityGain, PROXIMITY_MONSTER_GAIN, monsterStepGain } from './audio.js';
 import { watchedGaze, WatchedTracker } from './tension.js';
 
@@ -304,6 +305,7 @@ export class Game {
     this.juice = new Juice(role);
     this.burst = new Burst(this.scene, glowTexture());
     this.debris = new Debris(this.scene); // v1.5.0 fragmentos de folha/galho (pool, teto 120)
+    this.antlion = new AntLion(this); // formiga-leão: funis de areia
     this.cavein = new CaveIn(this); // desabamento vivo: pedras caindo do teto
     const burstEmit = this.burst.emit.bind(this.burst);
     this.burst.emit = (x, y, z, color, n = 30, speed, up) => burstEmit(x, y, z, color, Math.max(4, Math.round(n * (settings.quality === 'low' ? 0.5 : settings.quality === 'retro' ? 0.35 : 1))), speed, up);
@@ -2067,6 +2069,10 @@ export class Game {
         m.recoverUntil = this.now + 1.6;
       }
       m.abilityReady = this.now + cd;
+    } else if (m.type === 'leao') {
+      this.antlion.dig(m);
+      m.abilityReady = this.now + cd;
+      if (m === this.local) this.ui.toast('Funil cavado', '', 1.2);
     } else if (m.type === 'grilo') {
       m.dashT = m.dashDur = 0.55;
       m.dashLift = 0.9;
@@ -2203,6 +2209,8 @@ export class Game {
       m.armorUntil = this.now + 7;
       this.near(m) && this.sfx.hit();
       if (m === this.local) this.ui.toast('Couraça ativa por 7 s', 'good', 2);
+    } else if (m.type === 'leao') {
+      this.antlion.spray(m);
     } else if (m.type === 'grilo') {
       m.sprintUntil = this.now + 4;
       this.near(m) && this.sfx.jump();
@@ -2459,6 +2467,7 @@ export class Game {
       e.collecting = null;
       e.action = null;
       const held = this.mashTick(e, inp);
+      this.antlion.climbStep(e, inp, dt);
       const botFactor = (e.ctrl ? BOT_PROGRESS : 1) * e.mash;
       if (e.state === 'down') {
         // v1.4.0: caída rasteja até uma colega OU até os cogumelos — segurando
@@ -2525,6 +2534,7 @@ export class Game {
         if (e.egg && this.atQueen(e)) this.deliverEgg(e);
         if (this.now < e.boostUntil) sp *= ANT.hurtBoost;
         if (this.now < e.stuckUntil) sp *= 0.15;
+        if (e.pit) sp = 0; // presa no funil da formiga-leão
         if (this.now < e.slowUntil) sp *= 0.5;
         sp *= this.events.slow(e);
         if (e.collecting) {

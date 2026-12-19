@@ -138,6 +138,7 @@ export class Showcase {
     add(pose('louva'), 'louva', at(8.4, -1.0), 0.15);
     add(pose('sapo'), 'sapo', at(8.4, 1.15), -0.15);
     add(pose('grilo'), 'grilo', at(8.0, 3.6), -0.7);
+    add(pose('leao'), 'leao', at(6.6, 1.3), -0.3);
     for (const c of this.chars) c.baseScale = c.model.body.scale.clone();
     this.extras = [];
   }

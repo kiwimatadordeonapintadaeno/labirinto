@@ -284,6 +284,7 @@ export const EYES = {
   lacraia: [0.17, 0.44, -1.13, 0.06],
   vespa: [0.17, 1.36, -0.72, 0.09],
   escorpiao: [0.1, 0.62, -0.7, 0.06],
+  leao: [0.17, 0.5, -0.68, 0.05],
 };
 const SPH = new THREE.SphereGeometry(1, 14, 10);
 

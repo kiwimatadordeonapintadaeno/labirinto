@@ -173,5 +173,15 @@ export const MONSTERS = {
     passive: { name: 'Pinças', desc: 'Mordidas não deixam ele mais lento enquanto carrega.' },
     color: '#b080c0',
   },
+  leao: {
+    size: 2,
+    name: 'Formiga-leão',
+    tagline: 'Cava funis de areia e espera no fundo.',
+    speed: 3.6, eye: 0.75, radius: 0.5, range: 1.9,
+    ability: { name: 'Funil', cd: 8, desc: 'Cava um funil de areia escondido. Quem cai escorrega pro fundo e precisa martelar pra subir.' },
+    ability2: { name: 'Areia', cd: 24, desc: 'Joga um leque de areia até 7 m à frente: quem leva fica tonta, lenta e revelada.' },
+    passive: { name: 'Fundo do funil', desc: 'Sente quem está presa num funil, de qualquer distância. Até 4 funis.' },
+    color: '#c89850',
+  },
 };
 export const MONSTER_KEYS = Object.keys(MONSTERS);

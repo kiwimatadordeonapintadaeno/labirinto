@@ -501,7 +501,40 @@ function makeScorpion() {
   return finish(root, body, legs, { arms, tail, kind: 'escorpiao', shadow: 0.7, shadowZ: 1.5 });
 }
 
-export const builders = { aranha: makeSpider, louva: makeMantis, sapo: makeFrog, grilo: makeCricket, lacraia: makeCentipede, vespa: makeWasp, escorpiao: makeScorpion };
+// ---------- FORMIGA-LEÃO (Claude) ----------
+// larva gorda, cor de areia, rente ao chão, com duas mandíbulas em foice
+function makeAntlion() {
+  const root = new THREE.Group(), body = new THREE.Group();
+  root.add(body);
+  const sand = mat(0x9a7a4c, { roughness: 0.95 });
+  const dark = mat(0x4a3420, { roughness: 0.8 });
+  const jaw = mat(0x2a1a0c, { roughness: 0.25, metalness: 0.2 });
+  // abdômen enorme e segmentado
+  for (let i = 0; i < 4; i++) blob(i % 2 ? dark : sand, V(0, 0.42 - i * 0.02, 0.2 + i * 0.28), [0.5 - i * 0.07, 0.34 - i * 0.04, 0.3], body);
+  // pelos espetados
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2, r = 0.42;
+    seg(dark, V(Math.cos(a) * r, 0.5 + Math.sin(a) * 0.12, 0.45 + Math.sin(a * 2) * 0.2), V(Math.cos(a) * (r + 0.18), 0.62 + Math.sin(a) * 0.15, 0.5 + Math.sin(a * 2) * 0.25), 0.015, body, true);
+  }
+  blob(sand, V(0, 0.42, -0.25), [0.34, 0.22, 0.26], body); // tórax
+  blob(dark, V(0, 0.4, -0.58), [0.26, 0.15, 0.22], body);  // cabeça chata
+  const eye = mat(0xff3010, { emissive: 0xff2000, emissiveIntensity: 2.2, roughness: 0.1 });
+  const legs = [], arms = [];
+  for (const s of [-1, 1]) {
+    blob(eye, V(s * 0.17, 0.5, -0.68), [0.045, 0.045, 0.045], body);
+    // mandíbula em foice com dentes
+    const a = new THREE.Group();
+    a.position.set(s * 0.14, 0.4, -0.72);
+    chain(jaw, [V(0, 0, 0), V(s * 0.22, 0.02, -0.35), V(s * 0.12, 0.03, -0.7), V(-s * 0.1, 0.03, -0.85)], 0.05, a, true);
+    for (let k = 0; k < 3; k++) seg(jaw, V(s * (0.17 - k * 0.03), 0.02, -0.3 - k * 0.15), V(s * (0.05 - k * 0.03), 0.02, -0.34 - k * 0.15), 0.018, a, true);
+    body.add(a);
+    arms.push(a);
+    for (let i = 0; i < 3; i++) leg(dark, V(s * 0.28, 0.35, -0.35 + i * 0.18), [V(s * 0.35, 0.1, -0.1 + i * 0.05), V(s * 0.55, -0.35, -0.15 + i * 0.1)], 0.04, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
+  }
+  return finish(root, body, legs, { arms, kind: 'leao', shadow: 0.75, shadowZ: 1.3 });
+}
+
+export const builders = { aranha: makeSpider, louva: makeMantis, sapo: makeFrog, grilo: makeCricket, lacraia: makeCentipede, vespa: makeWasp, escorpiao: makeScorpion, leao: makeAntlion };
 
 // ---------- PRIMEIRA PESSOA ----------
 export function makeViewmodel(kind) {
@@ -590,6 +623,15 @@ export function makeViewmodel(kind) {
       g.add(f);
       parts.push(f);
     }
+  } else if (kind === 'leao') {
+    const jw = mat(0x2a1a0c, { roughness: 0.25, metalness: 0.2 });
+    for (const s of [-1, 1]) {
+      const f = new THREE.Group();
+      f.position.set(s * 0.34, -0.36, -0.38);
+      chain(jw, [V(0, 0, 0), V(s * 0.08, 0, -0.25), V(-s * 0.08, 0, -0.5)], 0.035, f, true);
+      g.add(f);
+      parts.push(f);
+    }
   }
   g.userData.parts = parts;
   g.userData.kind = kind;
@@ -620,7 +662,7 @@ export function animateViewmodel(vm, t, bob, side = -1, reduceFx = false, combo 
     } else if (k === 'aranha') {
       p.rotation.x = -strike * 1.7 * kSide * ampFx;
       p.position.z = -0.34 - strike * 0.45 * kSide;
-    } else if (k === 'lacraia' || k === 'vespa' || k === 'escorpiao') {
+    } else if (k === 'lacraia' || k === 'vespa' || k === 'escorpiao' || k === 'leao') {
       p.rotation.y = s * strike * 1.25 * kSide * ampFx;
       p.rotation.x = strike * 0.7 * kSide * ampFx;
       p.position.z = -0.34 - strike * 0.5 * kSide;

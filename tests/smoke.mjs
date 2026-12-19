@@ -9,7 +9,7 @@ import { AntMap } from '../src/map.js';
 // --- balanceamento da reforma ---
 assert.equal(ANT_COUNT, 5, '5 formigas');
 assert.equal(EGGS, 4, '4 ovos');
-assert.equal(MONSTER_KEYS.length, 7, '7 monstros mantidos');
+assert.equal(MONSTER_KEYS.length, 8, '8 monstros (v1.9: formiga-leão)');
 assert.ok(TRACK_RANGE <= 14 && TRACK_TIME <= 4, 'pegadas curtas');
 assert.equal(PLAYER_MONSTER_SPEED, 1, 'sem bônus escondido p/ monstro jogador');
 assert.ok(BOT_MONSTER_SPEED >= 0.9 && BOT_MONSTER_SPEED <= 1, 'bot com regras próximas');
