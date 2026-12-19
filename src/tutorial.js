@@ -55,7 +55,7 @@ export class Tutorial {
         { text: c ? `Habilidades: ${g.monster.def.ability.name} e ${g.monster.def.ability2.name} (botões na tela)` : `Habilidades: Q ou clique direito (${g.monster.def.ability.name}) e R (${g.monster.def.ability2.name})`, ok: () => L.abilityReady > g.now || L.ability2Ready > g.now + 1 },
       ];
     }
-    this.steps.push({ text: g.role === 'ant' ? 'Pronto! Agora é pra valer: 4 ovos na rainha, cavem a saída e a maioria (3 de 5) precisa escapar' : 'Pronto! Agora é pra valer: impeça os 4 ovos e que a maioria escape', ok: () => this.t > 4.5, last: true });
+    this.steps.push({ text: g.role === 'ant' ? 'Pronto! Agora é pra valer: 4 ovos na rainha, encostem na saída liberada e a maioria (3 de 5) precisa escapar' : 'Pronto! Agora é pra valer: impeça os 4 ovos e que a maioria escape', ok: () => this.t > 4.5, last: true });
     this.show();
   }
 

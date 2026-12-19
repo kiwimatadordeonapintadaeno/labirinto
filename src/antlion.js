@@ -8,7 +8,9 @@ import { fwdX, fwdZ } from './util.js';
 
 export const ANTLION = {
   MAX_PITS: 4,
-  PIT_R: 0.85,        // raio que prende
+  PIT_R: 1.15,        // raio que prende (assinatura: funil grande)
+  SUCK_R: 2.8,        // assinatura: suga quem passa perto
+  SUCK: 2.6,          // m/s de succao
   PRESS: 0.1,         // subida por toque (5 toques/s ~ 2 s)
   HOLD: 0.1,          // subida por segundo segurando (10 s: martelar é muito melhor)
   BOT: 0.3,           // subida por segundo das bots
@@ -81,6 +83,15 @@ export class AntLion {
     const pit = e.pit;
     if (!pit) {
       if (!e.alive || e.hidden || e.state !== 'ok' || g.now < (e.pitSafeUntil || 0)) return false;
+      // assinatura formiga-leao: o funil SUGA quem passa perto (da pra lutar contra)
+      for (const p of this.pits) {
+        if (p.ant || Math.abs(e.y - p.y) > 1) continue;
+        const dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz);
+        if (d > ANTLION.SUCK_R || d <= ANTLION.PIT_R) continue;
+        const k = ANTLION.SUCK * (1 - d / ANTLION.SUCK_R) * dt;
+        g.move(e, (dx / d) * k, (dz / d) * k);
+        if (e === g.local && g.R() < dt * 3) g.ui.toast('O funil está te sugando!', 'bad', 1.2);
+      }
       for (const p of this.pits) {
         if (p.ant || Math.hypot(e.x - p.x, e.z - p.z) > ANTLION.PIT_R || Math.abs(e.y - p.y) > 1) continue;
         p.ant = e; p.climb = 0; e.pit = p;

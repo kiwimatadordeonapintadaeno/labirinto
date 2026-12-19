@@ -213,12 +213,9 @@ const ui = {
           } else if (help.kind === 'wallbuild') {
             prompt = L.action ? 'Tapando com terra…' : key('tapar com terra', 'Cavar');
             ring = t.buildProg || 0;
-          } else if (help.kind === 'exitdig') {
-            prompt = L.action ? `Cavando a saída... ${Math.round(t.dig * 100)}%` : key('cavar a saída', 'Cavar');
-            ring = t.dig;
           } else {
             const verb = help.kind === 'dig' ? 'desenterrar' : 'levantar';
-            prompt = L.action ? `${verb === 'desenterrar' ? 'Desenterrando' : 'Levantando'} ${t.name}...` : key(`${verb} ${t.name}`, 'Ajudar');
+            prompt = help.kind === 'dig' ? `APERTE sem parar pra desenterrar ${t.name}!` : L.action ? `Levantando ${t.name}...` : key(`levantar ${t.name}`, 'Ajudar');
             ring = t.rescue;
           }
         } else if (aim) {
@@ -306,7 +303,7 @@ const ui = {
     if (viewer.alive && viewer.kind === 'ant') {
       goal = g.nearestExit(viewer, true);
       what = 'saída';
-      if (!goal && g.exitsPowered) { goal = g.nearestExit(viewer); what = 'cavar saída'; }
+      if (!goal && g.exitsPowered) { goal = g.nearestExit(viewer); what = 'saída'; }
       if (g.hatch.open && (!goal || g.ants.filter((a) => a.inGame).length === 1)) { goal = g.hatch; what = 'escotilha'; }
     }
     $('compass').hidden = !goal;
@@ -804,7 +801,7 @@ function card(role, type) {
     $('rvK').textContent = 'Você é uma formiga';
     $('rvWho').textContent = 'Sobreviva';
     $('rvWho').style.color = '#ffd34d';
-    $('rvText').textContent = `O monstro desta partida é: ${d.name}. Vocês são 5 formigas: segure E (ou segure COLETAR) para pegar cada um dos 4 ovos e leve à rainha. Depois cavem a saída — a maioria (3 de 5) escapando vence. Dois golpes e você cai; segure para resgatar colegas caídas ou enterradas (${BURY_TIME} s). O coração acelera com o monstro perto: fuja ou se esconda.`;
+    $('rvText').textContent = `O monstro desta partida é: ${d.name}. Vocês são 5 formigas: segure E (ou segure COLETAR) para pegar cada um dos 4 ovos e leve à rainha. Depois encostem numa saída liberada pra fugir — maioria (3 de 5) escapando vence. Dois golpes e você cai; aperte sem parar pra desenterrar colegas do casulo, segure pra levantar caídas (${BURY_TIME} s). O coração acelera com o monstro perto: fuja ou se esconda.`;
     $('rvAbil').innerHTML = `Cuidado: <b>${esc(d.ability.name)}</b> · ${esc(cleanDesc(d.ability.desc))}<br><b>${esc(d.ability2.name)}</b> · ${esc(cleanDesc(d.ability2.desc))}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(cleanDesc(d.passive.desc))}`;
   }
   $('rvGo').onclick = viaWipe(() => start(role, type), { lock: true });

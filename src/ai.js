@@ -346,15 +346,9 @@ export class AntBot {
       }
     }
 
-    // fim de jogo: saída aberta / escotilha / cavar uma saída
+    // fim de jogo: saída liberada / escotilha — encostou, fugiu (sem cavar)
     const goal = this.endGoal(e, g);
     if (goal && (goal.open || goal.kind === 'hatch' || g.objectiveSlot(e))) {
-      if (goal.kind === 'exit' && !goal.open && hyp2(e, goal) < 1.5 && Math.abs(goal.y - e.y) < 1.2) {
-        face(e, inp, goal, dt);
-        inp.interact = true;
-        inp.target = { kind: 'exitdig', target: goal };
-        return inp;
-      }
       this.go(e, g, goal, 'end', 2, inp, dt);
       inp.sprint = (goal.open || goal.kind === 'hatch') && e.stamina > 1.5;
       return inp;
