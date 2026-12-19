@@ -1,6 +1,7 @@
 // Modelos 3D feitos de primitivas: formiga, aranha, louva-a-deus, sapo, grilo, lacraia, vespa, escorpião,
 // e as "mãos" de primeira pessoa (antenas, presas, garras...). Todos olham para -Z.
 import * as THREE from 'three';
+import { mergeStatic } from './batch.js'; // v1.9.6: 1 chamada de desenho por material/grupo
 
 const Y = new THREE.Vector3(0, 1, 0);
 const SPH = new THREE.SphereGeometry(1, 14, 10); // compartilhada por todos os corpos
@@ -210,15 +211,23 @@ export function makeAnt(band) {
   head.position.set(0, 0.29, -0.27);
   body.add(head);
   blob(shell, V(0, 0, 0), [0.13, 0.115, 0.13], head);
+  const eye = mat(0x080404, { roughness: 0.1 }); // compartilhado entre os olhos p/ mesclar (instância por formiga)
   const legs = [], antennae = [];
   for (const s of [-1, 1]) {
-    blob(mat(0x080404, { roughness: 0.1 }), V(s * 0.1, 0.03, -0.05), [0.04, 0.05, 0.05], head);
+    blob(eye, V(s * 0.1, 0.03, -0.05), [0.04, 0.05, 0.05], head);
     seg(dark, V(s * 0.06, -0.05, -0.1), V(-s * 0.01, -0.06, -0.22), 0.022, head, true);
     antenna(dark, [V(s * 0.05, 0.08, -0.06), V(s * 0.13, 0.26, -0.05), V(s * 0.22, 0.3, -0.28)], 0.014, head, antennae, s);
     [-0.1, 0, 0.1].forEach((k, i) => {
       leg(dark, V(s * 0.07, 0.22, -0.04 + k), [V(s * 0.2, 0.12, k * 1.2), V(s * 0.36, -0.22, k * 2)], 0.023, body, legs, ((i + (s > 0 ? 1 : 0)) % 2) * Math.PI);
     });
   }
+  // v1.9.6 desempenho: mescla dentro de cada grupo animado (perna/antena
+  // 3->1) e as peças paradas por material, sem achatar a hierarquia nem
+  // compartilhar material entre formigas (setAlpha é por instância).
+  for (const l of legs) mergeStatic(l.g);
+  for (const a of antennae) mergeStatic(a.g);
+  mergeStatic(head); // olhos 2->1, mandíbulas 2->1
+  mergeStatic(body); // abdômen+tórax (shell) 2->1; faixa e pescoço ficam
   return finish(root, body, legs, { head, antennae, shadow: 0.34, shadowZ: 1.4 });
 }
 
@@ -226,7 +235,9 @@ export function makeCocoon() {
   const g = new THREE.Group();
   const silk = mat(0xe6dfd0, { roughness: 0.9 });
   blob(silk, V(0, 0.22, 0), [0.24, 0.22, 0.42], g);
-  for (let i = -2; i <= 2; i++) blob(mat(0xcfc6b2, { roughness: 1 }), V(0, 0.22, i * 0.14), [0.25, 0.23, 0.03], g);
+  const ring = mat(0xcfc6b2, { roughness: 1 });
+  for (let i = -2; i <= 2; i++) blob(ring, V(0, 0.22, i * 0.14), [0.25, 0.23, 0.03], g);
+  mergeStatic(g); // anéis 5->1
   return g;
 }
 
@@ -256,6 +267,7 @@ export function makeWallMound(filled) {
     chain(ant, [V(0.06, 0.95, 0.25), V(0.16, 1.14, 0.4), V(0.3, 1.2, 0.46)], 0.015, g);
     chain(ant, [V(0.25, 0.45, 0.28), V(0.42, 0.38, 0.45), V(0.5, 0.2, 0.55)], 0.018, g);
   }
+  mergeStatic(g); // v1.9.6: terra 6->1 (vazio) / antenas+perninha 9->1 (cheio)
   return g;
 }
 

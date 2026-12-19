@@ -962,6 +962,7 @@ export class Game {
       lump.scale.set(1, 0.75, 1);
       lump.position.y = 2.35;
       g.add(lump);
+      mergeStatic(g, { keep: (o) => o === lump }); // v1.9.6: rachaduras 5->1; o torrão anima na queda, fica fora
       this.scene.add(g);
       return { ...c, kind: 'clod', hp: V180.clodHp, maxHp: V180.clodHp, readyAt: 0, fallAt: 0, prog: 0, group: g, lump };
     });
@@ -1187,6 +1188,7 @@ export class Game {
           br.rotation.z = -0.7;
           stick.add(br);
         }
+        mergeStatic(stick, { keep: (o) => b.cracks.includes(o) }); // v1.9.6: tronco+galhos 3->1; rachaduras por estágio ficam fora
         g.add(stick);
         b.stick = stick;
         b.w = w;
