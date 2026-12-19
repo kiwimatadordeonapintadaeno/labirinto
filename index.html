@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Special+Elite&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#0b0604;--earth:#2a170d;--earth2:#3d2414;--ink:#f1e6d4;--dim:#b9a58c;--egg:#ffd34d;--red:#e0392b;--teal:#58ffc8;
-  --btn-scale:1;--btn-opacity:.85;--danger:#e0392b;--good:#58ffc8;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+  --btn-scale:1;--btn-opacity:.85;--btn-x:0px;--btn-y:0px;--danger:#e0392b;--good:#58ffc8;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:600 17px/1.4 "Barlow Condensed",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
 canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
@@ -485,7 +485,7 @@ body.reduce-effects #lastAnt{animation:none}
 /* v1.3.0: slots FIXOS — atacar/deslizar sempre no canto inferior direito
    (mais à direita e mais embaixo); habilidade/investida/contextual/item têm
    lugar próprio e nunca empurram os outros (hidden reserva o espaço). */
-#btns{position:absolute;right:calc(16px + var(--sr));bottom:calc(20px + var(--sb));display:grid;gap:12px;align-items:end;justify-items:end;pointer-events:none;transform:scale(var(--btn-scale));transform-origin:bottom right;
+#btns{position:absolute;right:calc(16px + var(--sr));bottom:calc(20px + var(--sb));display:grid;gap:12px;align-items:end;justify-items:end;pointer-events:none;transform:translate(var(--btn-x),var(--btn-y)) scale(var(--btn-scale));transform-origin:bottom right;
 grid-template-areas:"use sprint ability2" "lunge ability collect" ". . primary"}
 #btns #bUse{grid-area:use}#btns #bSprint{grid-area:sprint}#btns #bAbility2{grid-area:ability2}
 #btns #bAbility{grid-area:ability}#btns #bCollect{grid-area:collect}#btns #bLunge{grid-area:lunge}
@@ -575,7 +575,7 @@ body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect abilit
       </div>
     </div>
   </div>
-  <div class="version" aria-label="Versão do jogo">v1.9.0</div>
+  <div class="version" aria-label="Versão do jogo">v1.9.1</div>
 </section>
 
 <section id="settings" class="screen" hidden aria-labelledby="settingsTitle">
@@ -596,8 +596,11 @@ body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect abilit
       <div class="set-field"><label for="setVolMaster">Volume geral <output id="outVolMaster"></output></label><input type="range" id="setVolMaster" min="0" max="1" step="0.05"></div>
       <div class="set-field"><label for="setVolMusic">Volume da música <output id="outVolMusic"></output></label><input type="range" id="setVolMusic" min="0" max="1" step="0.05"></div>
       <div class="set-field"><label for="setVolSfx">Volume dos efeitos <output id="outVolSfx"></output></label><input type="range" id="setVolSfx" min="0" max="1" step="0.05"></div>
-      <div class="set-field"><label for="setButtonScale">Tamanho dos botões <output id="outButtonScale"></output></label><input type="range" id="setButtonScale" min="0.7" max="1.5" step="0.05"></div>
+      <div class="set-field"><label for="setButtonScale">Tamanho dos botões <output id="outButtonScale"></output></label><input type="range" id="setButtonScale" min="0.6" max="1.8" step="0.05"></div>
       <div class="set-field"><label for="setButtonOpacity">Opacidade dos botões <output id="outButtonOpacity"></output></label><input type="range" id="setButtonOpacity" min="0.35" max="1" step="0.05"></div>
+      <div class="set-field"><label for="setButtonX">Posição dos botões — horizontal <output id="outButtonX"></output></label><input type="range" id="setButtonX" min="-160" max="160" step="4"></div>
+      <div class="set-field"><label for="setButtonY">Posição dos botões — vertical <output id="outButtonY"></output></label><input type="range" id="setButtonY" min="-220" max="60" step="4"></div>
+      <div class="set-field"><label>Botões no lugar errado?</label><button type="button" id="resetButtons" class="mBtn" style="min-height:44px">Voltar botões ao padrão</button></div>
     </div>
     <div class="set-grid" style="margin-top:10px">
       <label class="set-check"><input type="checkbox" id="setInvertY"> Inverter eixo Y (olhar)</label>
@@ -769,7 +772,7 @@ body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect abilit
 </div>
 
 
-<div id="cine" hidden aria-live="polite"><i class="top"><b id="cineT"></b></i><i class="bot"><b id="cineB"></b><span>toque ou aperte qualquer tecla para pular</span></i></div>
+<div id="cine" hidden aria-live="polite"><i class="top"><b id="cineT"></b></i><i class="bot"><b id="cineB"></b></i></div>
 
 <div id="loading" role="status"><div><div class="spin" aria-hidden="true"></div><p>Carregando o formigueiro…</p></div></div>
 <div id="loadError" hidden role="alert"><div>

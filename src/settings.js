@@ -46,6 +46,8 @@ const DEFAULTS = {
   capChosen: false,
   buttonScale: 1,
   buttonOpacity: 0.85,
+  buttonOffsetX: 0,
+  buttonOffsetY: 0,
   leftHanded: false,
   sprintPush: true,
 };
@@ -78,7 +80,9 @@ function sanitize(raw = {}) {
     colorblind: bool(src.colorblind, DEFAULTS.colorblind),
     capChosen: bool(src.capChosen, false),
     captions: src.capChosen === true ? bool(src.captions, false) : false,
-    buttonScale: clamp(src.buttonScale, 0.7, 1.5, DEFAULTS.buttonScale),
+    buttonScale: clamp(src.buttonScale, 0.6, 1.8, DEFAULTS.buttonScale),
+    buttonOffsetX: clamp(src.buttonOffsetX, -160, 160, 0),
+    buttonOffsetY: clamp(src.buttonOffsetY, -220, 60, 0),
     buttonOpacity: clamp(src.buttonOpacity, 0.35, 1, DEFAULTS.buttonOpacity),
     leftHanded: bool(src.leftHanded, DEFAULTS.leftHanded),
     sprintPush: bool(src.sprintPush, DEFAULTS.sprintPush),
@@ -91,6 +95,8 @@ function applyToDom() {
     const body = document.body;
     root.style.setProperty('--btn-scale', String(settings.buttonScale));
     root.style.setProperty('--btn-opacity', String(settings.buttonOpacity));
+    root.style.setProperty('--btn-x', settings.buttonOffsetX + 'px');
+    root.style.setProperty('--btn-y', settings.buttonOffsetY + 'px');
     if (!body) return;
     body.dataset.quality = settings.quality;
     body.dataset.reduceEffects = String(settings.reduceEffects);
@@ -103,6 +109,8 @@ function applyToDom() {
     for (const q of QUALITIES) if (q !== settings.quality) body.classList.remove(`quality-${q}`);
     body.style.setProperty('--btn-scale', String(settings.buttonScale));
     body.style.setProperty('--btn-opacity', String(settings.buttonOpacity));
+    body.style.setProperty('--btn-x', settings.buttonOffsetX + 'px');
+    body.style.setProperty('--btn-y', settings.buttonOffsetY + 'px');
   } catch {
     // Ambiente sem DOM (teste em Node): as configurações continuam válidas em memória.
   }

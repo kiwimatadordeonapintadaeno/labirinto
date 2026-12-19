@@ -657,6 +657,8 @@ const SET_FIELDS = [
   ['setVolSfx', 'volSfx', 'outVolSfx', (v) => Math.round(v * 100) + '%'],
   ['setButtonScale', 'buttonScale', 'outButtonScale', (v) => Math.round(v * 100) + '%'],
   ['setButtonOpacity', 'buttonOpacity', 'outButtonOpacity', (v) => Math.round(v * 100) + '%'],
+  ['setButtonX', 'buttonOffsetX', 'outButtonX', (v) => Math.round(v) + 'px'],
+  ['setButtonY', 'buttonOffsetY', 'outButtonY', (v) => Math.round(v) + 'px'],
 ];
 const SET_CHECKS = [
   ['setInvertY', 'invertY'], ['setMuted', 'muted'], ['setReduceEffects', 'reduceEffects'],
@@ -685,6 +687,7 @@ $('setQuality').addEventListener('change', (e) => saveSettings({ quality: e.targ
 $('openSettings').onclick = () => openSettings('menu');
 $('psSettings').onclick = () => openSettings('pause');
 $('settingsBack').onclick = closeSettings;
+$('resetButtons').onclick = () => saveSettings({ buttonScale: 1, buttonOffsetX: 0, buttonOffsetY: 0 });
 let lastQuality = settings.quality;
 onSettings(() => {
   syncSettingsUi();

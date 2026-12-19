@@ -1,4 +1,4 @@
-// Abertura cinematográfica (pulável).
+// Abertura cinematográfica (NÃO pulável, pedido do Mateus).
 // Monstro: câmera nas formigas paradas -> recua de costas pelo caminho até a
 //   câmara do monstro -> o teto treme, racha e ele invade -> entra na visão dele.
 // Formiga: câmara do monstro, poeira caindo, tremor, o teto quebra e ele
@@ -76,14 +76,7 @@ export class Intro {
     this.yaw = null;
     this.pitch = 0;
 
-    // pular: qualquer tecla/toque depois de meio segundo
-    this.onSkip = (ev) => {
-      if (this.t < 0.5 || this.done) return;
-      if (ev.type === 'keydown' && (ev.repeat || ev.key === 'Escape')) return;
-      this.finish(true);
-    };
-    addEventListener('keydown', this.onSkip);
-    addEventListener('pointerdown', this.onSkip);
+    // nao pulavel: nenhum toque/tecla encerra a abertura
 
     const cine = document.getElementById('cine');
     if (cine) {
@@ -384,8 +377,6 @@ export class Intro {
   finish(skipped) {
     if (this.done) return;
     this.done = true;
-    removeEventListener('keydown', this.onSkip);
-    removeEventListener('pointerdown', this.onSkip);
     const m = this.m;
     if (m.model) { m.model.root.rotation.x = 0; m.model.root.position.y = m.y; }
     // fica o buraco no teto e as pedras no chão
@@ -407,8 +398,6 @@ export class Intro {
   dispose() {
     if (!this.done) {
       this.done = true;
-      removeEventListener('keydown', this.onSkip);
-      removeEventListener('pointerdown', this.onSkip);
       const cine = document.getElementById('cine');
       if (cine) cine.hidden = true;
       document.body.classList.remove('intro');
