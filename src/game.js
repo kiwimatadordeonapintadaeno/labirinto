@@ -31,6 +31,8 @@ import { Intro } from './intro.js';
 import { CaveIn } from './cavein.js';
 import { AntLion } from './antlion.js';
 import { NoiseRings } from './noise.js';
+import { LightSlots } from './lightslots.js';
+import { mergeStatic } from './batch.js';
 import { FungusBlink } from './fungusblink.js';
 import { proximityGain, PROXIMITY_MONSTER_GAIN, monsterStepGain } from './audio.js';
 import { watchedGaze, WatchedTracker } from './tension.js';
@@ -294,6 +296,9 @@ export class Game {
 
     this.makeEggs();
     this.events = new MatchEvents(this);
+    // nº fixo de PointLights visíveis: trocar a contagem recompila tudo (~1 s travado)
+    // lanterna + luzes do mapa (cap por qualidade) + geleia + ovo de ouro + abertura
+    this.lightSlots = new LightSlots(this.scene, 1 + (settings.quality === 'low' ? 2 : settings.quality === 'high' ? 6 : 3) + 3);
     // parâmetro balance é ignorado de propósito: sem bônus escondido de velocidade
     this.makeExits();
     this.makeHatch();
@@ -869,6 +874,7 @@ export class Game {
           m.scale.setScalar(0.6 + R() * 0.4);
           g.add(m);
         }
+        mergeStatic(g); // 28 folhas -> 2 malhas (uma por material): ~26 chamadas de desenho a menos
         this.scene.add(g);
         this.hides.push({ kind: 'hide', x, y: w.y, z, stand: w.stand, nx: w.nx, nz: w.nz, ant: null, group: g, shake: 0 });
       }
@@ -3388,6 +3394,10 @@ export class Game {
     // zumbido da vespa: visão escurece
     this.updateEnv(dt, v);
     this.scene.fog.density = this.baseFog * (this.envFog || 1) * (v.kind === 'ant' && this.now < v.dazeUntil ? 2.6 : 1);
+    // desempenho: não desenha além de onde a névoa já cobre ~97% (corta centenas
+    // de chamadas de desenho; o fundo tem a cor da névoa, então não aparece corte)
+    const farFog = clamp(1.9 / Math.max(this.scene.fog.density, 0.005), 28, 90);
+    if (Math.abs(this.camera.far - farFog) > 1.5) { this.camera.far = farFog; this.camera.updateProjectionMatrix(); }
     // câmera
     const cam = this.camera;
     const bob = v.model ? Math.sin(v.model.walk) * (v.kind === 'ant' ? 0.025 : 0.05) * Math.min(v.speedNow / 3, 1) : 0;
@@ -3539,6 +3549,16 @@ export class Game {
       escapeGoal: this.escapeGoal(),
     });
     if (this.intro && !this.intro.done) this.intro.frame(cam);
+    this.lightSlots.balance();
+    // pré-compila todos os materiais uma vez (durante a abertura): sem isso o
+    // primeiro aparecimento do monstro/efeito compila na hora e a tela engasga
+    if (!this._precompiled && this.look.post?.rt && this.renderer.compileAsync) {
+      this._precompiled = true;
+      const r = this.renderer, prev = r.getRenderTarget();
+      r.setRenderTarget(this.look.post.rt);
+      r.compileAsync(this.scene, cam).catch(() => {});
+      r.setRenderTarget(prev);
+    }
     this.look.render(this.scene, cam, dt, this.now);
     if (this.snapAt !== null && this.now >= this.snapAt) this.takeSnap();
   }
