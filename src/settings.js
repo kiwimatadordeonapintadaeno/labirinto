@@ -49,7 +49,8 @@ const DEFAULTS = {
   buttonOffsetX: 0,
   buttonOffsetY: 0,
   leftHanded: false,
-  sprintPush: true,
+  sprintPush: false,    // v2.0.3: botão CORRER por padrão; empurrar o joystick só anda
+  sprintPushChosen: false,
 };
 
 export const settings = { ...DEFAULTS };
@@ -86,6 +87,7 @@ function sanitize(raw = {}) {
     buttonOpacity: clamp(src.buttonOpacity, 0.35, 1, DEFAULTS.buttonOpacity),
     leftHanded: bool(src.leftHanded, DEFAULTS.leftHanded),
     sprintPush: bool(src.sprintPush, DEFAULTS.sprintPush),
+    sprintPushChosen: bool(src.sprintPushChosen, false),
   };
 }
 
@@ -140,6 +142,9 @@ export function loadSettings() {
     if (clean.touchSens === 1) clean.touchSens = DEFAULTS.touchSens;
     if (clean.mouseSens === 1) clean.mouseSens = DEFAULTS.mouseSens;
   }
+  // migração v2.0.3: 'correr empurrando o joystick' vinha ligado por padrão e
+  // escondia o botão CORRER (a formiga corria sozinha). Quem nunca escolheu volta pro botão.
+  if (saved && !clean.sprintPushChosen) clean.sprintPush = false;
   Object.assign(settings, clean);
   applyToDom();
   return settings;
@@ -148,6 +153,7 @@ export function loadSettings() {
 export function saveSettings(patch = {}) {
   const p = patch && typeof patch === 'object' ? patch : {};
   if ('quality' in p && !('qualityChosen' in p)) p.qualityChosen = true;
+  if ('sprintPush' in p && !('sprintPushChosen' in p)) p.sprintPushChosen = true;
   if (('touchSens' in p || 'mouseSens' in p) && !('sensChosen' in p)) p.sensChosen = true;
   Object.assign(settings, sanitize({ ...settings, ...p }));
   try {

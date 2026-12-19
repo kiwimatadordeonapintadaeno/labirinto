@@ -4,6 +4,7 @@
 // coração -> resgatar uma colega caída. Monstro: derrubar -> carregar ->
 // enterrar -> defender o resgate. Segurar é eficiente; nada de apertar rápido.
 import { MonsterBot, AntBot } from './ai.js';
+import { settings } from './settings.js';
 
 const hyp = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -35,7 +36,7 @@ export class Tutorial {
       this.rescuee = g.ants.find((a) => a !== L) || null;
       this.steps = [
         { text: c ? 'Arraste o joystick para andar e o outro lado da tela para olhar' : 'Ande com W A S D e olhe com o mouse', ok: () => hyp(L, this.start) > 3.5 },
-        { text: c ? 'Empurre o joystick até o fim para correr e toque no botão de deslizar (seta curvada) correndo' : 'Segure Shift para correr e, correndo, aperte C (ou Espaço) para deslizar', ok: () => L.slideT > 0 },
+        { text: c ? (settings.sprintPush ? 'Empurre o joystick até o fim para correr e toque no botão de deslizar (seta curvada) correndo' : 'Toque CORRER e, correndo, toque no botão de deslizar (seta curvada)') : 'Segure Shift para correr e, correndo, aperte C (ou Espaço) para deslizar', ok: () => L.slideT > 0 },
         { text: c ? 'Siga o marcador até um ovo e MARTELE COLETAR até pegar (segurar também vai, mais devagar)' : 'Siga o marcador até um ovo e MARTELE E até pegar (segurar também vai, mais devagar)', ok: () => !!L.egg, mark: () => this.nearestEgg() },
         { text: 'Ovo pesado: leve até a Câmara da Rainha (siga o marcador). São 4 ovos no total', ok: () => g.eggsTaken > 0, mark: () => { const h = g.map.hall; return { x: h.x, y: h.f + 2, z: h.z, text: 'rainha' }; } },
         { text: c ? 'Olhos vermelhos no escuro = monstro vindo. Ouça o coração, fuja pelas frestas violeta (só formiga passa, sempre têm saída) e se esconda nas folhas (ESCONDER)' : 'Olhos vermelhos no escuro = monstro vindo. Ouça o coração, fuja pelas frestas violeta (só formiga passa, sempre têm saída) e se esconda nas folhas (E)', ok: () => !!L.hidden, init: () => this.wakeMonster(), mark: () => this.nearestHide() },

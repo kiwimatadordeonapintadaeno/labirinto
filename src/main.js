@@ -138,6 +138,7 @@ const ui = {
         })
         .join('');
     }
+    avoidMiniOverlap(); // v2.0.3: minimapa sai de cima dos botões em tela baixa
     // vigor / habilidade
     $('meter').firstChild.style.width = (L.stamina / (L.kind === 'ant' ? ANT.stamina : (L.run || MON_SPRINT).stamina)) * 100 + '%';
     $('meter').classList.toggle('low', L.exhausted);
@@ -667,6 +668,36 @@ const SET_CHECKS = [
   ['setColorblind', 'colorblind'], ['setCaptions', 'captions'], ['setLeftHanded', 'leftHanded'],
   ['setSprintPush', 'sprintPush'],
 ];
+// v2.0.3: em celular baixo deitado (ou com botões maiores/movidos nas
+// configurações) as fileiras de botões subiam por baixo do minimapa e o
+// CORRER ficava coberto. Confere 2x por segundo e empurra o minimapa pra
+// esquerda dos botões quando encostam.
+let miniCheckAt = 0;
+function avoidMiniOverlap() {
+  const now = performance.now();
+  if (now < miniCheckAt) return;
+  miniCheckAt = now + 500;
+  const mini = $('mini'), btns = $('btns');
+  if (!mini || !btns || mini.hidden || btns.hidden) return;
+  mini.style.right = mini.style.left = mini.style.top = mini.style.transform = '';
+  const rs = [...btns.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.getBoundingClientRect()).filter((r) => r.width);
+  const hits = () => {
+    const m = mini.getBoundingClientRect();
+    return rs.some((r) => r.left < m.right + 6 && r.right > m.left - 6 && r.top < m.bottom + 6 && r.bottom > m.top - 6);
+  };
+  if (!hits()) return;
+  // 1) canto de cima do outro lado, embaixo das bolinhas da equipe
+  const team = $('team')?.getBoundingClientRect();
+  mini.style.right = 'auto';
+  mini.style.left = 'calc(10px + var(--sl))';
+  if (team && team.height) mini.style.top = Math.round(team.bottom + 8) + 'px';
+  if (!hits()) return;
+  // 2) não coube: menor, no canto original
+  mini.style.left = mini.style.top = '';
+  mini.style.right = '';
+  mini.style.transformOrigin = 'top right';
+  mini.style.transform = 'scale(0.62)';
+}
 function syncSettingsUi() {
   for (const [id, key, out, fmt] of SET_FIELDS) { $(id).value = settings[key]; $(out).textContent = fmt(settings[key]); }
   for (const [id, key] of SET_CHECKS) $(id).checked = !!settings[key];
