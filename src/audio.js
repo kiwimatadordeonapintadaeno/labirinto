@@ -15,6 +15,16 @@ export function proximityGain(d) {
 }
 export const PROXIMITY_MONSTER_GAIN = 0.1; // jogador monstro: presença constante baixa, sem radar
 
+// v1.8.2 passo-som medido (Pacote 2): monstro andando devagar quase não
+// entrega posição — só <9 m e baixo, sem legenda. Correndo, em investida
+// ou carregando presa, <22 m em volume cheio (com legenda). Camuflado: nada.
+// Retorna o fator de volume do passo (0 = silencioso).
+export function monsterStepGain(d, { camo = false, running = false, carrying = false, lunging = false } = {}) {
+  if (camo || !isFinite(d)) return 0;
+  if (running || carrying || lunging) return d < 22 ? 1 : 0;
+  return d < 9 ? 0.35 : 0;
+}
+
 export class Sfx {
   constructor() {
     this.ctx = null;
@@ -446,9 +456,11 @@ export class Sfx {
     this.tone(60, 0.9, 'sawtooth', 0.4, -30);
   }
 
-  step(monster) {
-    if (monster) { this.caption('[passos pesados]'); this.noise(0.09, 300 + Math.random() * 120, 0.34, 2); }
-    else this.noise(0.04, 2400 + Math.random() * 800, 0.06, 4);
+  step(monster, gain = 1) {
+    if (monster) {
+      if (gain >= 1) this.caption('[passos pesados]'); // passo baixo não vira radar por legenda
+      this.noise(0.09, 300 + Math.random() * 120, 0.34 * gain, 2);
+    } else this.noise(0.04, 2400 + Math.random() * 800, 0.06, 4);
   }
   collectTick() { this.tone(900 + Math.random() * 200, 0.05, 'triangle', 0.04); }
   collect() {

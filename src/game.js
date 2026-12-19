@@ -29,7 +29,7 @@ import { Ambience } from './themes.js';
 import { Juice, Burst, Debris } from './juice.js';
 import { Intro } from './intro.js';
 import { CaveIn } from './cavein.js';
-import { proximityGain, PROXIMITY_MONSTER_GAIN } from './audio.js';
+import { proximityGain, PROXIMITY_MONSTER_GAIN, monsterStepGain } from './audio.js';
 
 // deslizar (sem invulnerabilidade: só sai do cone), ovo na mão e ovo dourado pesado
 const SLIDE = { time: 0.55, cd: 2.4, mult: 1.65, cost: 0.8 }; // v1.3.0: slide de fuga melhor (era 0.5/3/1.55/1.0)
@@ -2692,7 +2692,10 @@ export class Game {
       if (e.kind === 'ant' && this.role === 'monster' && !e.hidden && e.alive && e.state !== 'carried' && hyp(e, this.local) < TRACK_RANGE) this.footprint(e);
       const v = this.viewer();
       if (e === v) this.sfx.step(e.kind === 'monster');
-      else if ((e.kind === 'monster' && !e.camo && hyp(e, v) < 22) || (e.running && hyp(e, v) < 10)) this.soundAt(e, () => this.sfx.step(e.kind === 'monster'));
+      else if (e.kind === 'monster') {
+        const g = monsterStepGain(hyp(e, v), { camo: e.camo, running: e.running, carrying: !!e.carrying, lunging: e.lungeT > 0 });
+        if (g > 0) this.soundAt(e, () => this.sfx.step(true, g));
+      } else if (e.running && hyp(e, v) < 10) this.soundAt(e, () => this.sfx.step(false));
     }
   }
 
