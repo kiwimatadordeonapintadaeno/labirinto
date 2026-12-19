@@ -30,6 +30,7 @@ import { Juice, Burst, Debris } from './juice.js';
 import { Intro } from './intro.js';
 import { CaveIn } from './cavein.js';
 import { proximityGain, PROXIMITY_MONSTER_GAIN, monsterStepGain } from './audio.js';
+import { watchedGaze, WatchedTracker } from './tension.js';
 
 // deslizar (sem invulnerabilidade: só sai do cone), ovo na mão e ovo dourado pesado
 const SLIDE = { time: 0.55, cd: 2.4, mult: 1.65, cost: 0.8 }; // v1.3.0: slide de fuga melhor (era 0.5/3/1.55/1.0)
@@ -3453,6 +3454,22 @@ export class Game {
     const dAng = Math.atan2(this.monster.x - v.x, this.monster.z - v.z) - v.yaw;
     this.danger = { angle: dAng, intensity: fear, fear };
     if (!monsterLocal && v.inGame) this.ui.dangerDir?.(dAng, fear);
+    // v1.8.3 tensão: "o predador está te observando" — olhar sustentado do
+    // monstro de longe e em silêncio (src/tension.js). Checa a 4 Hz pra não
+    // pesar no celular fraco; uma frase curta, sem direção nem distância.
+    if (!monsterLocal && v.inGame && v.alive && v.state !== 'carried' && v.state !== 'buried' && v.state !== 'down') {
+      this.watchedT = (this.watchedT || 0) - dt;
+      if (this.watchedT <= 0) {
+        this.watchedT = 0.25;
+        const m = this.monster, dist = hyp(v, m);
+        const angle = angDiff(m.yaw, yawTo(v.x - m.x, v.z - m.z));
+        const gaze = watchedGaze({ dist, angle, los: dist <= 20 && Math.abs(angle) <= 0.6 && this.map.sees(m, v),
+          camo: m.camo, running: m.running, carrying: !!m.carrying, lunging: m.lungeT > 0,
+          stunned: this.now < m.stunUntil, hidden: !!v.hidden });
+        if ((this.watched ||= new WatchedTracker()).update(this.now, gaze))
+          this.ui.toast('O predador está te observando…', 'bad', 2.2);
+      }
+    }
     this.ui.updateHud(this, {
       aim, help: aim ? null : help, fear, viewer: v, markers: this.markers(v), camera: cam,
       danger: this.danger,
