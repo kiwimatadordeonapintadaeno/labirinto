@@ -51,4 +51,13 @@ assert.ok(tap5 < hold / 1.45, 'martelando 5/s chega perto de 1,6×');
 assert.ok(Math.abs(tap8 - tap5) < 0.35, 'teto: 8/s não ganha de 5/s');
 assert.ok(tap3 < hold && tap3 > tap5, '3/s fica no meio');
 assert.ok(macro > hold - 0.4, 'macro 15/s não acelera');
+// momento de herói: desenterrar com < 5 s marca clutch; com folga não marca
+{
+  const g = mk(); const [a, b] = g.ants;
+  const bury = (secs) => { const sp = g.spots.find((x) => !x.ant); a.state = 'buried'; a.spot = sp; sp.ant = a; a.buryT = secs; };
+  bury(20); g.unbury(a, b); assert.ok(!b.clutch, 'com folga não é herói');
+  bury(3); g.unbury(a, b); assert.equal(b.clutch, 1, 'no último segundo vira herói');
+  assert.equal(g.results().ants[1].clutch, 1, 'aparece no resultado');
+  console.log('herói OK');
+}
 console.log('v180 OK');

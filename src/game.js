@@ -1676,6 +1676,7 @@ export class Game {
   }
 
   unbury(a, by) {
+    const clutch = a.buryT < 5;
     const s = a.spot;
     s.ant = null;
     s.mound.visible = false;
@@ -1683,6 +1684,7 @@ export class Game {
     a.spot = null;
     a.x = s.stand.x; a.y = s.stand.y; a.z = s.stand.z;
     this.standUp(a, by);
+    if (clutch) this.heroMoment(by, a, 'desenterrou {a} no último segundo!');
     a.shieldUntil = this.now + SHIELD_TIME;
     if (a === this.local) this.ui.toast(`Escudo pós-resgate: aguenta 1 golpe por ${SHIELD_TIME} s`, 'good', 3);
   }
@@ -1777,7 +1779,9 @@ export class Game {
     if (m === this.local) this.ui.flash();
     if (m.bites >= this.bitesToDrop()) {
       const c = m.carrying;
+      const clutch = !!this.nearestFreeSpot(m, 3.5);
       this.dropFree(c);
+      if (clutch) this.heroMoment(a, c, 'arrancou {a} da boca do monstro!');
       this.pts(a, 'alt', 500, `Libertou ${c.name}`);
       this.ui.toast(`${a === this.local ? 'Você mordeu' : a.name + ' mordeu'} o monstro e ele soltou ${c === this.local ? 'você' : c.name}!`, this.role === 'monster' ? 'bad' : 'good', 3);
     } else if (a === this.local) this.ui.toast(`Mordida ${m.bites}/${this.bitesToDrop()}`, 'good', 1.2);
@@ -1892,6 +1896,22 @@ export class Game {
     if (cause === 'torrao' && by && by.kind === 'ant') this.reveal(by, 1, 'derrubou o torrão');
     this.stunFx(m, by, secs);
     return true;
+  }
+
+  // v1.8: momento de herói — resgate no último segundo. Hit-stop curto, faixa
+  // grande, ponto extra e marca pro card do fim (a.clutch).
+  heroMoment(by, a, how) {
+    if (!by || by.kind !== 'ant') return;
+    by.clutch = (by.clutch || 0) + 1;
+    this.pts(by, 'alt', 400, 'Salvou no último segundo!');
+    this.hitStopUntil = performance.now() + 90;
+    const mine = by === this.local, saved = a === this.local;
+    if (this.role === 'ant') {
+      this.juice.banner('SALVOU!', settings.colorblind ? '#ff8c1a' : '#58ffc8', `${mine ? 'Você' : by.name} ${how.replace('{a}', saved ? 'você' : a.name)}`);
+      if (!saved || !mine) this.sfx.collect();
+    }
+    this.burst.emit(a.x, a.y + 0.6, a.z, 0x58ffc8, 70, 4, 5);
+    if (!mine) this.bark(by, 'saved');
   }
 
   // feedback de monstro atordoado: estrelas na cabeça, baque, tremida e "ATORDOADO!"
@@ -2608,6 +2628,7 @@ export class Game {
       presses: (pend.presses || 0) + (raw.presses || 0),
     });
     let steps = 0;
+    if (this.hitStopUntil && performance.now() < this.hitStopUntil) this.acc = 0; // v1.8 hit-stop do herói
     while (this.acc >= STEP && steps < 5) {
       const inp = steps === 0 ? { ...pend } : { ...pend, attack: false, ability: false, ability2: false, use: false, slide: false, lunge: false, next: false, ping: false, presses: 0, dyaw: 0, dpitch: 0 };
       if (steps === 0) { pend.dyaw = pend.dpitch = 0; pend.attack = pend.ability = pend.ability2 = pend.use = pend.slide = pend.lunge = pend.next = pend.ping = false; pend.presses = 0; }
@@ -2790,7 +2811,7 @@ export class Game {
   results() {
     const { escaped, caught, need } = this.escapeGoal();
     return { points: this.juice.total, cats: this.juice.summary(), escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= need || !!this.lastStandWon, lastStand: !!this.lastStandWon, time: this.now, story: this.story.slice(), snap: this.snap, monsterOf: this.monsterOf(), monsterScore: this.monster.score || 0,
-      ants: this.ants.map((a) => ({ name: a === this.local ? 'Você' : a.name, you: a === this.local, state: a.state, score: a.score || 0, eggs: a.eggsIn || 0, saves: a.saves || 0, at: a.state === 'caught' ? a.caughtAt : a.state === 'escaped' ? a.escapedAt : null })), role: this.role, monster: this.monster.def.name, you: this.local.state };
+      ants: this.ants.map((a) => ({ name: a === this.local ? 'Você' : a.name, you: a === this.local, state: a.state, score: a.score || 0, eggs: a.eggsIn || 0, saves: a.saves || 0, clutch: a.clutch || 0, at: a.state === 'caught' ? a.caughtAt : a.state === 'escaped' ? a.escapedAt : null })), role: this.role, monster: this.monster.def.name, you: this.local.state };
   }
 
   // marcadores na tela (nome + tempo) para quem precisa de ajuda / onde enterrar

@@ -937,6 +937,7 @@ function showCards(r, seed) {
     const bits = [];
     if (a.eggs) bits.push(`${a.eggs} ovo${a.eggs > 1 ? 's' : ''}`);
     if (a.saves) bits.push(`${a.saves} resgate${a.saves > 1 ? 's' : ''}`);
+    if (a.clutch) bits.unshift(`🦸 ${a.clutch > 1 ? a.clutch + ' salvamentos' : 'salvou'} no último segundo`);
     if (a.state === 'caught' && a.at != null) bits.push(`aos ${fmtT(a.at)}`);
     if (a.state === 'escaped' && !bits.length) bits.push(`saiu aos ${fmtT(a.at)}`);
     return bits.join(' · ') || '—';
