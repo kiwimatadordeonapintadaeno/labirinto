@@ -398,6 +398,35 @@ body.shake canvas#c{animation:shake .5s linear}
 @keyframes hm2{0%{opacity:1;width:54px}100%{opacity:0;width:30px}}
 #prompt{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%);background:rgba(0,0,0,.55);padding:4px 14px;border-radius:8px;font-size:19px;white-space:nowrap;color:var(--egg)}
 #prompt:empty{display:none}
+#barks{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#stunPop{position:absolute;left:50%;top:22%;transform:translateX(-50%);text-align:center;pointer-events:none}
+#stunPop em{display:block;font-style:normal;font-weight:700;font-size:16px;color:#fff3c0;text-shadow:0 2px 0 #000}
+#stunPop em:empty{display:none}
+#stunPop b{display:block;white-space:nowrap;font-family:Bungee,sans-serif;font-size:clamp(24px,4.2vw,40px);color:#ffe14d;-webkit-text-stroke:1.5px #000;text-shadow:0 3px 0 #000,0 0 18px rgba(255,200,40,.7)}
+#stunPop span{display:block;color:#ffe14d;font-size:22px;letter-spacing:8px;animation:stunSpin 1s linear infinite}
+#stunPop i{display:block;height:5px;margin:6px auto 0;width:100%;max-width:220px;background:#ffe14d;border-radius:3px;box-shadow:0 0 8px rgba(255,200,40,.8)}
+#stunPop.go b{animation:stunSlam .35s cubic-bezier(.2,1.6,.4,1)}
+@keyframes stunSlam{0%{transform:scale(2.4) rotate(-8deg);opacity:0}100%{transform:none;opacity:1}}
+@keyframes stunSpin{0%{transform:rotate(-6deg)}50%{transform:rotate(6deg)}100%{transform:rotate(-6deg)}}
+.bark.bubble{position:absolute;left:0;top:0;background:#f1e6d4;color:#1a0f08;font-weight:700;font-size:15px;padding:4px 10px;border-radius:12px;white-space:nowrap;box-shadow:0 3px 0 rgba(0,0,0,.45);transform-origin:50% 100%;animation:barkPop .25s cubic-bezier(.2,1.6,.4,1)}
+.bark.bubble::after{content:'';position:absolute;left:50%;bottom:-7px;margin-left:-6px;border:6px solid transparent;border-top-color:#f1e6d4;border-bottom:0}
+.bark.bubble.scared{background:#ffdfd6;color:#7a0d00;animation:barkPop .25s cubic-bezier(.2,1.6,.4,1),barkShake .12s .25s 6}
+.bark.scared.bubble::after{border-top-color:#ffdfd6}
+#radio{position:absolute;top:calc(46px + var(--st));left:calc(12px + var(--sl));display:flex;flex-direction:column;gap:3px;pointer-events:none;max-width:min(46vw,340px)}
+.bark.radio{font-size:14px;background:rgba(0,0,0,.5);padding:2px 8px;border-radius:6px;color:#f1e6d4;animation:radioIn .22s ease-out}
+.bark.radio.scared{color:#ffb4a4}
+.bark.old{opacity:0;transition:opacity .5s}
+body.left-handed #radio{left:auto;right:calc(64px + var(--sr))}
+@keyframes barkPop{0%{opacity:0;margin-top:10px}100%{opacity:1;margin-top:0}}
+@keyframes barkShake{0%,100%{margin-left:0}50%{margin-left:3px}}
+@keyframes radioIn{0%{opacity:0;transform:translateX(-12px)}100%{opacity:1;transform:none}}
+#mash{position:absolute;left:calc(50% + 34px);top:calc(50% - 30px);font:400 20px/1 Bungee,sans-serif;color:#ffd34d;text-shadow:0 2px 0 #000,0 0 10px rgba(255,180,40,.6);pointer-events:none;white-space:nowrap;transform-origin:left center}
+#mash.bump{animation:mashBump .22s cubic-bezier(.2,1.6,.4,1)}
+#mash.max{color:#ff8a2a;font-size:23px;text-shadow:0 2px 0 #000,0 0 14px rgba(255,90,20,.85)}
+#mash.max.bump{animation:mashBump .22s cubic-bezier(.2,1.6,.4,1),mashShake .3s .22s infinite}
+@keyframes mashBump{0%{transform:scale(1.6) rotate(-6deg)}100%{transform:scale(1)}}
+@keyframes mashShake{0%,100%{transform:translate(0,0)}25%{transform:translate(1px,-1px)}75%{transform:translate(-1px,1px)}}
+#ring.mashing{stroke:#ff9a2a;filter:drop-shadow(0 0 4px rgba(255,140,30,.9))}
 #prompt svg{width:22px;height:22px;vertical-align:-5px;margin-right:6px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #prompt kbd{display:inline-block;min-width:22px;padding:0 5px;margin:0 3px;border:1.5px solid currentColor;border-radius:5px;font:inherit;font-size:15px;line-height:20px;text-align:center}
 #btns button svg{display:block;width:36px;height:36px;margin:0 auto 1px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -460,6 +489,11 @@ grid-template-areas:"use sprint ability2" "lunge ability collect" ". . primary"}
 #btns #bUse{grid-area:use}#btns #bSprint{grid-area:sprint}#btns #bAbility2{grid-area:ability2}
 #btns #bAbility{grid-area:ability}#btns #bCollect{grid-area:collect}#btns #bLunge{grid-area:lunge}
 #btns #bAttack,#btns #bSlide{grid-area:primary}
+#btns #bPing{grid-area:lunge;width:60px;height:60px;font-size:12px;border-color:#9fd3ff;color:#bfe3ff}
+.mk.ping{color:#bfe3ff;border-color:#9fd3ff;animation:pingIn .3s cubic-bezier(.2,1.6,.4,1)}
+.mk.ping-monster,.mk.ping-help{color:#ff8f7a;border-color:#ff5a4a}
+.mk.ping-egg,.mk.ping-mine{color:#ffe9a8;border-color:#ffd34d}
+@keyframes pingIn{0%{opacity:0;scale:1.8}100%{opacity:1;scale:1}}
 #btns button[hidden]{display:block;visibility:hidden;pointer-events:none}
 body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect ability lunge" "primary . .";justify-items:start}
 
@@ -700,6 +734,9 @@ body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect abilit
   <div id="marks"></div>
   <div id="place"></div>
   <div id="team" aria-label="Estado da equipe"></div>
+  <div id="radio" aria-live="polite"></div>
+  <div id="barks" aria-hidden="true"></div>
+  <div id="stunPop" hidden role="status"><span aria-hidden="true">✦ ✧ ✦</span><b></b><em></em><i></i></div>
   <div id="eggs" aria-label="Ovos entregues"></div>
   <div id="carryEgg" hidden>● Carregando ovo — leve à rainha</div>
   <div id="collapse" hidden></div>
@@ -709,6 +746,7 @@ body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect abilit
   <div id="compass" hidden><svg viewBox="0 0 24 24" id="compassArrow"><path d="M12 2 L19 20 L12 16 L5 20Z" fill="currentColor"/></svg><span id="compassD"></span></div>
   <div id="cross"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="2.2" fill="rgba(241,230,212,.8)"/><circle id="ring" cx="22" cy="22" r="18" fill="none" stroke="#ffd34d" stroke-width="4" stroke-dasharray="113.1" stroke-dashoffset="113.1" transform="rotate(-90 22 22)"/></svg></div>
   <div id="prompt"></div>
+  <div id="mash" hidden></div>
   <div id="toasts"></div>
   <div id="meter" hidden><i></i></div>
   <div id="itemSlot" hidden></div>
@@ -717,6 +755,7 @@ body.left-handed #btns{grid-template-areas:"ability2 sprint use" "collect abilit
   <div id="btns">
     <button id="bCollect" hidden aria-label="Segure para interagir"></button>
     <button id="bUse" hidden aria-label="Usar item"></button>
+    <button id="bPing" hidden aria-label="Ping de antena: avisa a equipe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-7M12 14 7 4M12 14l5-10M5 9a10 10 0 0 0 0 6M19 9a10 10 0 0 1 0 6"/></svg><span>avisar</span></button>
     <button id="bSprint" hidden aria-label="Correr (liga e desliga)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h9M2 12h12M4 16h8M15 5l6 7-6 7"/></svg><span>correr</span></button>
     <button id="bSlide" hidden aria-label="Deslizar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5c6 1 11 5 13 11M13 16h5v-5M3 20h13"/></svg><span>deslizar</span></button>
     <button id="bAbility2" hidden aria-label="Habilidade 2"></button>

@@ -290,6 +290,9 @@ export class Sfx {
   }
   // transição de tela: terra caindo e assentando
   whoosh() { this.noise(0.32, 600, 0.22, 0.7); this.noise(0.22, 1500, 0.1, 1.2, 0.06); }
+  ping() { this.tone(1180, 0.09, 'sine', 0.14); this.tone(1580, 0.14, 'sine', 0.12, 0, 0.09); }
+  pingAlarm() { this.tone(880, 0.1, 'square', 0.08); this.tone(660, 0.16, 'square', 0.08, 0, 0.11); }
+  stunRing() { [1320, 1760, 1480].forEach((f, i) => this.tone(f, 0.18, 'triangle', 0.08, -200, 0.05 + i * 0.07)); }
   thud() { this.noise(0.25, 160, 0.35, 0.8); this.tone(60, 0.2, 'sine', 0.22, -20); }
   landThud() { this.noise(0.16, 220, 0.4, 0.8); this.tone(70, 0.16, 'sine', 0.25, -25); }
   // folha rasgando / galho lascando a cada golpe

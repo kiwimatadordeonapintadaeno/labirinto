@@ -1,5 +1,5 @@
 // A partida: 5 formigas x 1 monstro, 4 ovos para a rainha, maioria escapada vence.
-// Segurar é a regra (apertar repetido não acelera nada); sem revelação global, sem x-ray de ovo,
+// Segurar funciona e martelar acelera até 1,6× (v1.8, MASH); sem revelação global, sem x-ray de ovo,
 // sem bônus escondidos. Simulação em passo fixo de 1/60 com RNG semeado.
 //
 // Estados da formiga:
@@ -16,7 +16,7 @@ import {
   BURY_TIME, MAX_BURIALS, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
   ITEMS, ITEM_COUNT, SAP_SLOW, SAP_TIME, SPORE_STUN, HIDES, HIDE_REACH, SEARCH_MISS_CD, LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN,
-  EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, LAST_STAND_TIME, HATCH_REACH,
+  EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, LAST_STAND_TIME, MASH, HATCH_REACH,
   ATK_ANIM, ATK_BUFFER, HIT_SAFE, HIT_KNOCKBACK, DARK_START, DARK_FULL, DARK_ALPHA,
   FUNGUS_REVIVE_TIME, FUNGUS_REACH, FUNGUS_COOLDOWN,
 } from './config.js';
@@ -40,6 +40,28 @@ const STEP = 1 / 60;
 import { clamp, fwdX, fwdZ, yawTo, angDiff, rng, canvas } from './util.js';
 import { emptyInput } from './controls.js';
 import { settings } from './settings.js'; // contrato: objeto vivo (reduceEffects/colorblind/captions/quality)
+
+// v1.8: falas das bots por personalidade (brave = corajosa, cautious = medrosa, helper = parceira)
+const BARK_LINES = {
+  flee: { cautious: ['socorro!!', 'ele tá aqui!!', 'não não não'], all: ['ele tá vindo!', 'corre!', 'monstro aqui!'] },
+  rescue: { brave: ['aguenta, tô indo!', 'segura aí!'], helper: ['tô indo te ajudar!', 'calma, chego aí'], cautious: ['vou… acho que vou'] },
+  bite: { all: ['solta ela!', 'vou morder!', 'larga minha colega!'] },
+  hide: { cautious: ['vou me esconder…', 'shhh'], all: ['shhh'] },
+  egg: { all: ['peguei um ovo!', 'ovo comigo!'] },
+  deliver: { all: ['ovo na rainha!', 'mais um salvo!'] },
+  grabbed: { all: ['SOCORRO!', 'ME PEGOU!', 'me ajudem!!'] },
+  down: { all: ['caí! me ajuda!', 'tô no chão!'] },
+  thanks: { all: ['valeu!!', 'te devo essa'] },
+  saved: { all: ['levanta, vai!', 'te peguei!'] },
+  out: { all: ['tô fora!', 'saí! vem logo!'] },
+  r_monster: { cautious: ['ai não…', 'vou ficar longe!'], all: ['visto!', 'valeu, vou desviar'] },
+  r_egg: { all: ['boa!', 'tô indo nesse'] },
+  r_mine: { all: ['fechou, é teu!', 'pega que eu cubro'] },
+  r_help: { cautious: ['aguenta… tô indo'], all: ['aguenta!', 'tô indo!'] },
+  r_here: { all: ['ok!', 'beleza'] },
+  stun: { all: ['TOMA!', 'na cabeça!', 'corre agora!'] },
+};
+const PING_TEXT = { monster: 'monstro aqui!', egg: 'ovo aqui!', mine: 'vou pegar esse ovo!', help: 'socorro!', here: 'aqui!' };
 
 export const distLabel = (d) => (d < 8 ? 'perto' : d < 20 ? 'longe' : 'muito longe');
 
@@ -140,6 +162,8 @@ export class Game {
     this.lastStand = null;     // última formiga: { ant, end } — 5:00 para sobreviver
     this.lastStandWon = false;
     this.story = [];           // linha do tempo da partida do jogador (tela de fim)
+    this.barks = [];           // v1.8: falas curtas das formigas bot (balão/rádio)
+    this.pings = [];           // v1.8: pings de antena da equipe
     this.snap = null;          // foto do momento (jpeg) para a tela de derrota
     this.snapAt = null;
     this.eggsTaken = 0;
@@ -536,6 +560,7 @@ export class Game {
     if (!e.model.eggMesh) this.makeEggMesh(e);
     e.model.eggMesh.visible = true;
     this.pts(e, 'obj', 150, 'Ovo pego');
+    this.bark(e, 'egg');
     this.burst.emit(egg.x, egg.floor + 0.4, egg.z, 0xffe9a8, 40, 2.5, 3.5);
     if (this.role === 'monster') this.ui.toast('Um ovo foi roubado! A formiga está revelada.', 'bad');
     else this.ui.toast(e === this.local ? 'Você pegou um ovo! Leve até a Câmara da Rainha' : `${e.name} pegou um ovo`);
@@ -554,6 +579,7 @@ export class Game {
     if (this.role === 'monster') this.ui.toast(`Um ovo chegou na rainha (${this.eggsTaken}/${this.eggs.length})`, 'bad');
     else this.ui.toast(e === this.local ? `Ovo entregue à rainha! (${this.eggsTaken}/${this.eggs.length})` : `${e.name} entregou um ovo (${this.eggsTaken}/${this.eggs.length})`, 'good');
     this.pts(e, 'obj', 300, 'Ovo na rainha');
+    this.bark(e, 'deliver');
     this.burst.emit(e.x, e.y + 0.6, e.z, 0xffd34d, 60, 3, 5);
     if (this.eggsTaken >= this.eggs.length) {
       this.powerExits();
@@ -769,6 +795,7 @@ export class Game {
       if (d < 4.5 && facing && Math.abs(m.y - a.y) < 2 && this.map.sees(a, m) && !this.stunImmune(m, false)) {
         m.stunUntil = this.now + SPORE_STUN;
         if (m.camo) this.endCamo(m);
+        this.stunFx(m, a, SPORE_STUN);
         if (m === this.local && !this.reduceFx()) this.ui.flashWhite?.();
         let msg = `${a === this.local ? 'Você ofuscou' : a.name + ' ofuscou'} o monstro!`;
         if (m.carrying) {
@@ -1004,6 +1031,7 @@ export class Game {
     } else if (hitM) {
       m.stunUntil = this.now + TWIG_STUN;
       if (m.camo) this.endCamo(m);
+      this.stunFx(m, by, TWIG_STUN);
       if (m === this.local && !this.reduceFx()) this.ui.flash();
       this.pts(by, 'cor', 350, 'Graveto na cabeça!');
       let msg = `${by === this.local ? 'Você derrubou' : by.name + ' derrubou'} o graveto no monstro!`;
@@ -1256,6 +1284,7 @@ export class Game {
       if (!out) continue;
       a.state = 'escaped';
       a.escapedAt = this.now;
+      this.bark(a, 'out');
       a.model.root.visible = false;
       if (a === this.local) this.controls.stopSprint();
       this.pts(a, 'sob', 1000, 'ESCAPOU!');
@@ -1547,6 +1576,7 @@ export class Game {
   // leva para enterrar. Exceção: monstro já carregando outra -> cai caída
   // (migalhas/cogumelo/resgate continuam valendo para essa).
   knockDown(a, m = this.monster) {
+    this.bark(a, 'down');
     this.pts(this.monster, 'caca', 400, `Derrubou ${a.name}`);
     this.burst.emit(a.x, a.y + 0.4, a.z, 0xffd34d, 50, 5, 4);
     this.dropEgg(a);
@@ -1582,6 +1612,7 @@ export class Game {
     a.slideVX = a.slideVZ = 0;
     if (m.camo) this.endCamo(m);
     this.lastCapture = { ant: a, at: this.now, direct };
+    this.bark(a, 'grabbed');
     if (a === this.local) {
       this.addStory(`agarrada ${this.monsterOf()}`, 'bad');
       this.snapAt = this.now + 0.45; // dá tempo da câmera virar pro rosto do monstro
@@ -1657,6 +1688,7 @@ export class Game {
   }
 
   standUp(a, by, msg = null) {
+    if (by && by !== a) { if (a.ctrl) this.bark(a, 'thanks'); else if (by.ctrl) this.bark(by, 'saved'); }
     a.state = 'hurt';
     a.hp = 1;
     a.rescue = 0;
@@ -1842,6 +1874,35 @@ export class Game {
 
   // passivas
   stunImmune(m, twig) { return this.now < m.armorUntil || (twig && m.type === 'vespa'); }
+
+  // v1.8 (contrato com o Muse): ponto único pra atordoar o monstro por coisa que
+  // cai/acerta (torrão, graveto...). Respeita imunidade, solta quem ele carrega e
+  // dispara o feedback. Retorna true se atordoou. O torrão só chama isto.
+  stunMonster(m, secs, cause = 'torrao', by = null) {
+    if (!m || this.stunImmune(m, cause !== 'esporo')) {
+      if (m === this.local) this.ui.toast(m.type === 'vespa' ? 'Voou por cima!' : 'A couraça aguentou', 'good', 1.5);
+      return false;
+    }
+    m.stunUntil = Math.max(m.stunUntil || 0, this.now + secs);
+    if (m.camo) this.endCamo(m);
+    if (m.lungeT > 0) { m.lungeT = 0; m.lift = 0; }
+    if (m.carrying) { const c = m.carrying; this.dropFree(c); m.recoverUntil = m.stunUntil; }
+    if (by && by.kind === 'ant') this.pts(by, 'cor', 350, cause === 'torrao' ? 'Torrão na cabeça!' : 'Monstro atordoado!');
+    this.stunFx(m, by, secs);
+    return true;
+  }
+
+  // feedback de monstro atordoado: estrelas na cabeça, baque, tremida e "ATORDOADO!"
+  stunFx(m, by, secs) {
+    const h = m.def?.eye || 1;
+    this.burst.emit(m.x, m.y + h + 0.3, m.z, 0xffe14d, 36, 2.2, 2.8);
+    this.burst.emit(m.x, m.y + h + 0.3, m.z, 0xc9a070, 24, 3.5, 1.5);
+    if (this.near(m)) { this.sfx.hit(); this.sfx.stunRing?.(); }
+    const seen = this.role === 'monster' || hyp(m, this.local) < 22;
+    if (!this.reduceFx() && hyp(m, this.local) < 14) this.shakeUntil = this.now + 0.22;
+    if (seen) this.ui.stunPop?.(this.role === 'monster' ? 'TONTO!' : 'ATORDOADO!', secs, by === this.local);
+    if (by && by !== this.local) this.bark(by, 'stun');
+  }
 
   // formiga mais perto numa linha reta à frente (ferroada, ferrão)
   lineTarget(m, len, width) {
@@ -2141,6 +2202,7 @@ export class Game {
     if (l > 1) { mx /= l; mz /= l; }
     let sp;
     if (e.kind === 'ant') {
+      if (inp.ping && e.inGame) this.antPing(e);
       // estados em que a formiga não anda de pé
       if (e.state === 'carried') {
         // não dá para se soltar sozinha: só uma colega mordendo o monstro
@@ -2162,7 +2224,8 @@ export class Game {
       if (inp.use && e.alive) this.useItem(e);
       e.collecting = null;
       e.action = null;
-      const botFactor = e.ctrl ? BOT_PROGRESS : 1;
+      const held = this.mashTick(e, inp);
+      const botFactor = (e.ctrl ? BOT_PROGRESS : 1) * e.mash;
       if (e.state === 'down') {
         // v1.4.0: caída rasteja até uma colega OU até os cogumelos — segurando
         // a interação no tufo, canaliza FUNGUS_REVIVE_TIME e levanta sozinha.
@@ -2170,7 +2233,7 @@ export class Game {
         sp = ANT.crawl;
         e.running = false;
         e.downT = (e.downT || 0) + dt;
-        const spot = inp.interact && this.now >= e.poisonUntil ? this.fungusSpotNear(e) : null;
+        const spot = held && this.now >= e.poisonUntil ? this.fungusSpotNear(e) : null;
         if (spot) {
           e.action = { kind: 'fungusrevive', target: spot };
           mx = mz = 0;
@@ -2184,10 +2247,10 @@ export class Game {
           if (e.fungusProg >= 1) this.reviveFungus(e, spot);
         } else e.fungusProg = Math.max(0, (e.fungusProg || 0) - dt * 0.25);
       } else {
-        // tudo segurando E: apertar repetido não acelera nem dispara nada
-        if (inp.interact) {
+        // segurar E funciona; martelar mantém a ação e acelera até 1,6× (mashTick)
+        if (held) {
           const t = inp.target || this.helpTarget(e) || this.aimEgg(e);
-          const rising = !e.prevInteract;
+          const rising = (inp.presses || 0) > 0 || (inp.interact && !e.prevInteract);
           if (t && t.kind === 'twig') { e.action = { kind: 'twigdrop', target: t.target || t }; mx = mz = 0; }
           else if (t && t.kind === 'pick') { if (rising) this.pickItem(e, t.target); }
           else if (t && t.kind === 'hide') { if (rising) this.enterHide(e, t.target); }
@@ -2232,7 +2295,7 @@ export class Game {
         sp *= this.events.slow(e);
         if (e.collecting) {
           const eg = e.collecting;
-          eg.progress += (dt / EGG_TIME) * botFactor; // segurar eficiente; sem bônus de apertos
+          eg.progress += (dt / EGG_TIME) * botFactor; // botFactor já inclui o martelar (e.mash)
           eg.progressAt = this.now;
           if (e === this.local && this.R() < dt * 4) this.sfx.collectTick();
           if (eg.progress >= 1) this.takeEgg(eg, e);
@@ -2441,6 +2504,83 @@ export class Game {
     this.sfx.at(p.x, y, p.z, clear ? 0 : 0.8, fn);
   }
 
+  // v1.8: falas curtas das bots. Só aparecem pra quem joga de formiga (o monstro
+  // não ouve rádio de formiga). Math.random de propósito: não mexe na seed do sim.
+  bark(a, kind) {
+    if (this.role !== 'ant' || !a || a === this.local || a.kind !== 'ant' || !a.ctrl || this.over) return;
+    const urgent = kind === 'grabbed' || kind === 'down';
+    if (!urgent && (this.now < (a.barkAt || 0) || this.now < (this.barkGap || 0))) return;
+    const pers = a.ctrl.personality || 'helper';
+    const chance = { flee: pers === 'cautious' ? 0.9 : 0.45, rescue: pers === 'cautious' ? 0.35 : 0.85, hide: pers === 'cautious' ? 0.7 : 0.3, bite: 0.8 }[kind] ?? 1;
+    if (Math.random() > chance) return;
+    const L = BARK_LINES[kind];
+    const lines = (L && (L[pers] || L.all)) || null;
+    if (!lines) return;
+    const text = lines[(Math.random() * lines.length) | 0];
+    a.barkAt = this.now + (urgent ? 2 : 5);
+    this.barkGap = this.now + 1.4;
+    this.barks.push({ ant: a, text, kind, t: this.now, id: (this.barkId = (this.barkId || 0) + 1) });
+    if (this.barks.length > 8) this.barks.shift();
+  }
+
+  // v1.8: ping de antena (G no PC, botão no celular). O contexto decide:
+  // monstro à vista -> "monstro aqui"; mirando ovo perto -> "vou pegar" (as bots
+  // evitam esse ovo); ovo longe -> "ovo aqui"; caída/carregada -> "socorro"; senão "aqui".
+  antPing(e) {
+    if (this.role !== 'ant' || e !== this.local || this.now < (e.pingReady || 0) || this.over) return;
+    e.pingReady = this.now + 1.2;
+    const m = this.monster;
+    let kind, p = { x: e.x, y: e.y, z: e.z };
+    const egg = e.alive && !e.egg ? this.aimEgg(e) : null;
+    const seesMon = e.alive && m && !m.camo && hyp(e, m) < 30 && Math.abs(angDiff(e.yaw, yawTo(m.x - e.x, m.z - e.z))) < 0.8
+      && this.map.los(e.x, e.y + (e.eye || 0.3), e.z, m.x, m.y + 0.6, m.z, 0.05);
+    if (!e.alive || e.state === 'carried') kind = 'help';
+    else if (seesMon) { kind = 'monster'; p = { x: m.x, y: m.y, z: m.z }; }
+    else if (egg && !egg.taken) {
+      p = { x: egg.x, y: egg.floor, z: egg.z };
+      if (hyp(egg, e) < 10) { kind = 'mine'; for (const o of this.eggs) if (o.claim === e) o.claim = null; egg.claim = e; }
+      else kind = 'egg';
+    } else kind = 'here';
+    this.pings.push({ kind, ...p, t: this.now, by: e });
+    if (this.pings.length > 6) this.pings.shift();
+    this.barks.push({ ant: e, text: PING_TEXT[kind], kind: kind === 'monster' || kind === 'help' ? 'flee' : 'ping', t: this.now, id: (this.barkId = (this.barkId || 0) + 1) });
+    kind === 'monster' || kind === 'help' ? this.sfx.pingAlarm?.() : this.sfx.ping?.();
+    this.caption(`[ping: ${PING_TEXT[kind]}]`);
+    this.pingReply = { kind, at: this.now + 0.6 + Math.random() * 0.5 };
+  }
+
+  // muda de modo -> fala (fugindo, indo resgatar, mordendo, se escondendo)
+  barkModes() {
+    const pr = this.pingReply;
+    if (pr && this.now >= pr.at) {
+      this.pingReply = null;
+      const bots = this.ants.filter((a) => a.ctrl && a.alive && a !== this.local);
+      const a = bots[(Math.random() * bots.length) | 0];
+      if (a) { a.barkAt = 0; this.barkGap = 0; this.bark(a, 'r_' + pr.kind); }
+    }
+    for (const a of this.ants) {
+      if (!a.ctrl || a === this.local || !a.alive) continue;
+      const mode = a.ctrl.mode;
+      if (mode === a.barkMode) continue;
+      a.barkMode = mode;
+      if (mode === 'flee' || mode === 'rescue' || mode === 'bite' || mode === 'hide') this.bark(a, mode);
+    }
+  }
+
+  // v1.8: martelar. Conta os toques do último segundo; até 5/s cada um soma 0,12×
+  // (teto 1,6×); acima de 12/s é tratado como macro e não acelera. Entre um
+  // toque e outro a ação continua por MASH.grace s, então martelar não "solta".
+  mashTick(e, inp) {
+    const taps = e.taps || (e.taps = []);
+    while (taps.length && this.now - taps[0] > MASH.window) taps.shift();
+    const n = Math.min(inp.presses || 0, 20);
+    for (let i = 0; i < n; i++) taps.push(this.now);
+    if (n) e.lastPressAt = this.now;
+    const rate = taps.length;
+    e.mash = rate > MASH.macroRate ? 1 : 1 + MASH.step * Math.min(MASH.maxRate, rate);
+    return !!inp.interact || (e.lastPressAt != null && this.now - e.lastPressAt < MASH.grace);
+  }
+
   viewer() {
     if (this.local.kind === 'monster' || this.local.inGame) return this.local;
     if (!this.spectate || !this.spectate.inGame) this.spectate = this.ants.find((a) => a.alive) || this.ants.find((a) => a.inGame) || this.local;
@@ -2461,13 +2601,14 @@ export class Game {
     Object.assign(pend, raw, {
       dyaw: pend.dyaw + (raw.dyaw || 0), dpitch: pend.dpitch + (raw.dpitch || 0),
       attack: pend.attack || raw.attack, ability: pend.ability || raw.ability,
-      ability2: pend.ability2 || raw.ability2, use: pend.use || raw.use,
+      ability2: pend.ability2 || raw.ability2, use: pend.use || raw.use, ping: pend.ping || raw.ping,
       slide: pend.slide || raw.slide, lunge: pend.lunge || raw.lunge, next: pend.next || raw.next,
+      presses: (pend.presses || 0) + (raw.presses || 0),
     });
     let steps = 0;
     while (this.acc >= STEP && steps < 5) {
-      const inp = steps === 0 ? { ...pend } : { ...pend, attack: false, ability: false, ability2: false, use: false, slide: false, lunge: false, next: false, presses: 0, dyaw: 0, dpitch: 0 };
-      if (steps === 0) { pend.dyaw = pend.dpitch = 0; pend.attack = pend.ability = pend.ability2 = pend.use = pend.slide = pend.lunge = pend.next = false; }
+      const inp = steps === 0 ? { ...pend } : { ...pend, attack: false, ability: false, ability2: false, use: false, slide: false, lunge: false, next: false, ping: false, presses: 0, dyaw: 0, dpitch: 0 };
+      if (steps === 0) { pend.dyaw = pend.dpitch = 0; pend.attack = pend.ability = pend.ability2 = pend.use = pend.slide = pend.lunge = pend.next = pend.ping = false; pend.presses = 0; }
       this.sim(STEP, inp);
       this.acc -= STEP;
       steps++;
@@ -2519,6 +2660,7 @@ export class Game {
       const inp = e === this.local ? inpL : e.ctrl ? e.ctrl.update(e, this, dt) : emptyInput();
       this.step(e, inp, dt);
     }
+    if (this.role === 'ant') this.barkModes();
     // separação suave entre formigas (sem amontoar nem atravessar)
     for (let i = 0; i < this.ants.length; i++)
       for (let j = i + 1; j < this.ants.length; j++) {
@@ -2692,6 +2834,10 @@ export class Game {
         for (const k of known) push(k.x, k.y + 1, k.z, `ovo · ${distLabel(hyp(k, v))}${arrow(k.y - v.y)}`, 'exit');
         if (!known.length && lk && this.now - lk.t < 20) push(lk.x, lk.y + 1, lk.z, `ovo · ${distLabel(hyp(lk, v))}${arrow(lk.y - v.y)}`, 'exit');
       }
+    }
+    if (this.role === 'ant') for (const pg of this.pings) {
+      if (this.now - pg.t > 6) continue;
+      push(pg.x, pg.y + 1.2, pg.z, `${pg.by === v ? '' : pg.by.name + ': '}${PING_TEXT[pg.kind]}${arrow(pg.y - v.y)}`, 'ping ping-' + pg.kind);
     }
     out.push(...this.events.markers(v));
     if (this.tut) out.push(...this.tut.markers());

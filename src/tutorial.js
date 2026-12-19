@@ -1,6 +1,6 @@
 // Tutorial curto e pulável (botão "Pular tutorial" ou tecla P, via main):
 // passo a passo dentro de uma partida de verdade, com o perigo controlado.
-// Formiga: segurar para pegar ovo -> entregar -> fugir/esconder lendo o
+// Formiga: martelar (ou segurar) para pegar ovo -> entregar -> fugir/esconder lendo o
 // coração -> resgatar uma colega caída. Monstro: derrubar -> carregar ->
 // enterrar -> defender o resgate. Segurar é eficiente; nada de apertar rápido.
 import { MonsterBot, AntBot } from './ai.js';
@@ -36,11 +36,11 @@ export class Tutorial {
       this.steps = [
         { text: c ? 'Arraste o joystick para andar e o outro lado da tela para olhar' : 'Ande com W A S D e olhe com o mouse', ok: () => hyp(L, this.start) > 3.5 },
         { text: c ? 'Empurre o joystick até o fim para correr e toque no botão de deslizar (seta curvada) correndo' : 'Segure Shift para correr e, correndo, aperte C (ou Espaço) para deslizar', ok: () => L.slideT > 0 },
-        { text: c ? 'Siga o marcador até um ovo e SEGURE COLETAR até pegar' : 'Siga o marcador até um ovo e SEGURE E até pegar', ok: () => !!L.egg, mark: () => this.nearestEgg() },
+        { text: c ? 'Siga o marcador até um ovo e MARTELE COLETAR até pegar (segurar também vai, mais devagar)' : 'Siga o marcador até um ovo e MARTELE E até pegar (segurar também vai, mais devagar)', ok: () => !!L.egg, mark: () => this.nearestEgg() },
         { text: 'Ovo pesado: leve até a Câmara da Rainha (siga o marcador). São 4 ovos no total', ok: () => g.eggsTaken > 0, mark: () => { const h = g.map.hall; return { x: h.x, y: h.f + 2, z: h.z, text: 'rainha' }; } },
         { text: c ? 'Olhos vermelhos no escuro = monstro vindo. Ouça o coração, fuja pelas frestas violeta (só formiga passa, sempre têm saída) e se esconda nas folhas (ESCONDER)' : 'Olhos vermelhos no escuro = monstro vindo. Ouça o coração, fuja pelas frestas violeta (só formiga passa, sempre têm saída) e se esconda nas folhas (E)', ok: () => !!L.hidden, init: () => this.wakeMonster(), mark: () => this.nearestHide() },
-        { text: c ? 'Uma colega caiu! Saia do esconderijo, chegue perto e SEGURE AJUDAR para levantar' : 'Uma colega caiu! Saia do esconderijo (E), chegue perto e SEGURE E para levantar', ok: () => !this.rescuee || this.rescuee.state !== 'down', init: () => this.stageRescue(), mark: () => this.rescuee && this.rescuee.state === 'down' && { x: this.rescuee.x, y: this.rescuee.y + 0.9, z: this.rescuee.z, text: 'colega caída' } },
-        { text: c ? 'Se o monstro te derrubar, ele te AGARRA direto (jumpscare!) — colegas mordendo ele te soltam. Caída no chão (quando ele já carrega outra): siga as migalhas brilhantes no chão (cada vez mais juntas) até os cogumelos e SEGURE CURAR para levantar sozinha' : 'Se o monstro te derrubar, ele te AGARRA direto (jumpscare!) — colegas mordendo ele te soltam. Caída no chão (quando ele já carrega outra): siga as migalhas brilhantes no chão (cada vez mais juntas) até os cogumelos e SEGURE E para levantar sozinha', ok: () => this.t > 5 },
+        { text: c ? 'Uma colega caiu! Saia do esconderijo, chegue perto e MARTELE AJUDAR para levantar' : 'Uma colega caiu! Saia do esconderijo (E), chegue perto e MARTELE E para levantar', ok: () => !this.rescuee || this.rescuee.state !== 'down', init: () => this.stageRescue(), mark: () => this.rescuee && this.rescuee.state === 'down' && { x: this.rescuee.x, y: this.rescuee.y + 0.9, z: this.rescuee.z, text: 'colega caída' } },
+        { text: c ? 'Se o monstro te derrubar, ele te AGARRA direto (jumpscare!) — colegas mordendo ele te soltam. Caída no chão (quando ele já carrega outra): siga as migalhas brilhantes no chão (cada vez mais juntas) até os cogumelos e MARTELE CURAR para levantar sozinha' : 'Se o monstro te derrubar, ele te AGARRA direto (jumpscare!) — colegas mordendo ele te soltam. Caída no chão (quando ele já carrega outra): siga as migalhas brilhantes no chão (cada vez mais juntas) até os cogumelos e MARTELE E para levantar sozinha', ok: () => this.t > 5 },
       ];
     } else {
       const prey = g.ants[1];

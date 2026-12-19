@@ -87,12 +87,13 @@ const ui = {
     $('bAbility2').hidden = ant || !coarse;
     setBtn('bAbility2', ABIL_ICON[g.monster.def.ability2.name] || 'wave', g.monster.def.ability2.name.toLowerCase(), 'Habilidade 2: ' + g.monster.def.ability2.name);
     $('bLunge').hidden = ant || !coarse;
+    $('bPing').hidden = !ant || !coarse;
     setBtn('bLunge', 'jump', 'investida', 'Investida: pulo imediato, recarga de 8 segundos');
     $('bCollect').hidden = true;
     $('bSprint').classList.remove('on');
     $('hint').hidden = coarse;
     $('hint').innerHTML = ant
-      ? 'WASD mover · mouse olhar · Shift correr · C/Espaço deslizar · segure E coletar / ajudar / morder · F usar item · M mapa · Esc pausa'
+      ? 'WASD mover · mouse olhar · Shift correr · C/Espaço deslizar · martele E coletar / ajudar / morder · G avisar a equipe · F usar item · M mapa · Esc pausa'
       : 'WASD mover · mouse olhar · segure clique atacar (corpo a corpo) · Espaço/C investida (pulo a cada 8 s) · Q ou clique direito: ' + esc(g.monster.def.ability.name) + ' · R: ' + esc(g.monster.def.ability2.name) + ' · Shift correr · E carregar / enterrar · M mapa · Esc pausa';
     clearTimeout(this.hintT);
     this.hintT = setTimeout(() => ($('hint').hidden = true), 6000);
@@ -162,12 +163,12 @@ const ui = {
     }
     // avisos no centro + anel de progresso + botão de ação (celular)
     let prompt = '', ring = 0, btn = '';
-    // segurar é o jeito eficiente: nada de apertar repetido
-    const key = (txt, b) => { btn = b; return coarse ? `Segure ${b.toUpperCase()} para ${txt}` : `Segure E para ${txt}`; };
+    // v1.8: segurar funciona, martelar acelera até 1,6×
+    const key = (txt, b) => { btn = b; return coarse ? `Martele ${b.toUpperCase()} para ${txt}` : `Martele E para ${txt}`; };
     if (g.role === 'ant') {
       if (L.state === 'down') {
         // v1.4.0: migalhas levam aos cogumelos; segurar lá levanta sozinha
-        if (L.action?.kind === 'fungusrevive') { prompt = 'Os cogumelos estão te levantando… segure!'; ring = L.fungusProg || 0; btn = 'Curar'; }
+        if (L.action?.kind === 'fungusrevive') { prompt = 'Os cogumelos estão te levantando… martele!'; ring = L.fungusProg || 0; btn = 'Curar'; }
         else if (g.fungusSpotNear(L) && g.now >= L.poisonUntil) { prompt = key('se levantar nos cogumelos', 'Curar'); ring = L.fungusProg || 0; }
         else { prompt = 'Você caiu! Siga as migalhas até os cogumelos — ou rasteje até uma colega'; ring = Math.max(L.rescue, L.fungusProg || 0); }
       } else if (L.state === 'carried') {
@@ -211,7 +212,7 @@ const ui = {
             ring = t.rescue;
           }
         } else if (aim) {
-          prompt = L.collecting ? (coarse ? 'Segurando… continue segurando COLETAR' : 'Segurando… continue segurando E') : key('coletar o ovo', 'Coletar');
+          prompt = L.collecting ? (coarse ? 'Coletando… martele COLETAR!' : 'Coletando… martele E!') : key('coletar o ovo', 'Coletar');
           btn = 'Coletar';
           ring = aim.progress;
         }
@@ -242,12 +243,29 @@ const ui = {
     }
     if (g.role === 'ant' && L.alive && L.shieldUntil > g.now && !prompt) prompt = `Escudo ativo · ${Math.ceil(L.shieldUntil - g.now)} s`;
     $('ring').style.strokeDashoffset = 113.1 * (1 - Math.min(ring, 1));
+    // v1.8: medidor do martelar (×1,0 a ×1,6) colado na mira
+    {
+      const busy = g.role === 'ant' && (L.collecting || L.action) && L.mash > 1.01;
+      const mb = $('mash');
+      if (!busy) { if (!mb.hidden) mb.hidden = true; }
+      else {
+        const txt = '×' + L.mash.toFixed(1).replace('.', ',');
+        mb.hidden = false;
+        if (mb.dataset.t !== txt) {
+          mb.dataset.t = txt;
+          mb.textContent = L.mash >= 1.59 ? txt + ' MÁXIMO' : txt;
+          mb.classList.toggle('max', L.mash >= 1.59);
+          mb.classList.remove('bump'); void mb.offsetWidth; mb.classList.add('bump');
+        }
+      }
+      $('ring').classList.toggle('mashing', !!busy);
+    }
     $('bCollect').hidden = !coarse || !btn;
     if (btn && $('bCollect').dataset.b !== btn) {
       $('bCollect').dataset.b = btn;
       const holdBtn = ['Coletar', 'Morder', 'Curar', 'Cavar', 'Ajudar', 'Derrubar'].includes(btn);
       $('bCollect').innerHTML = svgIcon(BTN_ICON[btn]) + `<span>${esc(btn.toLowerCase())}</span>`;
-      $('bCollect').setAttribute('aria-label', holdBtn ? `Segure para ${btn.toLowerCase()}` : btn);
+      $('bCollect').setAttribute('aria-label', holdBtn ? `Toque sem parar para ${btn.toLowerCase()}` : btn);
     }
     // ícone + tecla em destaque no aviso
     if (prompt !== this.lastPrompt) {
@@ -256,6 +274,7 @@ const ui = {
     }
     // marcadores no mundo (formigas precisando de ajuda, buracos para o monstro)
     this.drawMarks(markers, camera);
+    this.drawBarks(g, camera, viewer);
     // medo
     $('hidev').hidden = !(viewer.hidden);
     // item na mão
@@ -328,6 +347,60 @@ const ui = {
       if (d.textContent !== clean) d.textContent = clean;
       d.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
     });
+  },
+  // v1.8: falas das bots. Perto e à vista: balão em cima da cabeça.
+  // Longe ou atrás de parede: linha de "rádio" embaixo da equipe.
+  drawBarks(g, cam, viewer) {
+    const box = $('barks'), radio = $('radio');
+    this.bk = this.bk || new Map();
+    if (this.bkGame !== g) { for (const el of this.bk.values()) el.remove(); this.bk.clear(); this.bkGame = g; }
+    const live = new Set();
+    const v = this.v3b || (this.v3b = new THREE.Vector3());
+    const W = innerWidth, H = innerHeight;
+    for (const b of g.barks) {
+      const age = g.now - b.t;
+      if (age > 3.2) continue;
+      live.add(b.id);
+      const a = b.ant;
+      const dist = Math.hypot(a.x - viewer.x, a.y - viewer.y, a.z - viewer.z);
+      v.set(a.x, a.y + 0.75, a.z).applyMatrix4(cam.matrixWorldInverse);
+      const front = v.z < -0.3;
+      v.applyMatrix4(cam.projectionMatrix);
+      const x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * H;
+      const seen = a.model?.root?.visible !== false && a.state !== 'escaped' && front && dist < 26 && x > 20 && x < W - 20 && y > 30 && y < H - 30
+        && g.map.los(viewer.x, viewer.y + (viewer.eye || 0.3), viewer.z, a.x, a.y + 0.4, a.z, 0.05);
+      let el = this.bk.get(b.id);
+      const want = seen ? 'bubble' : 'radio';
+      if (el && el.dataset.k !== want) { el.remove(); el = null; }
+      if (!el) {
+        el = document.createElement('div');
+        el.dataset.k = want;
+        const col = '#' + ANT_COLORS[g.ants.indexOf(a) % ANT_COLORS.length].toString(16).padStart(6, '0');
+        el.className = 'bark ' + want + (b.kind === 'grabbed' || b.kind === 'down' || b.kind === 'flee' ? ' scared' : '');
+        el.innerHTML = want === 'bubble' ? esc(b.text) : `<b style="color:${col}">${esc(a === g.local ? 'Você' : a.name)}:</b> ${esc(b.text)}`;
+        (want === 'bubble' ? box : radio).append(el);
+        this.bk.set(b.id, el);
+      }
+      if (seen) {
+        const s = Math.max(0.7, Math.min(1.15, 9 / Math.max(dist, 1)));
+        el.style.transform = `translate(${x.toFixed(0)}px,${y.toFixed(0)}px) translate(-50%,-100%) scale(${s.toFixed(2)})`;
+      }
+      el.classList.toggle('old', age > 2.6);
+    }
+    for (const [id, el] of this.bk) if (!live.has(id)) { el.remove(); this.bk.delete(id); }
+  },
+  // v1.8: "ATORDOADO!" grande com estrelinhas; barra mostra quanto tempo falta
+  stunPop(text, secs, mine) {
+    const d = $('stunPop');
+    d.querySelector('b').textContent = text;
+    d.querySelector('em').textContent = mine ? 'foi você!' : '';
+    const bar = d.querySelector('i');
+    bar.style.transition = 'none'; bar.style.width = '100%';
+    d.hidden = false;
+    d.classList.remove('go'); void d.offsetWidth; d.classList.add('go');
+    requestAnimationFrame(() => { bar.style.transition = `width ${secs}s linear`; bar.style.width = '0%'; });
+    clearTimeout(this.stunT);
+    this.stunT = setTimeout(() => { d.hidden = true; }, secs * 1000 + 200);
   },
   toast(msg, type = '', dur = 2.8) {
     const d = document.createElement('div');
@@ -449,6 +522,7 @@ controls.bindHold($('bCollect'), 'interact'); // segurar é o principal
 controls.bindTap($('bSprint'), 'sprint'); // botão Correr continua liga/desliga
 controls.bindHold($('bAttack'), 'attack'); // segure para atacar/quebrar
 controls.bindTap($('bUse'), 'use');
+controls.bindTap($('bPing'), 'ping'); // v1.8 ping de antena
 controls.bindTap($('bSlide'), 'slide');
 controls.bindTap($('bAbility'), 'ability');
 controls.bindTap($('bAbility2'), 'ability2');

@@ -9,7 +9,7 @@
 import { settings } from './settings.js';
 
 export function emptyInput() {
-  return { mx: 0, mz: 0, dyaw: 0, dpitch: 0, sprint: false, interact: false, attack: false, ability: false, ability2: false, use: false, slide: false, lunge: false, presses: 0 };
+  return { mx: 0, mz: 0, dyaw: 0, dpitch: 0, sprint: false, interact: false, attack: false, ability: false, ability2: false, use: false, slide: false, lunge: false, ping: false, presses: 0 };
 }
 
 export class Controls {
@@ -25,7 +25,7 @@ export class Controls {
     this.hold = { interact: false, attack: false };
     this.mouseAttack = false;
     this.sprintToggle = false;
-    this.edges = { attack: false, ability: false, ability2: false, next: false, use: false, slide: false, lunge: false };
+    this.edges = { attack: false, ability: false, ability2: false, next: false, use: false, slide: false, lunge: false, ping: false };
     this.presses = 0; // apertos de E / do botão de ação (para se debater, morder...)
     this.touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     this.enabled = false;
@@ -40,6 +40,7 @@ export class Controls {
         if (e.code === 'KeyR') this.edges.ability2 = true;
         if (e.code === 'KeyE') this.presses++;
         if (e.code === 'KeyC') this.edges.slide = true;
+        if (e.code === 'KeyG') this.edges.ping = true; // v1.8 ping de antena
         if (e.code === 'Space') this.edges.slide = this.edges.next = true; // deslizar viva / trocar espectador morta
       }
       this.keys.add(e.code);
@@ -155,11 +156,12 @@ export class Controls {
       use: this.edges.use,
       slide: this.edges.slide,
       lunge: this.edges.lunge,
+      ping: this.edges.ping,
       presses: this.presses,
     };
     this.presses = 0;
     this.lookX = this.lookY = 0;
-    this.edges.attack = this.edges.ability = this.edges.ability2 = this.edges.next = this.edges.use = this.edges.slide = this.edges.lunge = false;
+    this.edges.attack = this.edges.ability = this.edges.ability2 = this.edges.next = this.edges.use = this.edges.slide = this.edges.lunge = this.edges.ping = false;
     return inp;
   }
 

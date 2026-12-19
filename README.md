@@ -10,7 +10,9 @@ O formigueiro tem **3 andares** ligados por rampas, túneis com laços de perseg
 
 ## Como jogar
 
-**Regra de ouro: segurar.** Coletar, levantar, curar, desenterrar, cavar e morder são **segurando** o botão (E no PC, botão de ação no celular). Apertar repetido **não acelera nada**.
+**Regra de ouro: segurar funciona, martelar acelera.** Coletar, levantar, curar, desenterrar e cavar andam segurando o botão (E no PC, botão de ação no celular) — e **martelando** o botão vão até **1,6× mais rápido** (cada toque/s soma 0,12×, contando no máximo 5 toques/s; acima de 12/s é tratado como macro e não acelera). Morder o monstro tem recarga própria e não acelera. (Decisão do dono, v1.8.)
+
+**Design:** terror na exploração, frenético no confronto.
 
 **Formigas**
 - Mire num ovo e **segure** para coletar (5,5 s sozinha). O ovo é pesado: você anda mais devagar até entregá-lo à **rainha**. Se cair, o ovo fica no chão.
@@ -46,9 +48,9 @@ O formigueiro tem **3 andares** ligados por rampas, túneis com laços de perseg
 
 ## Controles e configurações
 
-- **PC:** WASD mover, mouse olhar, Shift correr, **segure E** interagir/coletar/morder, clique atacar, Q/R habilidades, F item, C ou Espaço deslizar, M mapa, Esc pausa, P pular tutorial.
+- **PC:** WASD mover, mouse olhar, Shift correr, **segure ou martele E** interagir/coletar/morder, **G ping de antena**, clique atacar, Q/R habilidades, F item, C ou Espaço deslizar, M mapa, Esc pausa, P pular tutorial.
 - **Celular:** joystick de um lado (empurrar até o fim corre — por isso não há botão Correr nesse modo), olhar do outro. Botões são **ícones grandes com nome pequeno** em **slots fixos**: atacar/deslizar sempre no canto inferior direito; habilidades, ação contextual e item têm lugar próprio e nunca mudam os outros de lugar. Layout canhoto disponível. Marcadores e minimapa mostram **↑ em cima / ↓ embaixo** quando o alvo está em outro andar.
-- **Configurações** (menu e pausa, salvas no navegador): sensibilidade mouse/toque, inverter Y, FOV, volumes geral/música/efeitos + mudo, qualidade (baixa/média/alta/**retrô PS1**; em celular/tablet sem escolha salva começa em **baixa**, com resolução dinâmica que baixa sozinha se o FPS cair e só as luzes do mapa mais próximas acesas), reduzir efeitos (flash/shake/blackout), modo daltônico, legendas de som, tamanho/opacidade dos botões, canhoto, correr empurrando o joystick. `prefers-reduced-motion` do sistema é respeitado por padrão.
+- **Configurações** (menu e pausa, salvas no navegador): sensibilidade mouse/toque, inverter Y, FOV, volumes geral/música/efeitos + mudo, qualidade (baixa/média/alta/**retrô PS1**; em celular/tablet sem escolha salva começa em **baixa**, com resolução dinâmica que baixa sozinha se o FPS cair e só as luzes do mapa mais próximas acesas), reduzir efeitos (só corta flash/tremida; as animações da interface continuam), modo daltônico, legendas de som, tamanho/opacidade dos botões, canhoto, correr empurrando o joystick. "Reduzir efeitos" só liga se o jogador marcar (não segue mais o `prefers-reduced-motion` do sistema, que desligava toda a interface).
 - **Tutorial** de formiga e de monstro no menu: curto, pulável, ensina ovo, fuga/heartbeat, resgate, derrubar/carregar/enterrar/defender resgate.
 
 ## Rodar localmente e testes
@@ -72,7 +74,11 @@ node --loader ./tests/loader.mjs tests/v160.mjs  # captura direta + jumpscare, l
 node --loader ./tests/loader.mjs tests/v161.mjs  # regressão: bot monstro sem vai-e-vem na frente da formiga
 node --loader ./tests/loader.mjs tests/v162.mjs  # regressão: carregando, vai enterrar sem vai-e-vem
 node --loader ./tests/loader.mjs tests/v170.mjs  # rosto do monstro carregando, verticais, sem beco
+node --loader ./tests/loader.mjs tests/laststand.mjs  # timer de 5:00 da última formiga (não remover)
+node --loader ./tests/loader.mjs tests/v180.mjs  # martelar: 1,0× segurando, teto 1,6×, macro não acelera
 ```
+
+**v1.8 (Pacote 1, Claude + Muse)** — martelar acelera até 1,6×; as bots falam (balão em cima da cabeça quando estão à vista, linha de rádio quando longe; frequência pela personalidade: medrosa grita mais, corajosa anuncia resgate); **ping de antena** (G no PC, botão AVISAR no celular) decide pelo contexto: monstro à vista → "monstro aqui!", mirando ovo perto → "vou pegar esse ovo!" (as bots evitam esse ovo), ovo longe → "ovo aqui!", carregada → "socorro!"; uma bot responde. Monstro atordoado (graveto, esporo e o torrão que vem do Muse) mostra "ATORDOADO!" com estrelas, barra de tempo, baque e tremida — tudo pela função única `stunMonster()`.
 
 **v1.6.1** corrige o vai-e-vem do bot monstro (visto no sapo e no escorpião): ele adquiria a presa a 9 m mas a perdia se a rota de desvio passasse disso (histerese agora até 14 m com linha de vista), a memória de caça expirava no meio do caminho, de perto ele podia ficar parado de lado sem atacar (agora vai direto, encara e bate) e o pathfinding podia falhar por escolher um nó isolado atrás de parede fina (agora escolhe nós na mesma componente). Formiga inalcançável (fresta/andar): ele espera encarando no ponto mais perto, sem oscilar.
 

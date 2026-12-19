@@ -39,7 +39,10 @@ export const EGG_TIME = 5.5;        // segundos segurando para coletar um ovo (s
 export const EXIT_DIG_TIME = 8;     // segurar E para cavar o tampão de uma saída (sozinha)
 export const COLLAPSE_TIME = 75;     // depois da 1ª saída aberta (ou escotilha fechada), tudo desaba
 export const LATE_COLLAPSE_AT = 420; // partida longa demais: o formigueiro começa a desabar sozinho
-export const LAST_STAND_TIME = 300; // última formiga: 5:00 para sobreviver, senão o monstro perde
+export const LAST_STAND_TIME = 300;
+// v1.8 (acordo Claude+Muse): segurar = 1,0×; martelar acelera 0,12× por toque/s,
+// contando no máximo 5 toques/s (teto 1,6×). Acima de 12 toques/s é macro: ignora.
+export const MASH = { step: 0.12, maxRate: 5, macroRate: 12, grace: 0.35, window: 1 }; // última formiga: 5:00 para sobreviver, senão o monstro perde
 export const LATE_COLLAPSE_TIME = 90;
 export const HATCH_REACH = 1.1;
 // Obstáculos: portas de folha (monstro rasga com golpes espaçados) e gravetos (formiga derruba segurando)
