@@ -2456,8 +2456,12 @@ export class Game {
         return;
       }
       if (e.state === 'buried') {
-        e.buryT -= dt;
-        if (e.buryT <= 0) this.eliminate(e);
+        // segurando para desenterrar: o timer do casulo PARA (pedido do Mateus)
+        const beingDug = e.rescue > 0 && this.now - (e.rescueAt || -99) < 0.3;
+        if (!beingDug) {
+          e.buryT -= dt;
+          if (e.buryT <= 0) this.eliminate(e);
+        }
         return;
       }
       if (e.hidden) {
