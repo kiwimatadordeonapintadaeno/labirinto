@@ -39,6 +39,7 @@ export const EGG_TIME = 5.5;        // segundos segurando para coletar um ovo (s
 export const EXIT_DIG_TIME = 8;     // segurar E para cavar o tampão de uma saída (sozinha)
 export const COLLAPSE_TIME = 75;     // depois da 1ª saída aberta (ou escotilha fechada), tudo desaba
 export const LATE_COLLAPSE_AT = 420; // partida longa demais: o formigueiro começa a desabar sozinho
+export const LAST_STAND_TIME = 300; // última formiga: 5:00 para sobreviver, senão o monstro perde
 export const LATE_COLLAPSE_TIME = 90;
 export const HATCH_REACH = 1.1;
 // Obstáculos: portas de folha (monstro rasga com golpes espaçados) e gravetos (formiga derruba segurando)

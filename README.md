@@ -2,7 +2,7 @@
 
 **Jogar agora:** https://kiwimatadordeonapintadaeno.github.io/labirinto/
 
-Terror assimétrico em primeira pessoa dentro de um formigueiro. **5 formigas** tentam salvar **4 ovos** para a rainha e fugir para a superfície; **1 monstro** (aranha, louva-a-deus, sapo, grilo, lacraia, vespa ou escorpião) caça todas elas, derruba, carrega e **enterra na parede**. As formigas vencem se a **maioria (3 de 5) escapar**; o monstro vence capturando a maioria.
+Terror assimétrico em primeira pessoa dentro de um formigueiro. **5 formigas** tentam salvar **4 ovos** para a rainha e fugir para a superfície; **1 monstro** (aranha, louva-a-deus, sapo, grilo, lacraia, vespa ou escorpião) caça todas elas, derruba, carrega e **enterra na parede**. As formigas vencem se a **maioria (3 de 5) escapar**; o monstro vence capturando todas. **Última formiga:** se sobra só uma viva e as outras foram eliminadas, a partida não acaba — aparece um timer de **5:00** no alto da tela; se o monstro não pegar ela até zerar (ou ela fugir pela escotilha), o monstro perde. (Regra pedida pelo dono do jogo — não remover; teste em `tests/laststand.mjs`.)
 
 Roda no navegador, no PC ou no celular, sem instalar nada. Hoje as partidas são **contra bots** — o online com amigos ainda não está disponível (ver “Multiplayer online” abaixo). Feito com [three.js](https://threejs.org/) carregado de CDN.
 

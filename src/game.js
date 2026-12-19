@@ -16,7 +16,7 @@ import {
   BURY_TIME, MAX_BURIALS, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
   ITEMS, ITEM_COUNT, SAP_SLOW, SAP_TIME, SPORE_STUN, HIDES, HIDE_REACH, SEARCH_MISS_CD, LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN,
-  EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, HATCH_REACH,
+  EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, LAST_STAND_TIME, HATCH_REACH,
   ATK_ANIM, ATK_BUFFER, HIT_SAFE, HIT_KNOCKBACK, DARK_START, DARK_FULL, DARK_ALPHA,
   FUNGUS_REVIVE_TIME, FUNGUS_REACH, FUNGUS_COOLDOWN,
 } from './config.js';
@@ -137,6 +137,8 @@ export class Game {
     this.objSlots = new Map(); // bot -> desde quando está em objetivo
     this.lastKnownEgg = null;
     this.over = false;
+    this.lastStand = null;     // última formiga: { ant, end } — 5:00 para sobreviver
+    this.lastStandWon = false;
     this.eggsTaken = 0;
     this.exitsPowered = false; // 4 ovos entregues: dá para cavar as saídas
     this.collapseEnd = null;   // hora em que o formigueiro desaba
@@ -2534,16 +2536,32 @@ export class Game {
         break;
       }
     this.updateEndgame(dt);
-    // fim sem travar: maioria decidida (escapadas ou capturadas) ou ninguém mais pode ser salvo
+    // última formiga: sobrou só uma em jogo e alguma já foi eliminada ->
+    // o jogo não acaba; ela tem 5:00 para sobreviver (o desabamento é cancelado)
+    if (!this.over && !this.lastStand) {
+      const left = this.ants.filter((a) => a.inGame);
+      if (left.length === 1 && left[0].alive && this.ants.some((a) => a.state === 'caught')) {
+        this.lastStand = { ant: left[0], end: this.now + LAST_STAND_TIME };
+        this.collapseEnd = Infinity;
+        this.juice.banner('ÚLTIMA FORMIGA', settings.colorblind ? '#ff8c1a' : '#ff5a4a', this.role === 'monster' ? 'pegue ela em 5:00 ou você perde' : 'sobreviva 5:00 e o monstro perde');
+        this.sfx.lungeWarn?.();
+        this.caption('[última formiga: 5 minutos para sobreviver]');
+      }
+    }
+    // fim sem travar: maioria escapada, ninguém mais pode ser salvo, ou a última sobreviveu ao timer
     if (!this.over) {
       const eg = this.escapeGoal();
-      const decided = eg.escaped >= eg.need || eg.caught >= eg.need;
+      const ls = this.lastStand;
       const nobodyLeft = !this.ants.some((a) => a.alive || a.state === 'down' || a.state === 'carried' || a.state === 'buried');
       const allDown = this.allAntsDown();
-      if (decided || nobodyLeft || allDown) {
+      // a última escapou pela escotilha ou aguentou o tempo todo: o monstro perde
+      const survived = !!ls && (ls.ant.state === 'escaped' || (this.now >= ls.end && ls.ant.alive));
+      if (eg.escaped >= eg.need || survived || nobodyLeft || allDown) {
         this.over = true;
+        this.lastStandWon = survived;
+        const antsWin = eg.escaped >= eg.need || survived;
         const allFallen = allDown && this.ants.filter((a) => a.inGame).every((a) => a.state === 'down');
-        this.juice.banner(eg.escaped >= eg.need ? 'MAIORIA ESCAPOU!' : allFallen ? 'TODAS AS FORMIGAS CAÍRAM' : allDown ? 'NINGUÉM DE PÉ PARA RESGATAR' : 'O PREDADOR VENCEU', settings.colorblind ? '#2a7fff' : eg.escaped >= eg.need ? '#58ffc8' : '#ff5a4a', `${eg.escaped} escaparam · ${eg.caught} capturadas`);
+        this.juice.banner(eg.escaped >= eg.need ? 'MAIORIA ESCAPOU!' : survived ? 'A ÚLTIMA SOBREVIVEU!' : allFallen ? 'TODAS AS FORMIGAS CAÍRAM' : allDown ? 'NINGUÉM DE PÉ PARA RESGATAR' : 'O PREDADOR VENCEU', settings.colorblind ? '#2a7fff' : antsWin ? '#58ffc8' : '#ff5a4a', survived ? 'o monstro não pegou a última formiga a tempo' : `${eg.escaped} escaparam · ${eg.caught} capturadas`);
         setTimeout(() => this.onEnd(this.results()), 2200);
       }
     }
@@ -2584,7 +2602,7 @@ export class Game {
 
   results() {
     const { escaped, caught, need } = this.escapeGoal();
-    return { points: this.juice.total, cats: this.juice.summary(), escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= need, role: this.role, monster: this.monster.def.name, you: this.local.state };
+    return { points: this.juice.total, cats: this.juice.summary(), escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= need || !!this.lastStandWon, lastStand: !!this.lastStandWon, role: this.role, monster: this.monster.def.name, you: this.local.state };
   }
 
   // marcadores na tela (nome + tempo) para quem precisa de ajuda / onde enterrar
