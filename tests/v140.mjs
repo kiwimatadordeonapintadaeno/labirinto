@@ -127,7 +127,7 @@ console.log(`escuridão: 1 até ${DARK_START}m -> ${DARK_ALPHA} em ${DARK_FULL}m
 
 // --- combo segurando: vários golpes, lados alternando, knockback ---
 {
-  const g = mk('monster', 'escorpiao');
+  const g = mk('monster', 'louva'); // v2.0.5: ritmo por monstro; combo rapido e do louva (0,4 s), escorpiao virou 1,4 s
   const m = g.local;
   m.sleepUntil = 0;
   for (const a of g.ants) a.ctrl = null;

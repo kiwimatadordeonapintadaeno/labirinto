@@ -31,7 +31,6 @@ import { Intro } from './intro.js';
 import { CaveIn } from './cavein.js';
 import { AntLion } from './antlion.js';
 import { NoiseRings } from './noise.js';
-import { Waterfall } from './waterfall.js';
 import { LightSlots } from './lightslots.js';
 import { mergeStatic } from './batch.js';
 import { Feign } from './feign.js';
@@ -321,8 +320,7 @@ export class Game {
     this.burst = new Burst(this.scene, glowTexture());
     this.debris = new Debris(this.scene); // v1.5.0 fragmentos de folha/galho (pool, teto 120)
     this.feign = new Feign(this); // #8 fingir de morta
-    this.noiseRings = new NoiseRings(this);
-    this.waterfall = new Waterfall(this); // #12 cachoeira abafa som // #2: corrida faz barulho (só o monstro jogador vê)
+    this.noiseRings = new NoiseRings(this); // #2: corrida faz barulho (só o monstro jogador vê)
     this.antlion = new AntLion(this); // formiga-leão: funis de areia
     this.cavein = new CaveIn(this); // desabamento vivo: pedras caindo do teto
     const burstEmit = this.burst.emit.bind(this.burst);
@@ -1603,7 +1601,8 @@ export class Game {
       if (!a.alive || a.hidden) continue;
       const d = hyp(a, m);
       if (d > range + a.radius) continue;
-      const dot = ((a.x - m.x) * fx + (a.z - m.z) * fz) / Math.max(hyp2(a, m), 0.01);
+      // colada no centro do monstro (point-blank) o cone nao faz sentido: acerta
+      const dot = hyp2(a, m) < 0.6 ? 1 : ((a.x - m.x) * fx + (a.z - m.z) * fz) / hyp2(a, m);
       if (dot < cone || !this.map.sees(m, a)) continue;
       if (d < bd) { bd = d; best = a; }
     }
@@ -2185,7 +2184,8 @@ export class Game {
       if (!a.alive || a.hidden) continue;
       const vx = a.x - m.x, vz = a.z - m.z;
       const along = vx * fx + vz * fz, perp = Math.abs(vx * fz - vz * fx);
-      if (along < 0.2 || along > len || perp > width || Math.abs(a.y - m.y) > 1.6) continue;
+      // point-blank (<0,6 m) tambem conta: o ferrao/lingua nao erra quem esta colado
+      if ((along < 0.2 && Math.hypot(vx, vz) > 0.6) || along > len || perp > width || Math.abs(a.y - m.y) > 1.6) continue;
       if (!this.map.sees(m, a) || along >= ba) continue;
       ba = along; best = a;
     }
@@ -3598,7 +3598,7 @@ export class Game {
     // distância (jogador monstro: constante baixo, sem radar grátis).
     // Parede/andar no meio abafa (lowpass). O drone de perseguição abaixa
     // conforme o loop sobe, para não virar lama sonora.
-    const proxGain = (this.intro && !this.intro.done ? 0 : monsterLocal ? PROXIMITY_MONSTER_GAIN : proximityGain(hyp(v, this.monster))) * (this.waterfall?.near(v) ? 0.35 : 1); this.waterfall?.update();
+    const proxGain = this.intro && !this.intro.done ? 0 : monsterLocal ? PROXIMITY_MONSTER_GAIN : proximityGain(hyp(v, this.monster));
     const proxMuffle = !monsterLocal && proxGain > 0 && !this.map.sees(v, this.monster) ? 1 : 0;
     this.sfx.proximity?.(proxGain, proxMuffle);
     this.sfx.chase(dt, clamp(chase * (1 - Math.min(1, proxGain / 0.62) * 0.45), 0, 1));

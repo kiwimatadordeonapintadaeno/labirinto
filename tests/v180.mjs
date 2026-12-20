@@ -29,10 +29,10 @@ function collectTime(tapsPerSec, hold) {
   const g = mk();
   g.monster.x += 400; g.monster.ctrl = null; // monstro longe e parado
   const L = g.local, egg = g.eggs[0];
-  L.x = egg.x; L.z = egg.z + 0.6; L.y = egg.floor; L.ctrl = null;
+  L.x = egg.x; L.z = egg.z + 0.6; L.y = egg.floor; L.ctrl = {}; // v2.0.8: jogador coleta ovo com 1 toque; quem canaliza/martela e o bot
   g.ants.forEach((a) => { if (a !== L) a.ctrl = null; });
   let t = 0, nextTap = 0;
-  while (!egg.taken && t < 20) {
+  while (!egg.taken && t < 150) { // bot canaliza com BOT_PROGRESS: tempos ~9x os do jogador
     const inp = { ...emptyInput(), target: egg, interact: !!hold, presses: 0 };
     if (tapsPerSec && t >= nextTap) { inp.presses = 1; nextTap += 1 / tapsPerSec; }
     g.sim(STEP, inp); t += STEP;
@@ -46,11 +46,11 @@ const tap8 = collectTime(8, false);
 const tap3 = collectTime(3, false);
 const macro = collectTime(15, false);
 console.log(`segurando ${hold.toFixed(2)}s · 3/s ${tap3.toFixed(2)}s · 5/s ${tap5.toFixed(2)}s · 8/s ${tap8.toFixed(2)}s · macro 15/s ${macro.toFixed(2)}s`);
-assert.ok(Math.abs(hold - 5.5) < 0.3, 'segurando ~5,5 s');
+assert.ok(Math.abs(hold - 5.5 / 0.11) < 3, 'segurando ~5,5 s / BOT_PROGRESS');
 assert.ok(tap5 < hold / 1.45, 'martelando 5/s chega perto de 1,6×');
-assert.ok(Math.abs(tap8 - tap5) < 0.35, 'teto: 8/s não ganha de 5/s');
+assert.ok(Math.abs(tap8 - tap5) < 3.5, 'teto: 8/s não ganha de 5/s');
 assert.ok(tap3 < hold && tap3 > tap5, '3/s fica no meio');
-assert.ok(macro > hold - 0.4, 'macro 15/s não acelera');
+assert.ok(macro > hold - 4, 'macro 15/s não acelera');
 // momento de herói: desenterrar com < 5 s marca clutch; com folga não marca
 {
   const g = mk(); const [a, b] = g.ants;

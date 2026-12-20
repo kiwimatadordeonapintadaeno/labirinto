@@ -17,7 +17,7 @@ globalThis.location={search:'',href:'http://localhost/'};
 
 const { Game, blockerWearStage } = await import('../src/game.js');
 const { emptyInput } = await import('../src/controls.js');
-const { LUNGE_CD, LUNGE_SPEED, LUNGE_TIME, LUNGE_RECOVER, MISS_CD, LEAF_HP } = await import('../src/config.js');
+const { LUNGE_CD, LUNGE_SPEED, LUNGE_TIME, LUNGE_RECOVER, MONSTERS, LEAF_HP } = await import('../src/config.js');
 const anyProxy = () => new Proxy(function(){}, { get:(t,p)=> p===Symbol.toPrimitive?()=>0: anyProxy(), apply:()=>anyProxy(), set:()=>true });
 const renderer = { domElement: el(), setSize(){}, setPixelRatio(){}, render(){}, setRenderTarget(){}, getSize:(v)=>v, getDrawingBufferSize:(v)=>{v.x=1280;v.y=720;return v}, getPixelRatio:()=>1, capabilities:{} };
 const ui = { setupHud(){}, updateHud(){}, toast(){}, place(){}, caption(){}, dangerDir(){}, scare(){}, flash(){}, flashWhite(){}, hitFrom(){}, hitMark(){}, showJoy(){}, moveJoy(){}, hideJoy(){}, setSprint(){} };
@@ -46,16 +46,16 @@ console.log(`investida: cd ${LUNGE_CD}s velocidade ${LUNGE_SPEED} voo ${LUNGE_TI
   assert.equal(swings, 1, 'golpe saiu no primeiro frame');
   assert.equal(m.lungeT, 0, 'atacar não vira investida');
   assert.ok(!('windupT' in m) || !m.windupT, 'sem estado de antecipação');
-  assert.ok(Math.abs((m.atkReady - g.now) - MISS_CD) < 0.05, `cooldown de golpe no vazio (${(m.atkReady - g.now).toFixed(2)}s), sem trava de bote`);
+  assert.ok(Math.abs((m.atkReady - g.now) - MONSTERS.escorpiao.atkCd * 0.8) < 0.05, `cooldown de golpe no vazio (${(m.atkReady - g.now).toFixed(2)}s), sem trava de bote`);
   assert.equal(prey.hp, 2, 'de longe não acerta: é corpo a corpo');
   console.log('ataque de longe: golpe imediato no vazio, sem antecipação OK');
 }
 
 // --- investida: impulso imediato, arco, recarga, pouso combando ---
 {
-  const g = mk(); const m = g.local; m.sleepUntil = 0;
+  const g = mk('aranha'); const m = g.local; m.sleepUntil = 0; // escorpiao derruba saudavel em 1 hit (v2.0.5); aqui e o golpe normal
   for (const a of g.ants) { a.ctrl = null; a.hidden = true; }
-  const prey = g.ants[0]; prey.hidden = false; prey.state = 'ok'; prey.hp = 2;
+  const prey = g.ants[0]; prey.hidden = false; prey.state = 'ok'; prey.hp = 4;
   // direção mais aberta a partir do spawn (não pular de cara na parede)
   let bestYaw = m.yaw, bestClear = -1;
   for (let k = 0; k < 24; k++) {

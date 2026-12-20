@@ -760,8 +760,8 @@ export class MonsterBot {
       const fa = Math.abs(angDiff(m.yaw, yawTo(best.x - m.x, best.z - m.z)));
       const canAct = g.now >= this.reactUntil;
       // colado na presa: encara para bater (não fica de lado esperando)
-      if (d < def.range + MELEE_BOT + 0.6 && losNow) face(m, inp, best, dt);
-      if (canAct && d < def.range + MELEE_BOT && fa < 0.7) inp.attack = true;
+      if (d >= 0.6 && d < def.range + MELEE_BOT + 0.6 && losNow) face(m, inp, best, dt); // colado: encarar gira sem parar
+      if (canAct && d < def.range + MELEE_BOT && (d < 0.6 || fa < 0.7)) inp.attack = true; // point-blank nao exige mira
       // v1.5.0 investida do bot: mesma recarga de 8 s, reação e erro de mira humanos
       if (canAct && g.now >= (m.lungeReady || 0) && !m.carrying && clear && d > 2.4 && d < 6.4 && fa < 0.3 && this.R() < 0.8) {
         inp.lunge = true;
@@ -774,7 +774,7 @@ export class MonsterBot {
       if (canAct && g.now >= m.abilityReady) {
         if (m.type === 'lacraia' && clear && d > 3 && d < 10 && fa < 0.12) inp.ability = true;
         if (m.type === 'vespa' && los && d > 2.4 && d < 6.8 && fa < 0.1) inp.ability = true;
-        if (m.type === 'escorpiao' && d < 2.7 && fa < 0.25) { inp.ability = true; inp.attack = false; }
+        if (m.type === 'escorpiao' && d < 2.7 && (d < 0.6 || fa < 0.25)) { inp.ability = true; inp.attack = false; }
         if (m.type === 'leao' && d > 4 && this.R() < dt * 0.6) inp.ability = true; // funil no caminho da volta (Claude)
       }
       // segunda habilidade
