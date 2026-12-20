@@ -608,6 +608,7 @@ export class Game {
     egg.delivered = true;
     e.model.eggMesh && (e.model.eggMesh.visible = false);
     this.eggsTaken = Math.min(this.eggs.length, this.eggsTaken + 1);
+    const slot = this.map.altarEggs && this.map.altarEggs[this.eggsTaken - 1]; if (slot) slot.visible = true;
     if (e === this.local) this.sfx.collect();
     if (this.role === 'monster') this.ui.toast(`Um ovo chegou na rainha (${this.eggsTaken}/${this.eggs.length})`, 'bad');
     else this.ui.toast(e === this.local ? `Ovo entregue à rainha! (${this.eggsTaken}/${this.eggs.length})` : `${e.name} entregou um ovo (${this.eggsTaken}/${this.eggs.length})`, 'good');

@@ -2169,6 +2169,29 @@ export class AntMap {
       this.queenModel = q;
       this.light(scene, 0xff7a3a, 10, 16, hall.queen.x, hall.f + 4, hall.queen.z);
     }
+    // altar da rainha (Mateus): 4 espacos vazios, enche a cada ovo entregue
+    {
+      const g = new THREE.Group();
+      const qx = hall.queen ? hall.queen.x : hall.x, qz = hall.queen ? hall.queen.z : hall.z;
+      const dx = hall.x - qx, dz = hall.z - qz, dl = Math.hypot(dx, dz) || 1;
+      g.position.set(qx + (dx / dl) * 3.4, hall.f, qz + (dz / dl) * 3.4);
+      g.rotation.y = Math.atan2(dx, dz);
+      const stone = new THREE.MeshStandardMaterial({ color: 0x4a3a2c, roughness: 0.95 });
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.5, 1), stone);
+      slab.position.y = 0.25; g.add(slab);
+      this.altarEggs = [];
+      for (let i = 0; i < 4; i++) {
+        const x = -0.9 + i * 0.6;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.045, 6, 14),
+          new THREE.MeshStandardMaterial({ color: 0x8a6a3a, emissive: 0x3a2a10, roughness: 0.6 }));
+        ring.rotation.x = Math.PI / 2; ring.position.set(x, 0.52, 0); g.add(ring);
+        const egg = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10),
+          new THREE.MeshStandardMaterial({ color: 0xf4ecd6, emissive: 0x8a743a, emissiveIntensity: 0.9, roughness: 0.3 }));
+        egg.scale.set(0.2, 0.28, 0.2); egg.position.set(x, 0.78, 0); egg.visible = false; g.add(egg);
+        this.altarEggs.push(egg);
+      }
+      scene.add(g);
+    }
 
     for (const o of this.landmarks) {
       if (o.landmark === 'agua') {
