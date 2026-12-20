@@ -2653,7 +2653,7 @@ export class Game {
             if (kind === 'dig' && !e.ctrl) {
               // casulo: NÃO é segurar — é apertar várias vezes (pedido do Mateus)
               const presses = Math.min(inp.presses || 0, 6);
-              if (presses) { t.rescue += presses / (e.item === 'pa' ? 7 : 14); t.rescueAt = this.now; }
+              if (presses) { t.rescue += presses / (e.item === 'pa' ? 4 : 8); t.rescueAt = this.now; }
             } else {
               t.rescue += (dt / (kind === 'dig' ? DIG_TIME : LIFT_TIME)) * botFactor * (kind === 'dig' && e.item === 'pa' ? 1.6 : 1);
               t.rescueAt = this.now;
