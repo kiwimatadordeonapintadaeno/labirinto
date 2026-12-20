@@ -1707,7 +1707,7 @@ export class Game {
       // deslizar só salva se sair do cone: deslizando para longe e já fora do alcance curto
       const away = (fwdX(a.slideYaw) * (a.x - m.x) + fwdZ(a.slideYaw) * (a.z - m.z)) / Math.max(hyp2(a, m), 0.01);
       if (away > 0.5 && hyp(a, m) > this.reach(m) * 0.75) {
-        a.safeUntil = this.now + 0.4;
+        a.safeUntil = this.now + 0.4; m.camoStrike = false;
         this.pts(a, 'sob', 250, 'Desvio!');
         this.ui.toast(a === this.local ? 'Desviou deslizando!' : `${a.name} desviou`, a === this.local ? 'good' : '', 1.5);
         return;
@@ -1722,7 +1722,7 @@ export class Game {
     a.slideVX = (a.x - m.x) * kb;
     a.slideVZ = (a.z - m.z) * kb;
     if (this.now < a.shieldUntil) {
-      a.shieldUntil = 0;
+      a.shieldUntil = 0; m.camoStrike = false;
       this.pts(a, 'sob', 150, 'Escudo segurou');
       a.boostUntil = this.now + ANT.hurtBoostTime;
       if (this.near(a)) this.sfx.hit();
