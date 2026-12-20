@@ -482,6 +482,8 @@ body.reduce-effects #lastAnt{animation:none}
 #meter{position:absolute;left:50%;bottom:calc(16px + var(--sb));transform:translateX(-50%);width:min(240px,40vw);height:8px;border-radius:9px;background:rgba(0,0,0,.5);overflow:hidden}
 #meter i{display:block;height:100%;width:100%;background:var(--ink);border-radius:9px}
 #meter.low i{background:#ff8a70}
+#loud{position:absolute;left:50%;bottom:calc(28px + var(--sb));transform:translateX(-50%);font-size:10px;letter-spacing:.04em;color:#ffb39a;text-shadow:0 1px 2px #000;pointer-events:none;white-space:nowrap;animation:loudPulse .9s ease-in-out infinite alternate}
+@keyframes loudPulse{from{opacity:.55}to{opacity:1}}
 #abil{position:absolute;left:50%;bottom:calc(14px + var(--sb));transform:translateX(-50%);max-width:92vw;text-align:center;background:rgba(0,0,0,.55);padding:5px 14px;border-radius:999px;font-size:18px}
 #abil.ready{color:var(--egg)}
 #joy{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:2px solid rgba(255,255,255,.25);background:rgba(0,0,0,.2)}
@@ -585,7 +587,7 @@ html,body,canvas,img{forced-color-adjust:none}
       </div>
     </div>
   </div>
-  <div class="version" aria-label="Versão do jogo">v2.0.8</div>
+  <div class="version" aria-label="Versão do jogo">v2.0.9</div>
 </section>
 
 <section id="settings" class="screen" hidden aria-labelledby="settingsTitle">
@@ -763,6 +765,7 @@ html,body,canvas,img{forced-color-adjust:none}
   <div id="mash" hidden></div>
   <div id="toasts"></div>
   <div id="meter" hidden><i></i></div>
+  <div id="loud" hidden>você está fazendo muito barulho</div>
   <div id="itemSlot" hidden></div>
   <div id="abil" hidden></div>
   <div id="joy" hidden><i></i></div>

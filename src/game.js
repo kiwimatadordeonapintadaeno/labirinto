@@ -2571,6 +2571,7 @@ export class Game {
           if (e.stamina > 1.2) e.exhausted = false;
         }
         e.running = running;
+        e.runFor = running && (e.speedNow || 0) > 0.5 ? (e.runFor || 0) + dt : 0; // v2.0.9: aviso de barulho
         sp = running ? ANT.sprint : ANT.walk;
         // deslizar: custa vigor, cooldown visível no estado (slideReady), som + rastro de pegadas
         if (inp.slide && running && e.slideT <= 0 && this.now >= e.slideReady && e.stamina > SLIDE.cost) {
@@ -2757,10 +2758,11 @@ export class Game {
     e.speedNow = moved / dt;
     e.stepT -= moved;
     if (e.stepT <= 0) {
-      e.stepT = e.kind === 'ant' ? 0.6 : 1.1;
+      const antLoud = e.kind === 'ant' && (e.running || e.slideT > 0);
+      e.stepT = e.kind === 'ant' ? (antLoud ? 1.05 : 0.6) : 1.1;
       if (e.kind === 'ant' && this.role === 'monster' && !e.hidden && e.alive && e.state !== 'carried' && hyp(e, this.local) < TRACK_RANGE) this.footprint(e);
       const v = this.viewer();
-      if (e === v) this.sfx.step(e.kind === 'monster');
+      if (e === v) { if (e.kind === 'monster') this.sfx.step(true); else if (antLoud) this.sfx.runStep(); } // v2.0.9: andar é silencioso, correr bate o pé
       else if (e.kind === 'monster') {
         const g = monsterStepGain(hyp(e, v), { camo: e.camo, running: e.running, carrying: !!e.carrying, lunging: e.lungeT > 0 });
         if (g > 0) this.soundAt(e, () => this.sfx.step(true, g));

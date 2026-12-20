@@ -144,6 +144,7 @@ const ui = {
     $('meter').firstChild.style.width = (L.stamina / (L.kind === 'ant' ? ANT.stamina : (L.run || MON_SPRINT).stamina)) * 100 + '%';
     $('meter').classList.toggle('low', L.exhausted);
     $('meter').hidden = !L.alive;
+    $('loud').hidden = !(L.kind === 'ant' && L.alive && (L.runFor || 0) > 1.5); // v2.0.9
     if (g.role === 'ant') {
     } else {
       const m = L, left = m.abilityReady - g.now;

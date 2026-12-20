@@ -462,6 +462,11 @@ export class Sfx {
       this.noise(0.09, 300 + Math.random() * 120, 0.34 * gain, 2);
     } else this.noise(0.04, 2400 + Math.random() * 800, 0.06, 4);
   }
+  // v2.0.9: passo da formiga correndo, alto o bastante pra jogadora sentir que faz barulho
+  runStep() {
+    this.noise(0.07, 1300 + Math.random() * 700, 0.2, 2.2);
+    this.tone(95 + Math.random() * 20, 0.06, 'sine', 0.09, -30);
+  }
   collectTick() { this.tone(900 + Math.random() * 200, 0.05, 'triangle', 0.04); }
   collect() {
     [660, 880, 1320].forEach((f, i) => this.tone(f, 0.35, 'triangle', 0.18, 0, i * 0.09));
