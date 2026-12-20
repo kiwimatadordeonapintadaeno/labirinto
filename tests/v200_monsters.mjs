@@ -15,7 +15,7 @@ ok(/12 s/.test(desc('aranha')) && /TODO/.test(desc('aranha')), 'aranha: armadilh
 ok(/DERRUBA direto/.test(desc('louva')), 'louva: golpe da camuflagem derruba');
 ok(/13 m/.test(desc('sapo')) && /AGARRANDO/.test(desc('sapo')), 'sapo: lingua 13m agarrando');
 ok(/onda/.test(desc('grilo')), 'grilo: pouso em onda');
-ok(/parede de terra/.test(desc('lacraia')) && /SEM PARAR/.test(desc('lacraia')), 'lacraia: atravessa parede + veneno revela sempre');
+ok(/buraco/i.test(desc('lacraia')), 'lacraia: Buraco');
 ok(/INVERTE/.test(desc('vespa')), 'vespa: inverte controles');
 ok(/fura o escudo/i.test(desc('escorpiao')), 'escorpiao: ferrao fura escudo');
 ok(/SUGA/.test(desc('leao')), 'leao: funil suga');
@@ -27,7 +27,7 @@ ok(game.includes('camoStrike'), 'louva: camoStrike na investida e no melee');
 ok(game.includes('along > 13'), 'sapo: alcance 13m');
 ok(game.includes('JA AGARRANDO') || game.includes('JÁ AGARRANDO'), 'sapo agarra direto');
 ok(game.includes('assinatura grilo') && game.includes('d < 3.4'), 'grilo: onda 3,4m');
-ok(game.includes("blk.kind === 'dirtwall' ? -99"), 'lacraia atravessa parede de terra');
+ok(game.includes("e.type !== 'lacraia'"), 'lacraia passa nas frestas');
 ok(game.includes("this.reveal(a, 0.6, 'veneno da lacraia', true)"), 'veneno revela constante');
 ok(game.includes('invertUntil') && game.includes('inverted ? -inp.mx'), 'vespa inverte movimento e olhar');
 ok(/t\.shieldUntil = 0; \/\/ assinatura escorpi/.test(game), 'escorpiao fura escudo');

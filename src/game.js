@@ -2256,15 +2256,8 @@ export class Game {
       this.near(m) && this.sfx.camo();
       if (m === this.local) this.ui.toast('Garras com veneno por 8 s', 'good', 2);
     } else if (m.type === 'vespa') {
-      this.sfx.buzz();
-      for (const a of this.ants) {
-        if (!a.alive || a.hidden || hyp(a, m) > 10) continue;
-        a.dazeUntil = this.now + 2.5;
-        a.invertUntil = this.now + 6; // #13: zumbido inverte por 6 s dentro do raio
-        a.slowUntil = this.now + 1.5;
-        this.reveal(a, 2, 'zumbido da vespa');
-        if (a === this.local) this.ui.toast('Zumbido! Você ficou tonta', 'bad', 2);
-      }
+      m.buzzUntil = this.now + 6; // zumbido CONSTANTE 6s: inverte quem estiver no raio
+      this.sfx.buzz(6);
     } else if (m.type === 'escorpiao') {
       m.armorUntil = this.now + 7;
       this.near(m) && this.sfx.hit();
@@ -2401,8 +2394,8 @@ export class Game {
   // campo de distância (a velocidade vira deslize ao longo da parede em vez
   // de zerar), empurrão suave para fora da parede e funil na boca da fresta.
   move(e, dx, dz) {
-    const map = this.map, mon = e.kind === 'monster';
-    const r = mon ? 0.46 : e.radius * 0.86; // folga: quina não pode virar parede invisível
+    const map = this.map, mon = e.kind === 'monster' && e.type !== 'lacraia'; // lacraia passa em todo buraco
+    const r = e.kind === 'monster' ? (e.type === 'lacraia' ? 0.3 : 0.46) : e.radius * 0.86; // folga: quina não pode virar parede invisível
     const want0 = Math.hypot(dx, dz);
     const steps = Math.min(28, Math.max(1, Math.ceil(want0 / 0.045)));
     const sx = e.x, sz = e.z;
@@ -2653,6 +2646,7 @@ export class Game {
         if (held) {
           const t = inp.target || this.helpTarget(e) || this.aimEgg(e) || (this.feign.canStart(e) ? { kind: 'feign', target: e } : null);
           const rising = (inp.presses || 0) > 0 || (inp.interact && !e.prevInteract);
+          if (e.pulledBy) e.pullTaps = (e.pullTaps || 0) + (inp.presses || 0) + (rising ? 1 : 0);
           if (t && t.kind === 'twig') { e.action = { kind: 'twigdrop', target: t.target || t }; mx = mz = 0; }
           else if (t && t.kind === 'pick') { if (rising) this.pickItem(e, t.target); }
           else if (t && t.kind === 'hide') { if (rising) this.enterHide(e, t.target); }
@@ -3099,9 +3093,19 @@ export class Game {
       if (a.heal > 0 && this.now - (a.healAt || 0) > 2) a.heal = Math.max(0, a.heal - dt * 0.05);
       if (a.alive && this.now < a.poisonUntil) this.reveal(a, 0.6, 'veneno da lacraia', true);
       const mm = this.monster;
-      if (a.alive && mm.type === 'lacraia' && this.now < (mm.burrowUntil || 0) && !mm.carrying && hyp(a, mm) < 1.7 && Math.abs(a.y - mm.y) < 1.5) {
+      if (a.alive && mm.type === 'vespa' && this.now < (mm.buzzUntil || 0) && !a.hidden && hyp(a, mm) <= 10) {
+        a.invertUntil = this.now + 0.3; a.slowUntil = this.now + 0.3; // dentro do zumbido; saiu, volta
+      }
+      if (a.alive && mm.type === 'lacraia' && this.now < (mm.burrowUntil || 0) && !mm.carrying && !a.pulledBy && hyp(a, mm) < 1.7 && Math.abs(a.y - mm.y) < 1.5) {
         mm.burrowUntil = 0; if (mm.camo) this.endCamo(mm);
-        this.knockDown(a, mm); // puxou do buraco
+        a.pulledBy = mm; a.pullTaps = 0; mm.abilityReady = this.now + 20; // recarga longa pos-bote
+        if (a === this.local) this.ui.toast('APERTE sem parar pra soltar!', 'bad', 2);
+      }
+      if (a.pulledBy) { // puxada: martelar solta, senao cai em 3s
+        a.pullT = (a.pullT || 0) + dt;
+        a.x += (mm.x - a.x) * dt * 0.8; a.z += (mm.z - a.z) * dt * 0.8;
+        if ((a.pullTaps || 0) >= 8) { a.pulledBy = null; a.pullT = 0; a.shieldUntil = this.now + 1; }
+        else if (a.pullT > 3) { a.pulledBy = null; a.pullT = 0; this.knockDown(a, mm); }
       }
       if (a.alive && a.heavyEgg) {
         if (this.now % 3 < dt) this.reveal(a, 1, 'ovo dourado barulhento', true);
