@@ -836,7 +836,7 @@ function reveal(role, type) {
   const spin = () => {
     roll.textContent = (i++ % 2) ? 'MONSTRO' : 'FORMIGA';
     roll.style.color = roll.textContent === 'MONSTRO' ? '#ff5a4a' : '#ffd34d';
-    if (++t < 30) setTimeout(spin, 35 + t * t * 0.85); // ~3s total
+    if (++t < 16) setTimeout(spin, 25 + t * t * 0.55);
     else {
       roll.textContent = role === 'monster' ? 'MONSTRO' : 'FORMIGA';
       pulse(() => {
@@ -849,7 +849,7 @@ function reveal(role, type) {
           const k = MONSTER_KEYS[j++ % MONSTER_KEYS.length];
           roll.textContent = sil[k] || '👹';
           roll.style.filter = 'grayscale(1) brightness(.25)';
-          if (++u < 30) setTimeout(spin2, 35 + u * u * 0.85); // ~3s total
+          if (++u < 16) setTimeout(spin2, 25 + u * u * 0.55);
           else {
             roll.textContent = sil[type] || '👹';
             roll.style.filter = ''; // ganha as cores
