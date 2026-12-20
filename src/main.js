@@ -722,6 +722,25 @@ $('setQuality').addEventListener('change', (e) => saveSettings({ quality: e.targ
 $('openSettings').onclick = () => openSettings('menu');
 $('psSettings').onclick = () => openSettings('pause');
 $('settingsBack').onclick = closeSettings;
+// v2.1.5 (pedido do Mateus): botão de tela cheia nas configurações (liga/desliga, PC e celular)
+{
+  const de = document.documentElement, fsBtn = $('setFullscreen');
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  const canFs = !!(de.requestFullscreen || de.webkitRequestFullscreen);
+  const fsSync = () => { fsBtn.textContent = !canFs ? 'Tela cheia indisponível aqui' : fsEl() ? 'Sair da tela cheia' : 'Tela cheia'; fsBtn.disabled = !canFs; };
+  fsBtn.onclick = () => {
+    try {
+      if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+      else {
+        const p = (de.requestFullscreen || de.webkitRequestFullscreen).call(de, { navigationUI: 'hide' });
+        p && p.then?.(() => coarse && screen.orientation?.lock?.('landscape').catch(() => {})).catch?.(() => {});
+      }
+    } catch {}
+  };
+  document.addEventListener('fullscreenchange', fsSync);
+  document.addEventListener('webkitfullscreenchange', fsSync);
+  fsSync();
+}
 $('resetButtons').onclick = () => saveSettings({ buttonScale: 1, buttonOffsetX: 0, buttonOffsetY: 0 });
 let lastQuality = settings.quality;
 onSettings(() => {
