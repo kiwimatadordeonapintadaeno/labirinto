@@ -302,12 +302,11 @@ const ui = {
     }
     $('vig').style.opacity = fear > 0 ? (settings.reduceEffects ? fear * 0.45 : fear * (0.55 + 0.25 * Math.sin(g.now * (5 + fear * 6)))).toFixed(3) : 0;
     // bússola: saída aberta mais perto, senão saída para cavar, senão escotilha aberta
-    let goal = null, what = '';
+    let goal = null, sym = '↗'; // ↗ saída aberta, ⬆ escotilha (v2.1.7)
     if (viewer.alive && viewer.kind === 'ant') {
       goal = g.nearestExit(viewer, true);
-      what = 'saída';
-      if (!goal && g.exitsPowered) { goal = g.nearestExit(viewer); what = 'saída'; }
-      if (g.hatch.open && (!goal || g.ants.filter((a) => a.inGame).length === 1)) { goal = g.hatch; what = 'escotilha'; }
+      if (!goal && g.exitsPowered) goal = g.nearestExit(viewer);
+      if (g.hatch.open && (!goal || g.ants.filter((a) => a.inGame).length === 1)) { goal = g.hatch; sym = '⬆'; }
     }
     $('compass').hidden = !goal;
     if (goal) {
@@ -316,8 +315,7 @@ const ui = {
       $('compassArrow').style.transform = `rotate(${-a}rad)`;
       const dy = goal.y - viewer.y;
       const dist = Math.hypot(dx, dz);
-      const nearTxt = dist < 6 ? 'bem perto' : dist < 16 ? 'perto' : 'longe';
-      const compassTxt = `↗ ${Math.round(dist * 10)} cm${dy > 2.5 ? ' ↑' : dy < -2.5 ? ' ↓' : ''}`;
+      const compassTxt = `${sym} ${Math.round(dist * 10)} cm${dy > 2.5 ? ' ↑' : dy < -2.5 ? ' ↓' : ''}`;
       if ($('compassD').textContent !== compassTxt) $('compassD').textContent = compassTxt;
     }
     // desabamento

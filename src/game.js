@@ -3247,7 +3247,7 @@ export class Game {
       const ex = [...this.exits].sort((a, b) => hyp(a, me) - hyp(b, me))[0];
       if (ex) push(ex.x, ex.y + 2.4, ex.z, `↗ ${distLabel(hyp(ex, me))}${arrow(ex.y - me.y)}`, 'exit');
     }
-    if (this.hatch.open) push(this.hatch.x, this.hatch.y + 1, this.hatch.z, `↗ ${distLabel(hyp(this.hatch, me))}${arrow(this.hatch.y - me.y)}`, 'exit');
+    if (this.hatch.open) push(this.hatch.x, this.hatch.y + 1, this.hatch.z, `⬆ ${distLabel(hyp(this.hatch, me))}${arrow(this.hatch.y - me.y)}`, 'exit'); // escotilha != saida (v2.1.7)
     return out;
   }
 
