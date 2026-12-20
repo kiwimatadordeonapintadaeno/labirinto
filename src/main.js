@@ -321,7 +321,7 @@ const ui = {
     // desabamento
     const cl = g.collapseEnd !== null && isFinite(g.collapseEnd) ? Math.max(0, g.collapseEnd - g.now) : null;
     $('collapse').hidden = cl === null;
-    if (cl !== null) $('collapse').textContent = `Desabamento · ${Math.floor(cl / 60)}:${String(Math.floor(cl % 60)).padStart(2, '0')}`;
+    if (cl !== null) $('collapse').textContent = `⏳ ${Math.floor(cl / 60)}:${String(Math.floor(cl % 60)).padStart(2, '0')}`;
     // última formiga: contagem de 5:00 no alto da tela (pra todo mundo)
     const st = g.lastStand && !g.over ? Math.max(0, g.lastStand.end - g.now) : null;
     $('standTimer').hidden = st === null;
@@ -432,12 +432,19 @@ const ui = {
     this.stunT = setTimeout(() => { d.hidden = true; }, secs * 1000 + 200);
   },
   toast(msg, type = '', dur = 2.8) {
+    // Mateus: texto demais. Confirmacao da propria acao some pra sempre;
+    // evento de colega vira simbolo. No maximo 1 aviso por vez.
+    let t = String(msg);
+    if (/levantada|quebrado|armada|cavado|solto|no chão|jogada|Escondida|Vazio|largou|derrubado|foi ferida|Camuflado/.test(t)) return;
+    t = t.replace(/^.*foi enterrada!.*?(\d+) s/, '⚰ $1s').replace(/^.*foi capturada!.*/, '⛓')
+      .replace(/^.*caiu!.*/, '▼').replace(/\s*·\s*\d+\s*m\b/g, '').replace(/\s+\d+\s*m\b/g, '');
+    if (t.length > 42) t = t.slice(0, 42);
     const d = document.createElement('div');
-    d.textContent = String(msg).replace(/\s*·\s*\d+\s*m\b/g, '').replace(/\s+\d+\s*m\b/g, '');
+    d.textContent = t;
     if (type) d.className = type;
     $('toasts').prepend(d);
-    while ($('toasts').children.length > (innerHeight < 500 ? 2 : 3)) $('toasts').lastChild.remove();
-    setTimeout(() => d.remove(), dur * 1000);
+    while ($('toasts').children.length > 1) $('toasts').lastChild.remove();
+    setTimeout(() => d.remove(), Math.min(dur, 2) * 1000);
   },
   // nome do lugar (câmara marcante ou andar) no alto da tela
   // transição do fim: a imagem do jogo desbota (derrota) ou estoura de luz (vitória)

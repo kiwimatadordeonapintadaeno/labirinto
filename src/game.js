@@ -3836,7 +3836,7 @@ function leafTexture(fill = '#3f7a24', vein = '#a6d46a', stage = 0) {
   return t;
 }
 
-const arrow = (dy) => (dy > 1.2 ? ' ↑ em cima' : dy < -1.2 ? ' ↓ embaixo' : '');
+const arrow = (dy) => (dy > 1.2 ? ' ↑' : dy < -1.2 ? ' ↓' : '');
 
 function webTexture() {
   const c = canvas(256, 256, (g, w) => {
