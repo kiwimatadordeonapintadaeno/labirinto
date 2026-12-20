@@ -143,25 +143,52 @@ function finish(root, body, legs, extra = {}) {
       else if (extra.kind === 'grilo' && finisher && extra.hind) extra.hind.forEach((h) => { h.rotation.x -= strike * 0.7 * ampFx; });
       else if (extra.kind === 'escorpiao' && finisher && extra.tail) extra.tail.rotation.x -= strike * 0.8 * ampFx; // ferrão desce junto
       else if (extra.kind === 'aranha') { body.position.y -= strike * 0.16 * ampFx; }
-      // lacraia: follow-the-leader — segmentos seguem o caminho da cabeça
+      // lacraia (v2.3.1): follow-the-leader estilo cobrinha — a cabeça deixa um
+      // rastro (x, y, z) a cada 5 cm e cada gomo fica num ponto desse rastro, a
+      // `back` metros atrás, apontado para o gomo da frente. Curva, rampa e
+      // zigue-zague passam pelo corpo inteiro, gomo a gomo.
       if (extra.segments) {
-        const px = root.position.x, pz = root.position.z, yaw = root.rotation.y;
+        const px = root.position.x, py = root.position.y, pz = root.position.z, yaw = root.rotation.y;
+        const T = 240, STEP = 0.05;
         if (!this.trail) {
-          this.trail = Array.from({ length: 72 }, () => ({ x: px, z: pz, yaw }));
+          this.trail = Array.from({ length: T }, () => ({ x: px, y: py, z: pz }));
           this.trailHead = 0; this.trailN = 1;
+          // rastro inicial reto para trás: nasce esticada, não enrolada num ponto
+          const bx = Math.sin(yaw), bz = Math.cos(yaw);
+          for (let k = 0; k < T; k++) { const t = this.trail[(T - k) % T]; t.x = px + bx * k * STEP; t.z = pz + bz * k * STEP; }
+          this.trailN = T;
         }
-        const last = this.trail[this.trailHead];
+        let last = this.trail[this.trailHead];
         const movedD = Math.hypot(px - last.x, pz - last.z);
-        if (movedD > 3) { // teleporte/respawn: reinicia o rastro
-          for (const t of this.trail) { t.x = px; t.z = pz; t.yaw = yaw; }
-          this.trailN = 1;
-        } else if (movedD > 0.09) {
-          this.trailHead = (this.trailHead + 1) % this.trail.length;
-          const t = this.trail[this.trailHead];
-          t.x = px; t.z = pz; t.yaw = yaw;
-          this.trailN = Math.min(this.trailN + 1, this.trail.length);
+        if (movedD > 3 || Math.abs(py - last.y) > 2.5) { // teleporte/respawn: estica de novo para trás
+          const bx = Math.sin(yaw), bz = Math.cos(yaw);
+          for (let k = 0; k < T; k++) { const t = this.trail[(this.trailHead - k + T) % T]; t.x = px + bx * k * STEP; t.y = py; t.z = pz + bz * k * STEP; }
+          this.trailN = T;
+        } else {
+          // amostras em passo fixo: a distância ao longo do rastro fica estável
+          let d = movedD;
+          while (d >= STEP) {
+            const u = STEP / d;
+            const nx = last.x + (px - last.x) * u, ny = last.y + (py - last.y) * u, nz = last.z + (pz - last.z) * u;
+            this.trailHead = (this.trailHead + 1) % T;
+            last = this.trail[this.trailHead];
+            last.x = nx; last.y = ny; last.z = nz;
+            this.trailN = Math.min(this.trailN + 1, T);
+            d -= STEP;
+          }
         }
-        const cy = Math.cos(-yaw), sy = Math.sin(-yaw);
+        // ponto do rastro a `back` m atrás (a ponta viva é a posição atual)
+        const H = this.trail[this.trailHead], frac = Math.hypot(px - H.x, pz - H.z);
+        const at = (back, out) => {
+          let b = back - frac;
+          if (b <= 0) { const u = frac > 0 ? -b / frac : 0; out.x = H.x + (px - H.x) * u; out.y = H.y + (py - H.y) * u; out.z = H.z + (pz - H.z) * u; return out; }
+          const k = Math.min(Math.floor(b / STEP), this.trailN - 2), u = Math.min((b - k * STEP) / STEP, 1);
+          const p = this.trail[(this.trailHead - k + T) % T], q = this.trail[(this.trailHead - k - 1 + T) % T];
+          out.x = p.x + (q.x - p.x) * u; out.y = p.y + (q.y - p.y) * u; out.z = p.z + (q.z - p.z) * u;
+          return out;
+        };
+        const P = this._segP || (this._segP = { x: 0, y: 0, z: 0 }), F = this._segF || (this._segF = { x: 0, y: 0, z: 0 });
+        const cy = Math.cos(yaw), sy = Math.sin(yaw), fx = reduceFx ? 0.4 : 1; // local = Ry(-yaw)·d
         for (let si = 0; si < extra.segments.length; si++) {
           const seg = extra.segments[si];
           if (seg.head) {
@@ -169,28 +196,22 @@ function finish(root, body, legs, extra = {}) {
             seg.g.rotation.y = side * strike * 0.6 * ampFx;
             continue;
           }
-          // ponto do rastro a `back` metros atrás da cabeça
-          let need = seg.back, ax = px, az = pz, ayaw = yaw, found = false;
-          for (let k = 0; k < this.trailN - 1; k++) {
-            const a = this.trail[(this.trailHead - k + this.trail.length * 2) % this.trail.length];
-            const b = this.trail[(this.trailHead - k - 1 + this.trail.length * 2) % this.trail.length];
-            const d = Math.hypot(a.x - b.x, a.z - b.z);
-            if (need <= d) {
-              const u = d > 0 ? need / d : 0;
-              ax = a.x + (b.x - a.x) * u; az = a.z + (b.z - a.z) * u; ayaw = b.yaw;
-              found = true; break;
-            }
-            need -= d; ax = b.x; az = b.z; ayaw = b.yaw;
-          }
-          const dx = ax - px, dz = az - pz;
-          const lx = dx * cy - dz * sy, lz = -dx * sy + dz * cy;
-          const wave = Math.sin(this.walk * 1.6 - si * 0.95) * 0.045 * moving * (reduceFx ? 0.4 : 1);
-          seg.g.position.x = (found || this.trailN > 2 ? lx : 0) + wave + side * strike * 0.1 * Math.sin(si * 0.7) * ampFx;
-          seg.g.position.z = found || this.trailN > 2 ? lz : seg.z;
-          let dy = ayaw - yaw;
+          at(seg.back, P);
+          at(Math.max(seg.back - 0.22, 0), F); // um pouco à frente: dá a direção do gomo
+          const dx = P.x - px, dz = P.z - pz;
+          const lx = dx * cy - dz * sy, lz = dx * sy + dz * cy;
+          // ondulação que corre da cabeça p/ o rabo (mais solta no fim do corpo)
+          const wave = Math.sin(this.walk * 1.5 - si * 0.62) * (0.03 + 0.05 * seg.t) * moving * fx;
+          seg.g.position.x = lx + wave + side * strike * 0.1 * Math.sin(si * 0.7) * ampFx;
+          seg.g.position.z = lz;
+          seg.g.position.y = P.y - py;
+          let dy = Math.atan2(F.x - P.x, F.z - P.z) + Math.PI - yaw; // -Z é a frente
           while (dy > Math.PI) dy -= Math.PI * 2;
           while (dy < -Math.PI) dy += Math.PI * 2;
-          seg.g.rotation.y = dy * 0.85;
+          if (Math.hypot(F.x - P.x, F.z - P.z) < 0.02) dy = 0;
+          seg.g.rotation.y = dy;
+          seg.g.rotation.x = Math.atan2(F.y - P.y, 0.22) * 0.8; // inclina na rampa
+          seg.g.rotation.z = wave * 1.6; // rola um tico na onda
         }
       }
     },
@@ -422,15 +443,18 @@ function makeCentipede() {
   const band = mat(0x2a0e06, { roughness: 0.4 });
   const legM = mat(0xd88a3a, { roughness: 0.5 });
   const legs = [], segments = [];
-  const N = 11;
+  const N = 22, GAP = 0.27; // v2.3.1: o dobro de gomos, corpo de ~6 m
   for (let i = 0; i < N; i++) {
-    const z = -0.7 + i * 0.32, k = 1 - i / (N * 1.6);
+    const t = i / (N - 1), z = -0.7 + i * GAP;
+    const k = i < 2 ? 0.92 + i * 0.04 : 1 - Math.pow(t, 1.6) * 0.55; // afina no rabo
     const g = new THREE.Group();
-    g.position.set(0, 0, z);
+    g.position.set(0, 0, z); g.rotation.order = 'YXZ';
     body.add(g);
-    blob(i % 2 ? band : shell, V(0, 0.32, 0), [0.32 * k, 0.16 * k, 0.2], g);
-    for (const s of [-1, 1]) leg(legM, V(s * 0.25 * k, 0.3, 0), [V(s * 0.35, 0.05, -0.05), V(s * 0.55, -0.3, -0.1)], 0.034, g, legs, (i % 2) * Math.PI + (s > 0 ? Math.PI / 2 : 0));
-    segments.push({ g, z, back: 0.3 + i * 0.32 });
+    blob(i % 2 ? band : shell, V(0, 0.32 * Math.max(k, 0.8), 0), [0.3 * k, 0.15 * k, 0.19], g);
+    for (const s of [-1, 1]) leg(legM, V(s * 0.24 * k, 0.3 * Math.max(k, 0.8), 0), [V(s * 0.33 * k + s * 0.04, 0.05, -0.05), V(s * 0.52 * k + s * 0.06, -0.3, -0.1)], 0.032, g, legs, i * 0.9 + (s > 0 ? Math.PI : 0)); // onda metacronal: a passada corre pelo corpo
+    if (i === N - 1) for (const s of [-1, 1]) chain(legM, [V(s * 0.06, 0.3, 0.1), V(s * 0.22, 0.36, 0.5), V(s * 0.34, 0.3, 0.85)], 0.014, g); // pernas-rabo (parecem antenas)
+    if (i % 3 === 1) { const sh = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT); sh.scale.set(0.42 * k, 1, 0.55); sh.position.y = 0.02; sh.renderOrder = 1; sh.userData.isBlobShadow = true; sh.userData.noLook = true; g.add(sh); }
+    segments.push({ g, z, t, back: 0.3 + i * GAP });
   }
   // cabeça com garras venenosas e antenas (guia o corpo)
   const head = new THREE.Group();
@@ -448,7 +472,7 @@ function makeCentipede() {
     blob(mat(0xff2812, { emissive: 0xff1806, emissiveIntensity: 2.4 }), V(s * 0.17, 0.42, -0.12), [0.045, 0.045, 0.045], head);
   }
   segments.unshift({ g: head, z: -1.0, back: 0, head: true });
-  return finish(root, body, legs, { arms, antennae, head, segments, kind: 'lacraia', shadow: 0.55, shadowZ: 2.6 });
+  return finish(root, body, legs, { arms, antennae, head, segments, kind: 'lacraia', shadow: 0.45, shadowZ: 1.5 });
 }
 
 // ---------- VESPA ----------
