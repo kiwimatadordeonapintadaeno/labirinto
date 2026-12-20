@@ -107,6 +107,12 @@ const ui = {
     const L = g.local;
     $('bSprint').hidden = !coarse || settings.sprintPush;
     minimap.draw(g, viewer.kind === 'ant' && viewer.state === 'buried' ? null : viewer);
+    const spec = !g.local.inGame && g.local.kind === 'ant';
+    $('specBar').hidden = !spec;
+    if (spec) $('specName').textContent = viewer.name;
+    if (!$('specBar').dataset.wired) { $('specBar').dataset.wired = 1;
+      $('specPrev').onclick = () => { const l = g.ants.filter((a) => a.inGame); if (l.length) g.spectate = l[(l.indexOf(g.spectate) - 1 + l.length) % l.length]; };
+      $('specNext').onclick = () => { const l = g.ants.filter((a) => a.inGame); if (l.length) g.spectate = l[(l.indexOf(g.spectate) + 1) % l.length]; }; }
     // ovos entregues x/4 + indicador separado de ovo na mão
     const totalEggs = Math.min(g.eggs.length, 4) || 4;
     const escapedNow = g.ants.filter((a) => a.state === 'escaped').length;

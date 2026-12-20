@@ -95,7 +95,7 @@ export const LUNGE_SPEED = 12.5;     // velocidade horizontal do pulo
 export const LUNGE_TIME = 0.38;      // duração do voo (~4,75 m)
 export const LUNGE_LIFT = 0.85;      // altura do arco do pulo
 export const LUNGE_RECOVER = 0.3;    // freio curto ao pousar/bater (já pode combar)
-export const MON_SPRINT = { mult: 1.22, stamina: 3.5, regen: 0.4 } // v1.3.0: era 1.3/4; // monstro correndo (Shift)
+export const MON_SPRINT = { mult: 1.22, stamina: 2.5, regen: 0.4 } // v1.3.0: era 1.3/4; // monstro correndo (Shift)
 // v1.10: cada monstro corre diferente (MONSTERS[x].run sobrescreve MON_SPRINT)
 export const monRun = (def) => ({ ...MON_SPRINT, ...(def && def.run) });
 export const PLAYER_MONSTER_SPEED = 1;   // sem bônus escondido para o monstro jogador
@@ -112,8 +112,8 @@ export const MONSTERS = {
     size: 2,
     name: 'Aranha',
     tagline: 'Arma armadilhas de teia nos túneis.',
-    speed: 3.8, eye: 1.05, radius: 0.5, range: 1.9, hits: 3, atkCd: 0.65, // golpes p/ derrubar + ritmo (pedido do Mateus)
-    run: { mult: 1.22, stamina: 3.5, regen: 0.4 }, trait: 'equilibrada', // v1.10 vantagem/desvantagem de movimento
+    speed: 3.4, eye: 1.05, radius: 0.5, range: 1.9, hits: 3, atkCd: 0.65, // golpes p/ derrubar + ritmo (pedido do Mateus)
+    run: { mult: 1.22, stamina: 2.5, regen: 0.4 }, trait: 'equilibrada', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Armadilha', cd: 9, desc: 'Arma fios no túnel: quem encostar fica pendurada de cabeça pra baixo e marcada 12 s.' },
     ability2: { name: 'Vibração', cd: 36, desc: 'Sente os fios do formigueiro TODO: revela todas por 3 s.' },
     passive: { name: 'Tecelã', desc: 'Caminhando, solta uma teia no chão a cada 8 s.' },
@@ -123,7 +123,7 @@ export const MONSTERS = {
     size: 3,
     name: 'Louva-a-deus',
     tagline: 'Some na escuridão e pula em cima da presa.',
-    speed: 3.5, eye: 1.5, radius: 0.45, range: 1.9, hits: 6, atkCd: 0.4, // golpes p/ derrubar + ritmo (pedido do Mateus)
+    speed: 3.35, eye: 1.5, radius: 0.45, range: 1.9, hits: 6, atkCd: 0.4, // golpes p/ derrubar + ritmo (pedido do Mateus)
     run: { mult: 1.34, stamina: 2.0, regen: 0.45 }, trait: 'lento · bote curto e explosivo', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Camuflagem', cd: 14, desc: 'Some. O golpe saindo da camuflagem DERRUBA direto.' },
     ability2: { name: 'Emboscada', cd: 24, desc: 'Some na hora e a investida (pulo) fica pronta de novo imediatamente.' },
@@ -134,8 +134,8 @@ export const MONSTERS = {
     size: 3,
     name: 'Sapo',
     tagline: 'Lento, mas puxa de longe com a língua.',
-    speed: 3.45, eye: 1.15, radius: 0.5, range: 2.0, hits: 2, atkCd: 0.9, // golpes p/ derrubar + ritmo (pedido do Mateus)
-    run: { mult: 1.25, stamina: 5.5, regen: 0.5 }, trait: 'lento · aguenta correr muito', // v1.10 vantagem/desvantagem de movimento
+    speed: 3.3, eye: 1.15, radius: 0.5, range: 2.0, hits: 2, atkCd: 0.9, // golpes p/ derrubar + ritmo (pedido do Mateus)
+    run: { mult: 1.25, stamina: 2.5, regen: 0.5 }, trait: 'lento · aguenta correr muito', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Língua', cd: 16, desc: 'Língua de 13 m: puxa até a boca JÁ AGARRANDO.' },
     ability2: { name: 'Coaxar', cd: 26, desc: 'Coaxo que treme o túnel: formigas a até 8 m ficam lentas e reveladas por 2 s.' },
     passive: { name: 'Pele grossa', desc: 'Precisa de 11 mordidas (em vez de 8) para soltar quem carrega.' },
@@ -145,7 +145,7 @@ export const MONSTERS = {
     size: 2,
     name: 'Grilo',
     tagline: 'Rápido e barulhento, pula em cima das presas.',
-    speed: 4.0, eye: 0.95, radius: 0.45, range: 1.8, hits: 5, atkCd: 0.45, // golpes p/ derrubar + ritmo (pedido do Mateus)
+    speed: 3.4, eye: 0.95, radius: 0.45, range: 1.8, hits: 5, atkCd: 0.45, // golpes p/ derrubar + ritmo (pedido do Mateus)
     run: { mult: 1.15, stamina: 2.4, regen: 0.4 }, trait: 'rápido · fôlego curto', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Salto', cd: 7, desc: 'Pulo enorme: o pouso é uma onda que empurra e atordoa em área.' },
     ability2: { name: 'Disparada', cd: 26, desc: 'Corre 35% mais rápido por 4 s.' },
@@ -156,8 +156,8 @@ export const MONSTERS = {
     size: 1,
     name: 'Lacraia',
     tagline: 'Comprida e cheia de patas, atropela tudo pelo túnel.',
-    speed: 3.6, eye: 0.85, radius: 0.5, range: 1.9, hits: 3, atkCd: 0.6, // golpes p/ derrubar + ritmo (pedido do Mateus)
-    run: { mult: 1.28, stamina: 6.5, regen: 0.6 }, trait: 'maratonista · corre muito tempo', // v1.10 vantagem/desvantagem de movimento
+    speed: 3.35, eye: 0.85, radius: 0.5, range: 1.9, hits: 3, atkCd: 0.6, // golpes p/ derrubar + ritmo (pedido do Mateus)
+    run: { mult: 1.28, stamina: 2.5, regen: 0.6 }, trait: 'maratonista · corre muito tempo', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Buraco', cd: 14, desc: 'Some no buraco, só as antenas pra fora. Quem passar colada, ela puxa.' },
     ability2: { name: 'Veneno', cd: 30, desc: 'Por 8 s, quem ela ferir fica envenenada: revelada SEM PARAR e sem cura por 20 s.' },
     passive: { name: 'Muitas patas', desc: 'Quebra portas de folha e gravetos com metade dos golpes.' },
@@ -167,7 +167,7 @@ export const MONSTERS = {
     size: 2,
     name: 'Vespa',
     tagline: 'Voa baixo pelos túneis e ferroa de longe.',
-    speed: 4.15, eye: 1.5, radius: 0.45, range: 1.8, hits: 5, atkCd: 0.45, // golpes p/ derrubar + ritmo (pedido do Mateus)
+    speed: 3.4, eye: 1.5, radius: 0.45, range: 1.8, hits: 5, atkCd: 0.45, // golpes p/ derrubar + ritmo (pedido do Mateus)
     run: { mult: 1.1, stamina: 2.0, regen: 0.35 }, trait: 'o mais rápido · quase sem fôlego', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Ferroada', cd: 9, desc: 'Dispara o ferrão até 7 m à frente.' },
     ability2: { name: 'Zumbido', cd: 30, desc: 'Zumbido que INVERTE os controles de quem estiver a até 10 m por 6 s.' },
@@ -179,7 +179,7 @@ export const MONSTERS = {
     name: 'Escorpião',
     tagline: 'Blindado, com pinças e um ferrão que derruba de uma vez.',
     speed: 2.72, eye: 0.8, radius: 0.55, range: 2.0, hits: 1, atkCd: 1.4, // v2.1.1: 20% abaixo da formiga andando (3,4), mantém hit-kill; // golpes p/ derrubar + ritmo (pedido do Mateus)
-    run: { mult: 1.22, stamina: 4, regen: 0.4 }, trait: 'o mais lento · couraçado', // v1.10 vantagem/desvantagem de movimento
+    run: { mult: 1.22, stamina: 2.5, regen: 0.4 }, trait: 'o mais lento · couraçado', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Ferrão', cd: 12, desc: 'A cauda vem por cima e crava na frente: derruba todas na área, fura o escudo.' },
     ability2: { name: 'Couraça', cd: 30, desc: 'Por 7 s não fica tonto e as mordidas não contam.' },
     passive: { name: 'Pinças', desc: 'Mordidas não deixam ele mais lento enquanto carrega.' },
@@ -189,8 +189,8 @@ export const MONSTERS = {
     size: 2,
     name: 'Formiga-leão',
     tagline: 'Cava funis de areia e espera no fundo.',
-    speed: 3.6, eye: 0.75, radius: 0.5, range: 1.9, hits: 2, atkCd: 0.85, // golpes p/ derrubar + ritmo (pedido do Mateus)
-    run: { mult: 1.15, stamina: 3, regen: 0.4 }, trait: 'lento na caça · vive de armadilha', // v1.10 vantagem/desvantagem de movimento
+    speed: 3.3, eye: 0.75, radius: 0.5, range: 1.9, hits: 2, atkCd: 0.85, // golpes p/ derrubar + ritmo (pedido do Mateus)
+    run: { mult: 1.15, stamina: 2.5, regen: 0.4 }, trait: 'lento na caça · vive de armadilha', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Funil', cd: 8, desc: 'Funil que SUGA quem passa perto. Caiu, só sai martelando.' },
     ability2: { name: 'Areia', cd: 24, desc: 'Joga um leque de areia até 7 m à frente: quem leva fica tonta, lenta e revelada.' },
     passive: { name: 'Fundo do funil', desc: 'Sente quem está presa num funil, de qualquer distância. Até 4 funis.' },

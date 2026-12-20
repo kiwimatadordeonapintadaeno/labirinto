@@ -2812,6 +2812,7 @@ export class Game {
       if (this.now < e.recoverUntil) sp *= 0.4;
       if (e.atkT >= 0) sp *= 0.82; // v1.4.0: ataca andando/correndo, só um leve freio
       if (e.camo) sp *= 0.92;
+      if (e.type === 'lacraia' && this.map.antOnlyAt(e.x, e.y, e.z)) sp *= 0.4; // tunel de formiga: 40%
       if (this.now < e.slowUntil) sp *= SAP_SLOW;
       const stunned = this.now < e.stunUntil;
       if (stunned) { sp = 0; if (e.lungeT > 0) { e.lungeT = 0; e.lift = 0; } }
@@ -3105,9 +3106,9 @@ export class Game {
         if (last) { this.sfx.lungeWarn?.(); this.caption('[você é a última formiga viva]'); }
       }
     }
-    if (!this.local.inGame && this.local.kind === 'ant' && inpL.next) {
+    if (!this.local.inGame && this.local.kind === 'ant' && (inpL.next || inpL.prev)) {
       const list = this.ants.filter((a) => a.inGame);
-      if (list.length) this.spectate = list[(list.indexOf(this.spectate) + 1) % list.length];
+      if (list.length) this.spectate = list[(list.indexOf(this.spectate) + (inpL.prev ? -1 : 1) + list.length) % list.length];
     }
     for (const e of this.entities) {
       if (e.kind === 'ant' && !e.inGame) continue;

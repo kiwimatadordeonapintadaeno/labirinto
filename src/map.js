@@ -133,10 +133,10 @@ export class AntMap {
     const awayHall = (x, z, r, L) => L !== 1 || Math.hypot(x - hall.x, z - hall.z) > hall.r + r + 2.5;
 
     // câmaras e entroncamentos de cada andar
-    const roomCount = [4, 5, 4], juncCount = [6, 6, 5];
+    const roomCount = [5, 6, 5], juncCount = [6, 6, 5];
     for (let L = 0; L < 3; L++) {
       for (let t = 0, n = 0; n < roomCount[L] && t < 3000; t++) {
-        const r = 3.1 + R() * 1.7, h = 2.9 + R() * 0.9;
+        const r = 3.8 + R() * 2.2, h = 2.9 + R() * 0.9;
         const x = R() * SIZE, z = R() * SIZE;
         if (!inBounds(x, z, r) || !awayHall(x, z, r, L)) continue;
         if (rooms.some((o) => o.level === L && Math.hypot(o.x - x, o.z - z) < o.r + r + 4.5)) continue;
@@ -1005,10 +1005,10 @@ export class AntMap {
           const a = pool[i], b = pool[j];
           if (Math.abs(a.y - b.y) > 0.9) continue;
           const ddx = a.x - b.x, ddz = a.z - b.z;
-          if (ddx > 12.5 || ddx < -12.5 || ddz > 12.5 || ddz < -12.5) continue;
+          if (ddx > 24 || ddx < -24 || ddz > 24 || ddz < -24) continue; // exotico: cruza metade do mapa
           const dxz = Math.sqrt(ddx * ddx + ddz * ddz);
-          if (dxz < 4.5 || dxz > 12.5) continue;
-          pairs.push({ a, b, dxz, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }, score: R() + (a._anchor || b._anchor ? 0.4 : 0) });
+          if (dxz < 4.5 || dxz > 24) continue;
+          pairs.push({ a, b, dxz, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }, score: R() + (a._anchor || b._anchor ? 0.4 : 0) - (dxz > 14 ? 0.55 : 0) });
         }
       pairs.sort((p, q) => q.score - p.score);
       return { pairs, at: 0 };
