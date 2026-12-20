@@ -876,13 +876,13 @@ function card(role, type) {
     $('rvK').textContent = 'Você é o monstro';
     $('rvWho').textContent = d.name;
     $('rvWho').style.color = d.color;
-    $('rvText').textContent = `${d.tagline} São 5 formigas e 4 ovos. Derrube (4 golpes), carregue até uma parede marcada e enterre — depois defenda o enterro dos resgates. Em ${BURY_TIME} s enterrada, ela é eliminada. Ouça passos, arranhões e o barulho dos ovos; se a maioria (3 de 5) escapar, elas vencem.`;
+    $('rvText').textContent = `${d.tagline} São 5 formigas e 7 ovos. Derrube (4 golpes), carregue até uma parede marcada e enterre — depois defenda o enterro dos resgates. Em ${BURY_TIME} s enterrada, ela é eliminada. Ouça passos, arranhões e o barulho dos ovos; se a maioria (3 de 5) escapar, elas vencem.`;
     $('rvAbil').innerHTML = `<b>${esc(d.ability.name)}</b> (Q ou clique direito) · ${esc(cleanDesc(d.ability.desc))}<br><b>${esc(d.ability2.name)}</b> (R) · ${esc(cleanDesc(d.ability2.desc))}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(cleanDesc(d.passive.desc))}${d.trait ? '<br><i>' + esc(d.trait) + '</i>' : ''}`;
   } else {
     $('rvK').textContent = 'Você é uma formiga';
     $('rvWho').textContent = 'Sobreviva';
     $('rvWho').style.color = '#ffd34d';
-    $('rvText').textContent = `O monstro desta partida é: ${d.name}. Vocês são 5 formigas: segure E (ou segure COLETAR) para pegar cada um dos 4 ovos e leve à rainha. Depois encostem numa saída liberada pra fugir — maioria (3 de 5) escapando vence. Quatro golpes e você cai; aperte sem parar pra desenterrar colegas do casulo, segure pra levantar caídas (${BURY_TIME} s). O coração acelera com o monstro perto: fuja ou se esconda.`;
+    $('rvText').textContent = `O monstro desta partida é: ${d.name}. Vocês são 5 formigas: segure E (ou segure COLETAR) para pegar cada um dos 7 ovos e leve à rainha. Depois encostem numa saída liberada pra fugir — maioria (3 de 5) escapando vence. Quatro golpes e você cai; aperte sem parar pra desenterrar colegas do casulo, segure pra levantar caídas (${BURY_TIME} s). O coração acelera com o monstro perto: fuja ou se esconda.`;
     $('rvAbil').innerHTML = `Cuidado: <b>${esc(d.ability.name)}</b> · ${esc(cleanDesc(d.ability.desc))}<br><b>${esc(d.ability2.name)}</b> · ${esc(cleanDesc(d.ability2.desc))}<br><b>Passiva: ${esc(d.passive.name)}</b> · ${esc(cleanDesc(d.passive.desc))}${d.trait ? '<br><i>' + esc(d.trait) + '</i>' : ''}`;
   }
   $('rvGo').onclick = viaWipe(() => start(role, type), { lock: true });
@@ -1021,7 +1021,7 @@ function endWin(r, seed) {
     $('sfS').textContent = r.lastStand ? `${r.monster} não te pegou a tempo` : `${esc5} · ${r.monsterOf.replace(/^d/, '')} ficou com fome`;
   } else {
     $('sfT').textContent = 'O NINHO É SEU';
-    $('sfS').textContent = `${r.caught} formigas capturadas · ${r.eggs}/4 ovos salvos`;
+    $('sfS').textContent = `${r.caught} formigas capturadas · ${r.eggs}/7 ovos salvos`;
   }
   sfx.exit?.();
   setTimeout(() => sfx.collect?.(), 300);
@@ -1040,7 +1040,7 @@ function showCards(r, seed) {
   w.classList.toggle('monwin', !ant);
   w.style.animation = 'none'; void w.offsetWidth; w.style.animation = '';
   $('cdT').textContent = ant ? (r.lastStand ? 'A ÚLTIMA SOBREVIVEU' : 'VITÓRIA DA COLÔNIA') : 'VITÓRIA DO PREDADOR';
-  $('cdS').textContent = `${r.eggs}/4 ovos · ${r.escaped} escaparam · ${r.caught} capturadas · ${fmtT(r.time)}`;
+  $('cdS').textContent = `${r.eggs}/7 ovos · ${r.escaped} escaparam · ${r.caught} capturadas · ${fmtT(r.time)}`;
   const list = (r.ants || []).map((a) => ({ ...a, score: a.you ? r.points || a.score : a.score }));
   if (!ant) list.unshift({ name: 'Você', you: true, monster: true, state: 'monster', score: r.points || r.monsterScore, eggs: 0, saves: 0 });
   const top = list.reduce((m, a) => (a.score > (m ? m.score : 0) ? a : m), null);

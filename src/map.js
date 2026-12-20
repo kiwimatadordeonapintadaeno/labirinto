@@ -2177,11 +2177,11 @@ export class AntMap {
       g.position.set(qx + (dx / dl) * 3.4, hall.f, qz + (dz / dl) * 3.4);
       g.rotation.y = Math.atan2(dx, dz);
       const stone = new THREE.MeshStandardMaterial({ color: 0x4a3a2c, roughness: 0.95 });
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.5, 1), stone);
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.5, 1), stone);
       slab.position.y = 0.25; g.add(slab);
       this.altarEggs = [];
-      for (let i = 0; i < 4; i++) {
-        const x = -0.9 + i * 0.6;
+      for (let i = 0; i < 7; i++) {
+        const x = -1.8 + i * 0.6;
         const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.045, 6, 14),
           new THREE.MeshStandardMaterial({ color: 0x8a6a3a, emissive: 0x3a2a10, roughness: 0.6 }));
         ring.rotation.x = Math.PI / 2; ring.position.set(x, 0.52, 0); g.add(ring);

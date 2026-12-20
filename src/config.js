@@ -35,7 +35,7 @@ export const VIEW = {
   monster: { fog: 0.03, fogColor: 0x0a0608, ambient: 0.8, lamp: 5, lampRange: 26, lampColor: 0xb8a8ff },
 };
 
-export const EGGS = 4;
+export const EGGS = 7;
 export const EGG_TIME = 5.5;        // segundos segurando para coletar um ovo (sozinha; apertar repetido não acelera)
 // Fim de jogo
 export const EXIT_DIG_TIME = 8;     // segurar E para cavar o tampão de uma saída (sozinha)
