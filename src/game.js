@@ -44,7 +44,7 @@ import { watchedGaze, WatchedTracker } from './tension.js';
 const SLIDE = { time: 0.55, cd: 2.4, mult: 1.65, cost: 0.8 }; // v1.3.0: slide de fuga melhor (era 0.5/3/1.55/1.0)
 const EGG_SLOW = 0.85;
 const HEAVY_EGG_SLOW = 0.68;
-const BOT_PROGRESS = 0.18; // v1.8.0: loops/torrão/parede ajudaram as formigas; bot no objetivo mais devagar (era 0.4; 0.18 = 2 ovos/150s no sim)
+const BOT_PROGRESS = 0.11; // v1.8.0: loops/torrão/parede ajudaram as formigas; bot no objetivo mais devagar (era 0.4; 0.18 = 2 ovos/150s no sim)
 const BOT_OBJECTIVE_MAX = 2; // no máx. 2 bots formiga em objetivo ao mesmo tempo
 const STEP = 1 / 60;
 import { clamp, fwdX, fwdZ, yawTo, angDiff, rng, canvas } from './util.js';
@@ -1612,9 +1612,9 @@ export class Game {
     m.lungeT = 0;
     if (a) {
       this.damage(a, m);
-      m.atkReady = this.now + HIT_CD;
+      m.atkReady = this.now + (m.def.atkCd || HIT_CD); // ritmo por monstro
     } else {
-      m.atkReady = this.now + MISS_CD;
+      m.atkReady = this.now + (m.def.atkCd || HIT_CD) * 0.8;
     }
     // v1.4.0: sem recoverUntil travando o monstro a 0,4x — atacar andando/
     // correndo continua possível (leve redução só durante a animação).
@@ -1715,7 +1715,7 @@ export class Game {
       // senão o golpe pega mesmo deslizando
     }
     if (a === this.local) this.ui.hitFrom(Math.atan2(m.x - a.x, m.z - a.z) - a.yaw);
-    a.safeUntil = this.now + HIT_SAFE; // v1.4.0: 0,55 s (era 1) — sem stunlock
+    a.safeUntil = this.now + Math.min(HIT_SAFE, (m.def.atkCd || HIT_CD) * 0.8); // protecao menor que o ritmo do monstro
     // v1.4.0: empurrão p/ fora do cone; finalizador empurra mais. É a janela
     // de fuga que compensa o combo rápido.
     const kb = (m.atkCombo >= 2 ? HIT_KNOCKBACK + 1 : HIT_KNOCKBACK) / Math.max(hyp2(a, m), 0.01);
@@ -1729,7 +1729,7 @@ export class Game {
       this.ui.toast(a === this.local ? 'O escudo te protegeu! Corra!' : `${a.name} aguentou o golpe`, a === this.local ? 'good' : '');
       return;
     }
-    a.hp--;
+    a.hp -= ANT.hp / (m.def.hits || ANT.hp); // golpes p/ derrubar por monstro (louva 6, escorpiao 1)
     if (m.type === 'louva' && (m.camo || m.camoStrike)) { a.hp = 0; m.camoStrike = false; this.ui.toast(a === this.local ? 'Emboscada do louva-a-deus!' : 'O louva-a-deus derrubou da camuflagem!', a === this.local ? 'bad' : ''); } // assinatura: golpe invisivel = derruba direto
     if (a === this.local && !this.reduceFx()) this.ui.flash();
     this.pts(m, 'bru', 200, 'Golpe certeiro');
@@ -1748,7 +1748,7 @@ export class Game {
     a.stamina = Math.max(a.stamina, 1.5);
     a.exhausted = false;
     if (a.ctrl) { a.ctrl.flee = 4; a.ctrl.repath = 0; }
-    this.ui.toast(a === this.local ? (a.hp > 1 ? `Ferida! Mais ${a.hp} golpes e você cai.` : 'Ferida! Mais um golpe e você cai.') : `${a.name} foi ferida`, a === this.local ? 'bad' : '');
+    this.ui.toast(a === this.local ? (Math.ceil(a.hp / (ANT.hp / (m.def.hits || ANT.hp))) > 1 ? `Ferida! Mais ${Math.ceil(a.hp / (ANT.hp / (m.def.hits || ANT.hp)))} golpes e você cai.` : 'Ferida! Mais um golpe e você cai.') : `${a.name} foi ferida`, a === this.local ? 'bad' : '');
   }
 
   // perseguição rende pontos aos dois lados
