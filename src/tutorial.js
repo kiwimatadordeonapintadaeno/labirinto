@@ -5,6 +5,7 @@
 // enterrar -> defender o resgate. Segurar é eficiente; nada de apertar rápido.
 import { MonsterBot, AntBot } from './ai.js';
 import { settings } from './settings.js';
+import { ANT } from './config.js';
 
 const hyp = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -139,7 +140,7 @@ export class Tutorial {
     const rescuer = g.ants.find((a) => a !== this.prey && a.state !== 'buried');
     if (!rescuer) return;
     rescuer.state = 'ok';
-    rescuer.hp = 2;
+    rescuer.hp = Math.ceil(ANT.hp / 2);
     rescuer.ctrl = new AntBot();
     this.saved.delete(rescuer);
   }

@@ -1741,7 +1741,7 @@ export class Game {
       if (a === this.local) this.ui.toast('Envenenada! Sem cura por 20 s', 'bad', 3);
     }
     if (this.near(a)) this.sfx.hit();
-    if (a.hp <= 0) return this.knockDown(a, m);
+    if (a.hp <= 1e-9) return this.knockDown(a, m); // 1e-9: residuo de float (4-3x4/3) nao exige golpe extra
     a.state = 'hurt';
     a.heal = 0;
     a.boostUntil = this.now + ANT.hurtBoostTime;

@@ -28,9 +28,10 @@ assert.equal(ANT.hp, 4);
   const g = mk('ant', 'aranha');
   const a = g.ants[1], m = g.monster; m.ctrl = null;
   m.x = a.x + 1; m.z = a.z; m.y = a.y;
-  for (let i = 1; i <= 3; i++) { a.safeUntil = 0; a.shieldUntil = 0; g.damage(a, m); assert.equal(a.state, 'hurt', `golpe ${i}: ferida`); assert.equal(a.hp, 4 - i); }
-  a.safeUntil = 0; g.damage(a, m);
-  assert.equal(a.state, 'carried', '4º golpe: agarrada');
+  // v2.0.5: dano por golpe = ANT.hp/hits (aranha derruba em 3)
+  for (let i = 1; i <= 2; i++) { a.safeUntil = 0; a.shieldUntil = 0; g.damage(a, m); assert.equal(a.state, 'hurt', `golpe ${i}: ferida`); assert.ok(Math.abs(a.hp - (4 - i * 4 / 3)) < 1e-9, `hp após golpe ${i}`); }
+  a.safeUntil = 0; a.shieldUntil = 0; g.damage(a, m);
+  assert.equal(a.state, 'carried', '3º golpe da aranha: agarrada');
   m.carrying = null; a.state = 'down'; g.standUp(a, null);
   assert.equal(a.hp, 2, 'levantada com metade');
   g.heal(a, null); assert.equal(a.hp, 4, 'cura enche');
@@ -56,5 +57,18 @@ assert.equal(ANT.hp, 4);
   const g = mk('monster', 'lacraia');
   assert.equal(g.monster.stamina, 6.5, 'lacraia nasce com fôlego dela');
   console.log('  corrida:', keys.map((k) => `${k} ${sprint(k).toFixed(2)}/${monRun(MONSTERS[k]).stamina}s`).join(' · '));
+}
+// v2.0.6: escudo gasta a emboscada do louva (camoStrike nao fica guardado)
+{
+  const g = mk('ant', 'louva');
+  const a = g.ants[1], m = g.monster; m.ctrl = null;
+  m.x = a.x + 1; m.z = a.z; m.y = a.y;
+  a.safeUntil = 0; a.shieldUntil = g.now + 4; m.camoStrike = true;
+  g.damage(a, m);
+  assert.equal(m.camoStrike, false, 'escudo consome camoStrike');
+  assert.equal(a.hp, ANT.hp, 'escudo segurou sem dano');
+  a.safeUntil = 0; a.shieldUntil = 0;
+  g.damage(a, m);
+  assert.ok(Math.abs(a.hp - (ANT.hp - ANT.hp / 6)) < 1e-9, 'golpe seguinte e comum (1 de 6), nao derruba direto');
 }
 console.log('v199_hp OK');
