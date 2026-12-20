@@ -806,21 +806,16 @@ export class Game {
       if (a === this.local) { this.sfx.collect(); this.ui.toast('Melada: curada e com fôlego', 'good', 2); }
     } else if (k === 'pedra') {
       // joga para onde está olhando; o barulho atrai o monstro
-      const cp = Math.cos(a.pitch), dx = fwdX(a.yaw) * cp, dy = Math.sin(a.pitch) + 0.15, dz = fwdZ(a.yaw) * cp;
-      let x = a.x, y = a.y + a.eye, z = a.z;
-      for (let d = 0; d < 14; d += 0.3) {
-        const nx = x + dx * 0.3, ny = y + dy * 0.3, nz = z + dz * 0.3;
-        if (this.map.field(nx, ny, nz) < 0.05) break;
-        x = nx; y = ny; z = nz;
-      }
-      const f = this.map.floorNear(x, z, y, 0.5, 20);
-      const p = { x, y: f ?? y, z };
-      this.eggEvent = { t: this.now, ...p, noise: true };
-      this.noiseMark = { ...p, until: this.now + 4 };
+      // v2.1.1 (pedido do Mateus): voa pra frente de verdade; acertando o monstro, atordoa 3 s
+      const p = this.throwPath(a);
+      this.eggEvent = { t: this.now, ...p.land, noise: true };
+      this.noiseMark = { ...p.land, until: this.now + 4 };
       this.sfx.throwIt();
-      setTimeout(() => this.near(p) && this.sfx.clack(), 250);
-      if (a === this.local) this.ui.toast('Pedrinha jogada: o monstro vai ouvir lá', 'good', 2);
-      if (this.role === 'monster') this.ui.toast('Barulho!', '', 1.5);
+      this.throwStone(p, a);
+      if (!p.hit) {
+        if (a === this.local) this.ui.toast('Pedrinha jogada: o monstro vai ouvir lá', 'good', 2);
+        if (this.role === 'monster') this.ui.toast('Barulho!', '', 1.5);
+      }
     } else if (k === 'seiva') {
       const mesh = new THREE.Mesh(new THREE.CircleGeometry(0.9, 20), new THREE.MeshStandardMaterial({ color: 0xc8c030, emissive: 0x3a3a08, transparent: true, opacity: 0.85, roughness: 0.1, depthWrite: false }));
       mesh.rotation.x = -Math.PI / 2;
@@ -2129,6 +2124,56 @@ export class Game {
   // passivas
   stunImmune(m, twig) { return this.now < m.armorUntil || (twig && m.type === 'vespa'); }
 
+  // v2.1.1: trajetória da pedrinha (reta pra onde olha, leve arco), parando na
+  // parede ou no monstro. Puro: devolve { from, to, land, hit, dist }.
+  throwPath(a) {
+    const m = this.monster, STEP = 0.3, MAX = 14;
+    const cp = Math.cos(a.pitch), dx = fwdX(a.yaw) * cp, dy = Math.sin(a.pitch) + 0.1, dz = fwdZ(a.yaw) * cp;
+    const from = { x: a.x, y: a.y + a.eye, z: a.z };
+    let x = from.x, y = from.y, z = from.z, d = 0, hit = null;
+    const mr = m ? (m.def?.radius || 0.5) + 0.4 : 0;
+    for (; d < MAX; d += STEP) {
+      const nx = x + dx * STEP, ny = y + dy * STEP - d * 0.012, nz = z + dz * STEP;
+      if (this.map.field(nx, ny, nz) < 0.05) break;
+      x = nx; y = ny; z = nz;
+      if (m && m.alive !== false && Math.hypot(x - m.x, z - m.z) < mr && Math.abs(y - (m.y + 0.7)) < 1.2) { hit = m; break; }
+    }
+    const f = this.map.floorNear(x, z, y, 0.5, 20);
+    return { from, to: { x, y, z }, land: { x, y: f ?? y, z }, hit, dist: d };
+  }
+
+  throwStone(p, by) {
+    const STUN = 3, SPEED = 22, dur = Math.max(0.08, p.dist / SPEED);
+    let mesh = null;
+    if (this.scene && THREE.Mesh) {
+      mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11), new THREE.MeshStandardMaterial({ color: ITEMS.pedra.color, roughness: 0.8 }));
+      mesh.position.set(p.from.x, p.from.y - 0.15, p.from.z);
+      this.scene.add(mesh);
+    }
+    (this.stones ||= []).push({ p, by, mesh, t0: this.now, dur, STUN });
+  }
+
+  updateStones() {
+    if (!this.stones?.length) return;
+    for (let i = this.stones.length - 1; i >= 0; i--) {
+      const s = this.stones[i], k = Math.min(1, (this.now - s.t0) / s.dur);
+      if (s.mesh) {
+        const { from, to } = s.p;
+        s.mesh.position.set(from.x + (to.x - from.x) * k, from.y - 0.15 + (to.y - from.y + 0.15) * k, from.z + (to.z - from.z) * k);
+        s.mesh.rotation.x += 0.4; s.mesh.rotation.y += 0.3;
+      }
+      if (k < 1) continue;
+      this.stones.splice(i, 1);
+      if (s.mesh) { this.scene.remove(s.mesh); s.mesh.geometry.dispose(); s.mesh.material.dispose(); }
+      const m = s.p.hit;
+      if (m && m === this.monster && m.alive !== false) {
+        const ok = this.stunMonster(m, s.STUN, 'pedra', s.by);
+        this.sfx.thud();
+        if (ok && s.by === this.local) this.ui.toast('Acertou! Monstro tonto', 'good', 1.5);
+      } else if (this.near(s.p.land)) this.sfx.clack();
+    }
+  }
+
   // v1.8 (contrato com o Muse): ponto único pra atordoar o monstro por coisa que
   // cai/acerta (torrão, graveto...). Respeita imunidade, solta quem ele carrega e
   // dispara o feedback. Retorna true se atordoou. O torrão só chama isto.
@@ -3032,6 +3077,7 @@ export class Game {
         break;
       }
     this.noiseRings.update(dt);
+    this.updateStones(); // v2.1.1 pedrinha voando
     this.updateEndgame(dt);
     // última formiga: sobrou só uma em jogo e alguma já foi eliminada ->
     // o jogo não acaba; ela tem 5:00 para sobreviver (o desabamento é cancelado)

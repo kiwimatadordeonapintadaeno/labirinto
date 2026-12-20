@@ -60,7 +60,7 @@ export const SEARCH_MISS_CD = 1.6;  // monstro que vasculha um esconderijo vazio
 // Itens (1 por formiga; F ou botão para usar)
 export const ITEMS = {
   mel: { name: 'Gota de melada', desc: 'cura e enche o fôlego', color: 0xffa21a, weight: 3 },
-  pedra: { name: 'Pedrinha', desc: 'jogue para fazer barulho longe e enganar o monstro', color: 0xb0a8a0, weight: 3 },
+  pedra: { name: 'Pedrinha', desc: 'arremesse: acertando, o monstro fica tonto 3 s; errando, faz barulho longe', color: 0xb0a8a0, weight: 3 },
   seiva: { name: 'Seiva grudenta', desc: 'deixa uma poça que gruda e atrasa o monstro', color: 0xd8e04a, weight: 2 },
   esporo: { name: 'Esporo luminoso', desc: 'clarão: o monstro perto e de frente fica tonto e solta quem carrega', color: 0x7affd8, weight: 2 },
   pa: { name: 'Pá de quitina', desc: 'cava saídas e desenterra 2x mais rápido (só carregar)', color: 0xc89a5a, weight: 0 },
@@ -177,7 +177,7 @@ export const MONSTERS = {
     size: 1,
     name: 'Escorpião',
     tagline: 'Blindado, com pinças e um ferrão que derruba de uma vez.',
-    speed: 3.4, eye: 0.8, radius: 0.55, range: 2.0, hits: 1, atkCd: 1.4, // golpes p/ derrubar + ritmo (pedido do Mateus)
+    speed: 2.72, eye: 0.8, radius: 0.55, range: 2.0, hits: 1, atkCd: 1.4, // v2.1.1: 20% abaixo da formiga andando (3,4), mantém hit-kill; // golpes p/ derrubar + ritmo (pedido do Mateus)
     run: { mult: 1.22, stamina: 4, regen: 0.4 }, trait: 'o mais lento · couraçado', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Ferrão', cd: 14, desc: 'Ferrão de 3,6 m que FURA o escudo: saudável cai na hora.' },
     ability2: { name: 'Couraça', cd: 30, desc: 'Por 7 s não fica tonto e as mordidas não contam.' },
