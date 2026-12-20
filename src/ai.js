@@ -332,7 +332,7 @@ export class AntBot {
         return inp;
       }
       this.go(e, g, victim.state === 'buried' ? victim.spot.stand : victim, 'rescue', 1.5, inp, dt);
-      inp.sprint = victim.state === 'buried' && victim.buryT < 15 && e.stamina > 1;
+      inp.sprint = victim.state === 'buried' && e.stamina > 0.5; // corre pro casulo sempre
       return inp;
     }
 

@@ -2655,7 +2655,7 @@ export class Game {
               const presses = Math.min(inp.presses || 0, 6);
               if (presses) { t.rescue += presses / (e.item === 'pa' ? 4 : 8); t.rescueAt = this.now; }
             } else {
-              t.rescue += (dt / (kind === 'dig' ? DIG_TIME : LIFT_TIME)) * botFactor * (kind === 'dig' && e.item === 'pa' ? 1.6 : 1);
+              t.rescue += (dt / (kind === 'dig' ? DIG_TIME : LIFT_TIME)) * Math.max(botFactor, 0.8) * (kind === 'dig' && e.item === 'pa' ? 1.6 : 1); // bot resgatando nao usa BOT_PROGRESS (Mateus: demoravam demais)
               t.rescueAt = this.now;
             }
             if (t.rescue >= 1) kind === 'dig' ? this.unbury(t, e) : this.standUp(t, e);
