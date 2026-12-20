@@ -221,7 +221,7 @@ const ui = {
             ring = t.rescue;
           }
         } else if (aim) {
-          prompt = L.collecting ? (coarse ? 'Coletando… martele COLETAR!' : 'Coletando… martele E!') : key('coletar o ovo', 'Coletar');
+          prompt = L.collecting ? (coarse ? '' : '') : key('coletar o ovo', 'Coletar');
           btn = 'Coletar';
           ring = aim.progress;
         }
