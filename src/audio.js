@@ -480,6 +480,7 @@ export class Sfx {
   tongue() { this.tone(220, 0.3, 'square', 0.12, 500); this.noise(0.25, 1200, 0.2, 3); }
   jump() { this.tone(3800, 0.08, 'square', 0.06); this.tone(4200, 0.08, 'square', 0.06, 0, 0.1); this.noise(0.3, 600, 0.3, 1); }
   camo() { this.tone(500, 0.6, 'sine', 0.12, -350); }
+  skitter() { for (let i = 0; i < 4; i++) this.noise(0.03, 2600 + Math.random() * 900, 0.05, 5, i * 0.07); } // patinhas da lacraia no buraco
   exit() {
     [392, 523, 659, 784].forEach((f, i) => this.tone(f, 0.9, 'sine', 0.15, 0, i * 0.18));
   }

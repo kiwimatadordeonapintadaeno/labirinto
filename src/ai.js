@@ -78,18 +78,18 @@ class PathFollower {
   }
   setPath(g, e, p) {
     // travado há pouco: segue os nós um a um em vez de cortar caminho
-    this.path = g.map.findPath(e, p, e.kind === 'ant', g.now < (this.rawUntil || 0));
+    this.path = g.map.findPath(e, p, e.kind === 'ant' || e.type === 'lacraia', g.now < (this.rawUntil || 0)); // lacraia passa em todo buraco
     this.failed = !this.path;
     if (!this.path) this.path = [pt(p)];
     // não voltar para um ponto que já ficou para trás
     const P = this.path;
     if (g.now < (this.rawUntil || 0)) {
       // travada entre nós: primeiro volta para um nó que dá para alcançar em linha reta
-      const ant = e.kind === 'ant';
+      const ant = e.kind === 'ant' || e.type === 'lacraia';
       if (!g.map.clear(e, P[0], ant, 0.82)) {
         let best = null, bd = 2.5;
         for (const n of g.map.nodes) {
-          if (ant ? !n.ant : !n.mon) continue;
+          if (ant ? !n.ant : !n.mon) continue; // lacraia: nós de formiga valem
           const d = Math.hypot(n.x - e.x, n.z - e.z);
           // v1.6.1: só volta para um nó que fica para o lado do destino —
           // voltar para trás e depois avançar de novo era o vai-e-vem
@@ -727,7 +727,7 @@ export class MonsterBot {
       // presa dentro de fresta/vertical: espera na boca (ponto alcançável),
       // mesmo que o pathfinding ache um nó perto dela — ir direto na parede
       // da fresta fazia o bot oscilar indo e voltando
-      const inCrack = d > 2.5 && g.map.field(best.x, best.y + 0.45, best.z) < 0.55 && !losNow;
+      const inCrack = m.type !== 'lacraia' && d > 2.5 && g.map.field(best.x, best.y + 0.45, best.z) < 0.55 && !losNow; // lacraia entra na fresta atrás dela
       if (d < 6 && !inCrack && (clear || losNow) && g.now >= (this.pf.rawUntil || 0)) steer(m, inp, best.x, best.z, dt, 6);
       else {
         if (this.mode !== 'chase' || this.repath <= 0) {

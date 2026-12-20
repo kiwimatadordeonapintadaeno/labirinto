@@ -444,7 +444,7 @@ function makeCentipede() {
     chain(mat(0x1a0804, { roughness: 0.2 }), [V(0, 0, 0), V(s * 0.12, 0, -0.18), V(-s * 0.06, 0, -0.32)], 0.04, f, true);
     head.add(f);
     arms.push(f);
-    antenna(legM, [V(s * 0.08, 0.42, -0.15), V(s * 0.3, 0.72, -0.5), V(s * 0.52, 0.62, -1.0)], 0.015, head, antennae, s);
+    antenna(mat(0xe8a34a, { roughness: 0.5 }), [V(s * 0.08, 0.42, -0.15), V(s * 0.3, 0.72, -0.5), V(s * 0.52, 0.62, -1.0)], 0.015, head, antennae, s); // material próprio: antena acende no Buraco
     blob(mat(0xff2812, { emissive: 0xff1806, emissiveIntensity: 2.4 }), V(s * 0.17, 0.42, -0.12), [0.045, 0.045, 0.045], head);
   }
   segments.unshift({ g: head, z: -1.0, back: 0, head: true });

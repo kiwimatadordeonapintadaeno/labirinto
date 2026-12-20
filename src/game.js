@@ -3138,12 +3138,16 @@ export class Game {
       if (a.alive && mm.type === 'vespa' && this.now < (mm.buzzUntil || 0) && !a.hidden && hyp(a, mm) <= 10) {
         a.invertUntil = this.now + 0.3; a.slowUntil = this.now + 0.3; // dentro do zumbido; saiu, volta
       }
+      if (mm.type === 'lacraia' && this.now < (mm.burrowUntil || 0) && this.role === 'ant' && a === this.local && hyp(a, mm) < 7 && this.now >= (mm.skitterAt || 0)) {
+        mm.skitterAt = this.now + 0.45; this.soundAt(mm, () => this.sfx.skitter?.()); // patinhas: aviso sem texto
+      }
       if (a.alive && mm.type === 'lacraia' && this.now < (mm.burrowUntil || 0) && !mm.carrying && !a.pulledBy && hyp(a, mm) < 1.7 && Math.abs(a.y - mm.y) < 1.5) {
         mm.burrowUntil = 0; if (mm.camo) this.endCamo(mm);
         a.pulledBy = mm; a.pullTaps = 0; mm.abilityReady = this.now + 20; // recarga longa pos-bote
         if (a === this.local) this.ui.toast('APERTE sem parar pra soltar!', 'bad', 2);
       }
       if (a.pulledBy) { // puxada: martelar solta, senao cai em 3s
+        if (a.ctrl) a.pullTaps = (a.pullTaps || 0) + 3.2 * dt; // bot martela igual na teia (v2.2.6)
         a.pullT = (a.pullT || 0) + dt;
         a.x += (mm.x - a.x) * dt * 0.8; a.z += (mm.z - a.z) * dt * 0.8;
         if ((a.pullTaps || 0) >= 8) { a.pulledBy = null; a.pullT = 0; a.shieldUntil = this.now + 1; }
@@ -3581,6 +3585,10 @@ export class Game {
         const darkA = monsterLocal ? 1 : monsterDarkAlpha(hyp(e, v));
         const bodyA = !monsterLocal && e.camo ? Math.min(0.06, darkA) : darkA;
         setAlpha(mdl, Math.round(bodyA * 50) / 50); // quantiza: sem traverse à toa
+        if (e.type === 'lacraia' && mdl.antennae) { // Buraco: só as antenas pra fora
+          const tell = !monsterLocal && this.now < (e.burrowUntil || 0);
+          for (const an of mdl.antennae) an.g.traverse((o) => { if (o.isMesh) { o.material.transparent = true; o.material.opacity = tell ? Math.max(darkA, hyp(e, v) < 7 ? 0.95 : 0) : bodyA; } });
+        }
         if (mdl.shadow) mdl.shadow.visible = bodyA > 0.25;
         // olhos vermelhos: tamanho aparente mínimo — o glow cresce com a
         // distância (até 4x) para os dois pontinhos se lerem no fim do túnel,
