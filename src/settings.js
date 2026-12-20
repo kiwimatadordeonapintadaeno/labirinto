@@ -16,12 +16,9 @@ export function isCoarseTouch() {
   } catch { return false; }
 }
 export function defaultQualityFor(env = {}) {
-  const coarse = env.coarse ?? isCoarseTouch();
-  if (!coarse) return 'med';
-  const mem = env.deviceMemory ?? (typeof navigator !== 'undefined' ? navigator.deviceMemory : undefined);
-  const cores = env.hardwareConcurrency ?? (typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined);
-  // só abre em médio no toque se o aparelho se declarar forte nos dois sinais
-  return (mem >= 8 && cores >= 8) ? 'med' : 'low';
+  // v2.2: o retrô (300 linhas, pixelado) é o visual padrão do jogo — e ainda é
+  // mais leve que o médio, então serve pra qualquer aparelho. Escolha salva vale.
+  return 'retro';
 }
 
 const DEFAULTS = {
@@ -135,7 +132,8 @@ export function loadSettings() {
   const clean = sanitize(saved || {});
   // migração: qualidade média herdada do padrão antigo (nunca escolhida)
   // em celular fraco vira 'low'; escolha explícita do jogador é respeitada
-  if (saved && !clean.qualityChosen && clean.quality === 'med' && defaultQualityFor() === 'low') clean.quality = 'low';
+  // v2.2: quem nunca escolheu qualidade passa pro retrô, o novo padrão
+  if (saved && !clean.qualityChosen) clean.quality = DEFAULTS.quality;
   // migração: sensibilidade herdada do padrão antigo (1, nunca escolhida)
   // sobe para o novo padrão; quem já ajustou mantém o seu valor
   if (saved && !clean.sensChosen) {

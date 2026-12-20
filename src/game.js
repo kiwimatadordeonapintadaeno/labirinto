@@ -32,6 +32,8 @@ import { CaveIn } from './cavein.js';
 import { AntLion } from './antlion.js';
 import { NoiseRings } from './noise.js';
 import { Waterfall } from './waterfall.js';
+import { WebTraps } from './webtrap.js';
+const STING = { WIND: 0.45, AHEAD: 2.2, R: 1.6 }; // v2.2 #13 ferrão do escorpião em área
 import { LightSlots } from './lightslots.js';
 import { mergeStatic } from './batch.js';
 import { Feign } from './feign.js';
@@ -322,6 +324,7 @@ export class Game {
     this.debris = new Debris(this.scene); // v1.5.0 fragmentos de folha/galho (pool, teto 120)
     this.feign = new Feign(this); // #8 fingir de morta
     this.noiseRings = new NoiseRings(this);
+    this.webtrap = new WebTraps(this); // v2.2 #13: armadilha de teia da aranha
     this.waterfall = new Waterfall(this); // #12 cachoeira abafa som // #2: corrida faz barulho (só o monstro jogador vê)
     this.antlion = new AntLion(this); // formiga-leão: funis de areia
     this.cavein = new CaveIn(this); // desabamento vivo: pedras caindo do teto
@@ -2030,15 +2033,8 @@ export class Game {
     }
     const cd = m.def.ability.cd, fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
     if (m.type === 'aranha') {
-      let x = m.x + fx * 1.1, z = m.z + fz * 1.1;
-      let y = this.map.floorNear(x, z, m.y);
-      if (y === null || !this.map.walkable(x, y, z, 0.4)) { x = m.x; z = m.z; y = m.y; }
-      const mesh = new THREE.Mesh(new THREE.CircleGeometry(0.95, 24), new THREE.MeshBasicMaterial({ map: this.webTex, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(x, y + 0.04, z);
-      this.scene.add(mesh);
-      this.webs.push({ x, y, z, mesh });
-      if (this.webs.length > 6) this.removeWeb(this.webs[0]); // passiva Tecelã
+      // v2.2 #13: o botão arma a ARMADILHA (a teia de chão virou passiva, dropWeb)
+      this.webtrap.place(m);
       this.near(m) && this.sfx.web();
       m.abilityReady = this.now + cd;
     } else if (m.type === 'louva') {
@@ -2078,16 +2074,9 @@ export class Game {
       if (t) { this.damage(t, m); m.recoverUntil = this.now + 0.8; }
       m.abilityReady = this.now + cd;
     } else if (m.type === 'escorpiao') {
-      this.near(m) && this.sfx.swing();
-      this.swingAnim(m);
-      const t = this.lineTarget(m, 3.6, 0.9);
-      if (t) {
-        t.shieldUntil = 0; // assinatura escorpiao: ferrao FURA o escudo pos-resgate
-        this.damage(t, m);
-        // ferrão: um segundo golpe na hora (escudo aguenta só o primeiro)
-        for (let i = 1; i < ANT.hp && t.alive && t.state !== 'carried' && t.state !== 'down'; i++) { t.safeUntil = 0; this.damage(t, m); }
-        m.recoverUntil = this.now + 1.6;
-      }
+      // v2.2 #13 (ordem do Mateus): o ferrão vem DE TRÁS, por cima do corpo, e
+      // crava no chão à frente: dano em ÁREA. Anel vermelho avisa onde vai cair.
+      this.startSting(m);
       m.abilityReady = this.now + cd;
     } else if (m.type === 'leao') {
       this.antlion.dig(m);
@@ -2315,9 +2304,88 @@ export class Game {
     m.recoverUntil = this.now + (best ? 1.5 : 0.6);
   }
 
+  // v2.2 #13: ferrão do escorpião em área
+  stingPoint(m) {
+    const x = m.x + fwdX(m.yaw) * STING.AHEAD, z = m.z + fwdZ(m.yaw) * STING.AHEAD;
+    const y = this.map.floorNear(x, z, m.y);
+    return { x, y: y ?? m.y, z };
+  }
+
+  startSting(m) {
+    const p = this.stingPoint(m);
+    let ring = null;
+    if (this.scene && THREE.Mesh) {
+      ring = new THREE.Mesh(new THREE.RingGeometry(STING.R * 0.9, STING.R, 40), new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0.0, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(p.x, p.y + 0.05, p.z);
+      ring.renderOrder = 19;
+      this.scene.add(ring);
+    }
+    m.sting = { t0: this.now, ...p, done: false, ring };
+    m.recoverUntil = Math.max(m.recoverUntil || 0, this.now + STING.WIND + 0.55);
+    this.near(m) && this.sfx.swing();
+  }
+
+  updateSting(m) {
+    const s = m?.sting;
+    if (!s) return;
+    const k = this.now - s.t0;
+    if (s.ring) s.ring.material.opacity = s.done ? Math.max(0, 0.7 - (k - STING.WIND) * 2) : 0.25 + 0.5 * (k / STING.WIND);
+    if (!s.done && k >= STING.WIND) {
+      s.done = true;
+      const hit = [];
+      for (const a of this.ants) {
+        if (!a.alive || a.hidden || (a.state !== 'ok' && a.state !== 'hurt')) continue;
+        if (Math.hypot(a.x - s.x, a.z - s.z) > STING.R || Math.abs(a.y - s.y) > 1.5) continue;
+        hit.push(a);
+      }
+      for (const t of hit) {
+        t.shieldUntil = 0; // assinatura escorpião: ferrão FURA o escudo
+        t.safeUntil = 0;
+        this.damage(t, m);
+        for (let i = 1; i < ANT.hp && t.alive && t.state !== 'carried' && t.state !== 'down'; i++) { t.safeUntil = 0; this.damage(t, m); }
+      }
+      this.burst?.emit(s.x, s.y + 0.2, s.z, 0x8a6a4a, 36, 3.5, 2);
+      if (this.near(s)) { this.sfx.thud(); if (hyp(s, this.viewer()) < 6) this.shakeUntil = this.now + 0.25; }
+      m.recoverUntil = Math.max(m.recoverUntil || 0, this.now + (hit.length ? 1.2 : 0.7));
+    }
+    if (k >= STING.WIND + 0.4) {
+      if (s.ring) { this.scene.remove(s.ring); s.ring.geometry.dispose(); s.ring.material.dispose(); }
+      m.sting = null;
+    }
+  }
+
+  // ângulo da cauda: arma pra trás, vem por cima e crava na frente
+  stingTail(m) {
+    const s = m.sting;
+    if (!s) return null;
+    const k = this.now - s.t0, W = STING.WIND;
+    if (k < W) return 0.4 * (k / W);
+    if (k < W + 0.12) return 0.4 - 2.0 * ((k - W) / 0.12);
+    return -1.6 * (1 - Math.min(1, (k - W - 0.12) / 0.28));
+  }
+
+  // v2.2 #13: teia de chão PASSIVA da aranha (solta sozinha caminhando, atrás dela)
+  dropWeb(m) {
+    let x = m.x - fwdX(m.yaw) * 0.9, z = m.z - fwdZ(m.yaw) * 0.9;
+    let y = this.map.floorNear(x, z, m.y);
+    if (y === null || !this.map.walkable(x, y, z, 0.4)) { x = m.x; z = m.z; y = m.y; }
+    let mesh = null;
+    if (this.webTex) {
+      mesh = new THREE.Mesh(new THREE.CircleGeometry(0.95, 24), new THREE.MeshBasicMaterial({ map: this.webTex, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(x, y + 0.04, z);
+      this.scene.add(mesh);
+    }
+    const w = { x, y, z, mesh };
+    this.webs.push(w);
+    if (this.webs.length > 6) this.removeWeb(this.webs[0]); // passiva Tecelã
+    this.near(m) && this.sfx.web();
+    return w;
+  }
+
   removeWeb(w) {
-    this.scene.remove(w.mesh);
-    w.mesh.geometry.dispose();
+    if (w.mesh) { this.scene.remove(w.mesh); w.mesh.geometry.dispose(); }
     this.webs.splice(this.webs.indexOf(w), 1);
   }
 
@@ -2549,6 +2617,7 @@ export class Game {
         e.prevInteract = !!inp.interact;
         return;
       }
+      if (e.wrapped && this.webtrap.step(e, inp, dt)) return; // v2.2 #13: enrolada, só martela
       if (e.feigning && this.feign.step(e, inp)) { // #8 fingindo de morta: imóvel e muda
         e.stamina = Math.min(ANT.stamina, e.stamina + dt * ANT.staminaRegen);
         return;
@@ -3069,6 +3138,9 @@ export class Game {
       }
     this.noiseRings.update(dt);
     this.updateStones(); // v2.1.1 pedrinha voando
+    this.webtrap.update(); // v2.2 #13
+    this.updateSting(this.monster);
+    { const m = this.monster; if (m && this.webtrap.walkTick(m, dt)) this.dropWeb(m); }
     this.updateEndgame(dt);
     // última formiga: sobrou só uma em jogo e alguma já foi eliminada ->
     // o jogo não acaba; ela tem 5:00 para sobreviver (o desabamento é cancelado)
@@ -3444,11 +3516,13 @@ export class Game {
         ? e.lungeT > 0 ? 0.55 : e.atkT >= 0 ? Math.min(e.atkT, 1) : -1
         : -1;
       mdl.animate(dt, e.speedNow, e.kind === 'ant' ? 9 : 3.5, e.kind === 'ant' ? 0.45 : 0.35, atkPhase, e.atkSide || -1, this.reduceFx(), e.atkCombo || 0);
+      if (e.sting && mdl.tail) { const th = this.stingTail(e); if (th !== null) { mdl.tail.rotation.x = th; mdl.tail.rotation.y = 0; } } // v2.2 ferrão por cima
       if (e.kind === 'ant') {
-        setXray(mdl, monsterLocal && ((this.now < e.revealUntil && hyp(e, v) < 18) || (e.state === 'down' && hyp(e, v) < 14) || (e.alive && !e.hidden && this.senses(v, e))));
+        setXray(mdl, monsterLocal && (this.now < (e.wrapRevealUntil || 0) || (this.now < e.revealUntil && hyp(e, v) < 18) || (e.state === 'down' && hyp(e, v) < 14) || (e.alive && !e.hidden && this.senses(v, e))));
         if (e.feigning) mdl.root.position.y += 0.46; // de barriga pra cima
         mdl.root.rotation.z = e.feigning ? Math.PI : e.state === 'down' ? 1.3 : e.state === 'carried' ? 1.6 + Math.sin(this.now * 14) * 0.25 : e.collecting || e.action ? Math.sin(this.now * 18) * 0.05 : 0;
         if (e.state === 'carried') mdl.root.rotation.y = this.monster.yaw + Math.PI / 2;
+        if (e.wrapped) { mdl.root.position.y += 0.75 + 0.45; mdl.root.rotation.z = Math.PI + Math.sin(this.now * 1.7) * 0.12; } // v2.2: pendurada de cabeça pra baixo
       } else {
         // v1.4.0: longe no escuro o corpo some (só olhos vermelhos, com
         // oclusão); perto, corpo inteiro. Camuflagem continua valendo perto.
@@ -3528,6 +3602,7 @@ export class Game {
       if (v.hidden) eye = 0.3;
       if (v.state === 'down') eye = 0.18;
       if (v.state === 'carried') eye = 0.15;
+      if (v.wrapped) eye = 0.75 + 0.2; // pendurada no fio
       if (v.slideT > 0) eye -= 0.17 * Math.min(1, v.slideT / 0.15);
       cam.position.set(v.x, v.y + (v.lift || 0) + eye + bob, v.z);
       if (!this.reduceFx() && this.now < (this.shakeUntil || 0)) { cam.position.x += (Math.random() - 0.5) * 0.08; cam.position.y += (Math.random() - 0.5) * 0.08; }
@@ -3549,6 +3624,7 @@ export class Game {
     cam.rotation.x = v === this.local ? v.pitch : 0;
     cam.rotation.z = !this.reduceFx() && v === this.local && v.kind === 'monster' && v.atkT >= 0
       ? (v.atkSide || -1) * Math.sin(Math.min(v.atkT, 1) * Math.PI) * 0.055 : 0;
+    if (v === this.local && v.wrapped) cam.rotation.z = Math.PI + (this.reduceFx() ? 0 : Math.sin(this.now * 1.7) * 0.08); // v2.2: de cabeça pra baixo
     // velocidade: o campo de visão abre correndo e deslizando; impacto treme
     if (this.baseFov === undefined) this.baseFov = cam.fov;
     const fast = !this.reduceFx() && v === this.local && v.inGame ? (v.slideT > 0 ? 8 : v.running && v.speedNow > 2 ? 4 : 0) : 0;
@@ -3592,6 +3668,7 @@ export class Game {
       if (v.kind === 'ant') animateViewmodel(this.viewmodel, v.collecting || v.action ? (this.now * 3) % 1 : v.biteReady > this.now ? (v.biteReady - this.now) / BITE_CD : 0, bob * 0.5);
       else {
         animateViewmodel(this.viewmodel, v.lungeT > 0 ? 0.55 : v.atkT >= 0 ? Math.min(v.atkT, 1) : 0, bob * 0.5, v.atkSide || -1, this.reduceFx(), v.atkCombo || 0);
+        if (this.viewmodel.userData.stinger) { const th = v.sting ? this.stingTail(v) : null; const st = this.viewmodel.userData.stinger; st.rotation.x = th !== null ? th * 0.32 : Math.sin(this.now * 1.4) * 0.05; st.rotation.y = th !== null && th < 0 ? -th * 0.45 : 0; }
         if (this.viewmodel.userData.tongue) this.viewmodel.userData.tongue.userData.set(v.tongueT >= 0 ? Math.sin(v.tongueT * Math.PI) * v.tongueLen : 0);
       }
     }

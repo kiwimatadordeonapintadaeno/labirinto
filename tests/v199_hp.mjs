@@ -42,6 +42,7 @@ assert.equal(ANT.hp, 4);
   m.x = a.x; m.z = a.z + 1.5; m.y = a.y; m.yaw = Math.atan2(m.x - a.x, m.z - a.z);
   a.shieldUntil = 0; a.safeUntil = 0; m.abilityReady = 0;
   g.ability(m);
+  g.now += 0.5; g.updateSting(m); // v2.2: ferrão tem preparo antes de cravar
   assert.ok(a.state === 'carried' || a.state === 'down', 'ferrão derruba saudável, estado ' + a.state + ' hp ' + a.hp);
 }
 

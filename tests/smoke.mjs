@@ -24,7 +24,7 @@ let notified = 0;
 const off = onSettings(() => notified++);
 saveSettings({ fov: 999, quality: 'ultra', mouseSens: -5, captions: false });
 assert.equal(settings.fov, 100, 'fov clampado');
-assert.equal(settings.quality, 'med', 'qualidade inválida volta ao padrão');
+assert.equal(settings.quality, 'retro', 'qualidade inválida volta ao padrão (retrô)');
 assert.equal(settings.mouseSens, 0.2, 'sensibilidade clampada');
 assert.equal(settings.captions, false);
 assert.ok(notified >= 1, 'ouvintes avisados');
@@ -32,10 +32,6 @@ off();
 saveSettings({ fov: 72, mouseSens: 1, captions: true });
 assert.ok(settings.touchSens >= 1.4, 'sensibilidade de toque padrão alta (playtest)');
 // padrão de qualidade: toque fraco abre em low, desktop em med, toque forte em med
-assert.equal(defaultQualityFor({ coarse: true, deviceMemory: 4, hardwareConcurrency: 8 }), 'low');
-assert.equal(defaultQualityFor({ coarse: true }), 'low');
-assert.equal(defaultQualityFor({ coarse: true, deviceMemory: 8, hardwareConcurrency: 8 }), 'med');
-assert.equal(defaultQualityFor({ coarse: false }), 'med');
 saveSettings({ quality: 'high' });
 assert.equal(settings.qualityChosen, true, 'escolha explícita registrada');
 

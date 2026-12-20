@@ -228,6 +228,7 @@ const ui = {
         }
         else if (g.feign?.canStart(L)) { btn = 'Fingir'; prompt = coarse ? 'Toque FINGIR' : 'E: fingir de morta'; }
         if (L.stuckUntil > g.now) prompt = 'Presa na teia!';
+        if (L.wrapped) { btn = 'Soltar'; prompt = coarse ? 'Martele!' : 'Martele E'; ring = Math.min(1, L.wrapped.presses / L.wrapped.need); } // v2.2 armadilha da aranha
       } else if (viewer !== L) prompt = `Assistindo ${viewer.name} · ${coarse ? 'toque' : 'espaço'} para trocar`;
     } else {
       const m = L;

@@ -635,6 +635,20 @@ export function makeViewmodel(kind) {
       g.add(f);
       parts.push(f);
     }
+    // v2.2: o ferrão aparece no alto da tela, vindo de trás por cima da cabeça;
+    // o pivô fica atrás da câmera e o jogo gira ele (rotation.x) no golpe
+    const tail = new THREE.Group();
+    tail.position.set(0.2, 0.3, 0);
+    tail.rotation.order = 'YXZ';
+    tail.scale.setScalar(0.62);
+    blob(sh, V(0, 0.02, -0.18), [0.07, 0.06, 0.1], tail);
+    blob(sh, V(0, 0.05, -0.36), [0.065, 0.055, 0.09], tail);
+    blob(sh, V(0, 0.03, -0.52), [0.06, 0.05, 0.085], tail);
+    blob(sh, V(0, -0.04, -0.66), [0.055, 0.05, 0.08], tail);
+    blob(mat(0x7a2a2a, { roughness: 0.35 }), V(0, -0.13, -0.74), [0.07, 0.07, 0.09], tail);
+    seg(mat(0x100808, { roughness: 0.2, metalness: 0.4 }), V(0, -0.17, -0.78), V(0, -0.33, -0.7), 0.03, tail, true);
+    g.add(tail);
+    g.userData.stinger = tail;
   } else if (kind === 'leao') {
     const jw = mat(0x2a1a0c, { roughness: 0.25, metalness: 0.2 });
     for (const s of [-1, 1]) {

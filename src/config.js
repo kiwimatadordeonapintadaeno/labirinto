@@ -113,9 +113,9 @@ export const MONSTERS = {
     tagline: 'Arma armadilhas de teia nos túneis.',
     speed: 3.8, eye: 1.05, radius: 0.5, range: 1.9, hits: 3, atkCd: 0.65, // golpes p/ derrubar + ritmo (pedido do Mateus)
     run: { mult: 1.22, stamina: 3.5, regen: 0.4 }, trait: 'equilibrada', // v1.10 vantagem/desvantagem de movimento
-    ability: { name: 'Teia', cd: 7, desc: 'Teia no chão: quem pisar fica presa 4,5 s e revelada.' },
+    ability: { name: 'Armadilha', cd: 9, desc: 'Arma fios no túnel: quem encostar fica pendurada de cabeça pra baixo e marcada 12 s.' },
     ability2: { name: 'Vibração', cd: 36, desc: 'Sente os fios do formigueiro TODO: revela todas por 3 s.' },
-    passive: { name: 'Tecelã', desc: 'Até 6 teias armadas. Ninguém escapa dos fios dela.' },
+    passive: { name: 'Tecelã', desc: 'Caminhando, solta uma teia no chão a cada 8 s.' },
     color: '#d0392b',
   },
   louva: {
@@ -179,7 +179,7 @@ export const MONSTERS = {
     tagline: 'Blindado, com pinças e um ferrão que derruba de uma vez.',
     speed: 2.72, eye: 0.8, radius: 0.55, range: 2.0, hits: 1, atkCd: 1.4, // v2.1.1: 20% abaixo da formiga andando (3,4), mantém hit-kill; // golpes p/ derrubar + ritmo (pedido do Mateus)
     run: { mult: 1.22, stamina: 4, regen: 0.4 }, trait: 'o mais lento · couraçado', // v1.10 vantagem/desvantagem de movimento
-    ability: { name: 'Ferrão', cd: 14, desc: 'Ferrão de 3,6 m que FURA o escudo: saudável cai na hora.' },
+    ability: { name: 'Ferrão', cd: 12, desc: 'A cauda vem por cima e crava na frente: derruba todas na área, fura o escudo.' },
     ability2: { name: 'Couraça', cd: 30, desc: 'Por 7 s não fica tonto e as mordidas não contam.' },
     passive: { name: 'Pinças', desc: 'Mordidas não deixam ele mais lento enquanto carrega.' },
     color: '#b080c0',
