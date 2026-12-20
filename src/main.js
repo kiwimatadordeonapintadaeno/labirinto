@@ -6,6 +6,7 @@ import { Sfx } from './audio.js';
 import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT, LEAF_HP, TWIG_HP, ITEMS, MON_SPRINT } from './config.js';
 import { angDiff, yawTo } from './util.js';
 import { Minimap } from './minimap.js';
+import { silStage } from './revealsil.js';
 import { settings, saveSettings, onSettings } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
@@ -823,44 +824,73 @@ function again() {
   else begin();
 }
 
+// v2.3.6 sorteio: roleta FORMIGA/MONSTRO (2 s, troca rápida e constante)
+// -> para, pulsa e soa. Formiga: já entra no jogo. Monstro: o texto sobe,
+// roleta das silhuetas 3D dos modelos reais (2 s) -> ganha cor, pulsa,
+// soa, mostra o nome e começa.
+const ROLL_MS = 2000, ROLL_EVERY = 80;
+let rvRun = 0;
+function roulette(run, items, final, showItem, done) {
+  const n = Math.round(ROLL_MS / ROLL_EVERY);
+  const off = (items.indexOf(final) - n + items.length * 99) % items.length; // termina exatamente no sorteado
+  let i = 0;
+  const tick = () => {
+    if (run !== rvRun) return;
+    showItem(items[(off + i) % items.length], i === n);
+    sfx.rollTick?.();
+    if (i++ < n) setTimeout(tick, ROLL_EVERY);
+    else done();
+  };
+  tick();
+}
+function pulse(el, glow) {
+  el.animate([
+    { transform: 'scale(1)', filter: 'brightness(1)' },
+    { transform: 'scale(1.32)', filter: `brightness(1.8) drop-shadow(0 0 18px ${glow})` },
+    { transform: 'scale(1)', filter: 'brightness(1)' },
+  ], { duration: 520, easing: 'cubic-bezier(.2,1.4,.4,1)' });
+}
 function reveal(role, type) {
+  const run = ++rvRun;
   show('reveal');
   $('rvBody').hidden = true;
   $('rvK').textContent = '';
-  const roll = $('rvRoll');
-  roll.style.transition = 'transform .5s, font-size .5s';
-  roll.style.transform = ''; roll.style.filter = '';
-  const pulse = (cb) => { roll.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 450 }); sfx.collect?.(); setTimeout(cb, 650); };
-  // fase 1: FORMIGA x MONSTRO desacelerando
-  let i = 0, t = 0;
-  const spin = () => {
-    roll.textContent = (i++ % 2) ? 'MONSTRO' : 'FORMIGA';
-    roll.style.color = roll.textContent === 'MONSTRO' ? '#ff5a4a' : '#ffd34d';
-    if (++t < 14) setTimeout(spin, 70);
-    else {
-      roll.textContent = role === 'monster' ? 'MONSTRO' : 'FORMIGA';
-      pulse(() => {
-        if (role !== 'monster') return card(role, type);
-        // fase 2: texto sobe, silhuetas dos monstros giram e desaceleram
-        roll.style.transform = 'translateY(-60px) scale(.7)';
-        const sil = { aranha: '🕷️', louva: '🦗', sapo: '🐸', grilo: '🦗', lacraia: '🐛', vespa: '🐝', escorpiao: '🦂', leao: '🦁' };
-        let j = 0, u = 0;
-        const spin2 = () => {
-          const k = MONSTER_KEYS[j++ % MONSTER_KEYS.length];
-          roll.textContent = sil[k] || '👹';
-          roll.style.filter = 'grayscale(1) brightness(.25)';
-          if (++u < 14) setTimeout(spin2, 70);
-          else {
-            roll.textContent = sil[type] || '👹';
-            roll.style.filter = ''; // ganha as cores
-            pulse(() => { roll.style.transform = ''; card(role, type); });
-          }
-        };
-        setTimeout(spin2, 550);
-      });
-    }
-  };
-  spin();
+  const roll = $('rvRoll'), stageEl = $('rvStage'), name = $('rvName');
+  stageEl.hidden = true; stageEl.classList.remove('lit'); name.textContent = ''; name.classList.remove('on');
+  roll.classList.add('huge');
+  const go = (ms) => setTimeout(() => { if (run === rvRun) viaWipe(() => { roll.classList.remove('huge'); start(role, type); }, { lock: true })(); }, ms);
+  roulette(run, ['FORMIGA', 'MONSTRO'], role === 'monster' ? 'MONSTRO' : 'FORMIGA', (w) => {
+    roll.textContent = w;
+    roll.style.color = w === 'MONSTRO' ? '#ff5a4a' : '#ffd34d';
+  }, () => {
+    const mon = role === 'monster';
+    pulse(roll, mon ? '#ff3a2a' : '#ffd34d');
+    mon ? sfx.revealMonster?.() : sfx.revealAnt?.();
+    if (!mon) return go(900);
+    setTimeout(() => {
+      if (run !== rvRun) return;
+      // texto sobe e abre espaço no meio (FLIP: anima da posição antiga)
+      const y0 = roll.getBoundingClientRect().top;
+      stageEl.hidden = false;
+      const dy = y0 - roll.getBoundingClientRect().top;
+      roll.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.3,1.2,.5,1)' });
+      const st = silStage($('rvSil'));
+      if (!st) { name.textContent = MONSTERS[type].name; name.classList.add('on'); return go(1200); }
+      st.start();
+      setTimeout(() => roulette(run, MONSTER_KEYS, type, (k, last) => st.show(k, false), () => {
+        st.show(type, true);
+        stageEl.classList.add('lit');
+        stageEl.style.setProperty('--mc', MONSTERS[type].color);
+        pulse(stageEl, MONSTERS[type].color);
+        sfx.revealMonster?.();
+        name.textContent = MONSTERS[type].name;
+        name.style.color = MONSTERS[type].color;
+        name.classList.add('on');
+        setTimeout(() => { if (run === rvRun) st.stop(); }, 1700);
+        go(1500);
+      }), 400);
+    }, 700);
+  });
 }
 
 function card(role, type) {

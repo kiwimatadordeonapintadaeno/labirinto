@@ -467,6 +467,9 @@ export class Sfx {
     this.noise(0.07, 1300 + Math.random() * 700, 0.2, 2.2);
     this.tone(95 + Math.random() * 20, 0.06, 'sine', 0.09, -30);
   }
+  rollTick() { this.tone(1400 + Math.random() * 300, 0.03, 'square', 0.025); } // v2.3.6 roleta do sorteio
+  revealAnt() { [523, 784, 1047].forEach((f, i) => this.tone(f, 0.5, 'triangle', 0.16, 0, i * 0.05)); this.noise(0.2, 3000, 0.08, 2); }
+  revealMonster() { this.tone(55, 0.9, 'sawtooth', 0.3, -25); this.noise(0.7, 180, 0.45, 0.7); this.tone(330, 0.5, 'square', 0.08, -220, 0.05); }
   collectTick() { this.tone(900 + Math.random() * 200, 0.05, 'triangle', 0.04); }
   collect() {
     [660, 880, 1320].forEach((f, i) => this.tone(f, 0.35, 'triangle', 0.18, 0, i * 0.09));
