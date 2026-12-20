@@ -115,7 +115,7 @@ const ui = {
     if (es !== this.sig.eggs) {
       this.sig.eggs = es;
       $('eggs').innerHTML = g.exitsPowered
-        ? `<span>↗ Fugiram ${escapedNow}/5 · maioria: 3</span>`
+        ? `<span>↗ ${escapedNow}/3</span>`
         : Array.from({ length: totalEggs }, (_, i) => eggSvg(i < g.eggsTaken)).join('') + `<span>&nbsp;${g.eggsTaken}/${totalEggs}</span>`;
       $('eggs').setAttribute('aria-label', g.exitsPowered ? `Fugiram ${escapedNow} de 5; maioria é 3` : `Ovos entregues: ${g.eggsTaken} de ${totalEggs}`);
     }
@@ -135,7 +135,7 @@ const ui = {
           const dot = `<i style="background:#${ANT_COLORS[i % ANT_COLORS.length].toString(16).padStart(6, '0')}"></i>`;
           const title = `${esc(a.name)}: ${label[a.state] || a.state}`;
           if (a.state === 'ok' && a !== viewer) return `<div class="ok" title="${title}" aria-label="${title}">${dot}<span class="sym" aria-hidden="true">●</span></div>`;
-          return `<div class="${a.state}" title="${title}" aria-label="${title}">${dot}<span class="sym" aria-hidden="true">${sym[a.state] || '●'}</span>${esc(a.name)}${a.state === 'ok' ? '' : ' · ' + (label[a.state] || a.state)}${a === viewer && a !== L ? ' (vendo)' : ''}</div>`;
+          return `<div class="${a.state}" title="${title}" aria-label="${title}">${dot}<span class="sym" aria-hidden="true">${sym[a.state] || '●'}</span></div>`;
         })
         .join('');
     }
@@ -317,7 +317,7 @@ const ui = {
       const dy = goal.y - viewer.y;
       const dist = Math.hypot(dx, dz);
       const nearTxt = dist < 6 ? 'bem perto' : dist < 16 ? 'perto' : 'longe';
-      const compassTxt = `${what} · ${nearTxt}${dy > 2.5 ? ' · suba ↑' : dy < -2.5 ? ' · desça ↓' : ''}`;
+      const compassTxt = `↗ ${Math.round(dist * 10)} cm${dy > 2.5 ? ' ↑' : dy < -2.5 ? ' ↓' : ''}`;
       if ($('compassD').textContent !== compassTxt) $('compassD').textContent = compassTxt;
     }
     // desabamento
@@ -365,7 +365,7 @@ const ui = {
       x = Math.min(Math.max(x, 70), W - 70);
       y = Math.min(Math.max(y, 60), H - 40);
       d.className = 'mk ' + mk.cls;
-      const clean = String(mk.text).replace(/\s*·\s*\d+\s*m\b/g, '').replace(/\s*\d+\s*m\b/g, '').replace(/↑/g, ' · suba').replace(/↓/g, ' · desça');
+      const clean = String(mk.text).replace(/\s*·\s*\d+\s*m\b/g, '').replace(/\s*\d+\s*m\b/g, '');
       if (d.textContent !== clean) d.textContent = clean;
       const w = d.offsetWidth || 80, h = d.offsetHeight || 26;
       for (let k = 0; k < 6; k++) {

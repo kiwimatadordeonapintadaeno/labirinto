@@ -74,7 +74,7 @@ const BARK_LINES = {
 };
 const PING_TEXT = { monster: 'monstro aqui!', egg: 'ovo aqui!', mine: 'vou pegar esse ovo!', help: 'socorro!', here: 'aqui!' };
 
-export const distLabel = (d) => (d < 8 ? 'perto' : d < 20 ? 'longe' : 'muito longe');
+export const distLabel = (d) => Math.round(d * 10) + ' cm'; // distancia em cm de formiga (Mateus)
 
 const hyp = (a, b) => Math.hypot(a.x - b.x, (a.y || 0) - (b.y || 0), a.z - b.z);
 const hyp2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -3197,15 +3197,15 @@ export class Game {
       const m = this.local;
       if (m.carrying) {
         const spots = this.spots.filter((sp) => !sp.ant).sort((a, b) => hyp(a, m) - hyp(b, m)).slice(0, 3);
-        for (const sp of spots) push(sp.x + sp.nx * 0.4, sp.y + 1.3, sp.z + sp.nz * 0.4, `enterrar · ${distLabel(hyp(sp, m))}${arrow(sp.y - m.y)}`, 'spot');
+        for (const sp of spots) push(sp.x + sp.nx * 0.4, sp.y + 1.3, sp.z + sp.nz * 0.4, `◆ ${distLabel(hyp(sp, m))}${arrow(sp.y - m.y)}`, 'spot');
       }
       if (this.eggEvent && this.now - this.eggEvent.t < 4) {
         const n = this.eggEvent;
-        push(n.x, n.y + 0.8, n.z, `barulho · ${distLabel(hyp(n, m))}${arrow(n.y - m.y)}`, 'spot');
+        push(n.x, n.y + 0.8, n.z, `♪ ${distLabel(hyp(n, m))}${arrow(n.y - m.y)}`, 'spot');
       }
       for (const a of this.ants) {
-        if (a.state === 'down' && hyp(a, m) < 20) push(a.x, a.y + 0.6, a.z, `${a.name} caída · ${distLabel(hyp(a, m))}${arrow(a.y - m.y)}`, 'down');
-        if (a.state === 'buried') push(a.spot.x, a.spot.y + 1.4, a.spot.z, `${a.name} · ${Math.ceil(a.buryT)} s${arrow(a.spot.y - m.y)}`, 'buried');
+        if (a.state === 'down' && hyp(a, m) < 20) push(a.x, a.y + 0.6, a.z, `▼ ${distLabel(hyp(a, m))}${arrow(a.y - m.y)}`, 'down');
+        if (a.state === 'buried') push(a.spot.x, a.spot.y + 1.4, a.spot.z, `⚰ ${Math.ceil(a.buryT)}s${arrow(a.spot.y - m.y)}`, 'buried');
       }
     } else if (v === this.local && (v.state === 'carried' || v.state === 'buried')) {
       // v1.8: presa ou enterrada você não age: tela limpa, só os pings da equipe
@@ -3215,13 +3215,13 @@ export class Game {
       // só quem precisa de ajuda; colega saudável não tem marcador; sem distância exata
       for (const a of this.ants) {
         if (a === v) continue;
-        if (a.state === 'down') push(a.x, a.y + 0.6, a.z, `${a.name} caída · ${distLabel(hyp(a, v))}${arrow(a.y - v.y)}`, 'down');
-        if (a.state === 'carried') push(a.x, a.y + 0.6, a.z, `${a.name} carregada · ${distLabel(hyp(a, v))}${arrow(a.y - v.y)}`, 'down');
-        if (a.state === 'buried') push(a.spot.x, a.spot.y + 1.4, a.spot.z, `${a.name} enterrada · ${Math.ceil(a.buryT)} s${arrow(a.spot.y - v.y)}`, 'buried');
+        if (a.state === 'down') push(a.x, a.y + 0.6, a.z, `▼ ${distLabel(hyp(a, v))}${arrow(a.y - v.y)}`, 'down');
+        if (a.state === 'carried') push(a.x, a.y + 0.6, a.z, `⛓ ${distLabel(hyp(a, v))}${arrow(a.y - v.y)}`, 'down');
+        if (a.state === 'buried') push(a.spot.x, a.spot.y + 1.4, a.spot.z, `⚰ ${Math.ceil(a.buryT)}s · ${distLabel(hyp(a.spot, v))}${arrow(a.spot.y - v.y)}`, 'buried');
       }
       if (v.egg) {
         const h = this.map.hall;
-        push(h.x, h.f + 2.2, h.z, `rainha · ${distLabel(hyp(h, v))}${arrow(h.f - v.y)}`, 'exit');
+        push(h.x, h.f + 2.2, h.z, `👑 ${distLabel(hyp(h, v))}${arrow(h.f - v.y)}`, 'exit');
       } else if (!this.exitsPowered) {
         // ovo: só próximo/visto recentemente (último lugar conhecido), nunca através do mapa todo
         for (const egg of this.eggs) {
@@ -3231,8 +3231,8 @@ export class Game {
         }
         const lk = this.lastKnownEgg;
         const known = this.eggs.filter((e) => !e.taken && e.known).map((e) => ({ x: e.x, y: e.floor ?? e.y, z: e.z })).sort((a, b) => hyp(a, v) - hyp(b, v)).slice(0, 2);
-        for (const k of known) push(k.x, k.y + 1, k.z, `ovo · ${distLabel(hyp(k, v))}${arrow(k.y - v.y)}`, 'exit');
-        if (!known.length && lk && this.now - lk.t < 20) push(lk.x, lk.y + 1, lk.z, `ovo · ${distLabel(hyp(lk, v))}${arrow(lk.y - v.y)}`, 'exit');
+        for (const k of known) push(k.x, k.y + 1, k.z, `🥚 ${distLabel(hyp(k, v))}${arrow(k.y - v.y)}`, 'exit');
+        if (!known.length && lk && this.now - lk.t < 20) push(lk.x, lk.y + 1, lk.z, `🥚 ${distLabel(hyp(lk, v))}${arrow(lk.y - v.y)}`, 'exit');
       }
     }
     if (this.role === 'ant') for (const pg of this.pings) {
@@ -3245,9 +3245,9 @@ export class Game {
     const me = this.role === 'monster' ? this.local : v;
     if (this.exitsPowered) {
       const ex = [...this.exits].sort((a, b) => hyp(a, me) - hyp(b, me))[0];
-      if (ex) push(ex.x, ex.y + 2.4, ex.z, `${ex.open ? 'saída aberta' : `saída · cavada ${Math.round(ex.dig * 100)}%`} · ${distLabel(hyp(ex, me))}${arrow(ex.y - me.y)}`, 'exit');
+      if (ex) push(ex.x, ex.y + 2.4, ex.z, `↗ ${distLabel(hyp(ex, me))}${arrow(ex.y - me.y)}`, 'exit');
     }
-    if (this.hatch.open) push(this.hatch.x, this.hatch.y + 1, this.hatch.z, `escotilha · ${distLabel(hyp(this.hatch, me))}${arrow(this.hatch.y - me.y)}`, 'exit');
+    if (this.hatch.open) push(this.hatch.x, this.hatch.y + 1, this.hatch.z, `↗ ${distLabel(hyp(this.hatch, me))}${arrow(this.hatch.y - me.y)}`, 'exit');
     return out;
   }
 
