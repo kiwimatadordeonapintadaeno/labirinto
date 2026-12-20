@@ -340,7 +340,7 @@ export class Game {
     this.acc = 0;
     this.controls.reset?.();
     setTimeout(() => this.ui.place(this.map.themeAt(this.local.x, this.local.y, this.local.z).name), 300);
-    this.ui.toast(this.role === 'monster' ? 'Caçe as 5 formigas!' : `${this.monster.def.name} invadiu! Levem 4 ovos à rainha!`, this.role === 'monster' ? 'good' : 'bad', 3);
+    this.ui.toast(this.role === 'monster' ? 'Caçe as 5 formigas!' : `${this.monster.def.name} invadiu!`, this.role === 'monster' ? 'good' : 'bad', 3);
     this.caption('[o predador invadiu]');
   }
 
@@ -595,8 +595,8 @@ export class Game {
     this.pts(e, 'obj', 150, 'Ovo pego');
     this.bark(e, 'egg');
     this.burst.emit(egg.x, egg.floor + 0.4, egg.z, 0xffe9a8, 40, 2.5, 3.5);
-    if (this.role === 'monster') this.ui.toast('Um ovo foi roubado! A formiga está revelada.', 'bad');
-    else this.ui.toast(e === this.local ? 'Você pegou um ovo! Leve até a Câmara da Rainha' : `${e.name} pegou um ovo`);
+    if (this.role === 'monster') this.ui.toast('Ovo roubado!', 'bad');
+    else if (e !== this.local) this.ui.toast(`${e.name} pegou um ovo`);
     this.releaseObjective(e); // entregando libera a vaga de objetivo para outra bot
   }
 
@@ -608,10 +608,8 @@ export class Game {
     egg.delivered = true;
     e.model.eggMesh && (e.model.eggMesh.visible = false);
     this.eggsTaken = Math.min(this.eggs.length, this.eggsTaken + 1);
-    const slot = this.map.altarEggs && this.map.altarEggs[this.eggsTaken - 1]; if (slot) slot.visible = true;
     if (e === this.local) this.sfx.collect();
-    if (this.role === 'monster') this.ui.toast(`Um ovo chegou na rainha (${this.eggsTaken}/${this.eggs.length})`, 'bad');
-    else this.ui.toast(e === this.local ? `Ovo entregue à rainha! (${this.eggsTaken}/${this.eggs.length})` : `${e.name} entregou um ovo (${this.eggsTaken}/${this.eggs.length})`, 'good');
+    this.ui.toast(`🥚 ${this.eggsTaken}/${this.eggs.length}`, this.role === 'monster' ? 'bad' : 'good');
     this.pts(e, 'obj', 300, 'Ovo na rainha');
     this.bark(e, 'deliver');
     this.burst.emit(e.x, e.y + 0.6, e.z, 0xffd34d, 60, 3, 5);
@@ -786,19 +784,18 @@ export class Game {
     a.item = it.type;
     if (old) this.items.push(this.spawnItem(old, a.x, a.y, a.z));
     this.firefly?.update(); // v1.9.8: a luz pula pra portadora (ou fica no vagalume trocado)
-    if (a === this.local) { this.sfx.pickup(); this.ui.toast(`${ITEMS[it.type].name}: ${ITEMS[it.type].desc}`, 'good', 3.5); }
+    if (a === this.local) { this.sfx.pickup(); this.ui.toast(ITEMS[it.type].name, 'good', 1.5); }
   }
 
   useItem(a) {
     const k = a.item;
     if (!k) return;
     const m = this.monster;
-    if (k === 'pa') { if (a === this.local) this.ui.toast('A pá funciona sozinha: cave uma saída ou desenterre alguém', '', 2.5); return; }
+    if (k === 'pa') return; // passiva: desc no tutorial, sem toast em partida (v2.1.8)
     if (k === 'vagalume') { // v1.9.8: usar = soltar no chão, sem consumir; a luz fica onde soltou
       a.item = null;
       this.items.push(this.spawnItem('vagalume', a.x, a.y, a.z));
       this.firefly?.update();
-      if (a === this.local) this.ui.toast('Vagalume solto: a luz fica aqui', '', 2);
       return;
     }
     a.item = null;
@@ -806,7 +803,7 @@ export class Game {
       if (a.state === 'hurt' && this.now >= a.poisonUntil) { a.state = 'ok'; a.hp = ANT.hp; a.heal = 0; }
       a.stamina = ANT.stamina;
       a.exhausted = false;
-      if (a === this.local) { this.sfx.collect(); this.ui.toast('Melada: curada e com fôlego', 'good', 2); }
+      if (a === this.local) { this.sfx.collect(); this.ui.toast('Curada', 'good', 1.5); }
     } else if (k === 'pedra') {
       // joga para onde está olhando; o barulho atrai o monstro
       // v2.1.1 (pedido do Mateus): voa pra frente de verdade; acertando o monstro, atordoa 3 s
@@ -816,7 +813,6 @@ export class Game {
       this.sfx.throwIt();
       this.throwStone(p, a);
       if (!p.hit) {
-        if (a === this.local) this.ui.toast('Pedrinha jogada: o monstro vai ouvir lá', 'good', 2);
         if (this.role === 'monster') this.ui.toast('Barulho!', '', 1.5);
       }
     } else if (k === 'seiva') {
@@ -826,7 +822,6 @@ export class Game {
       this.scene.add(mesh);
       this.puddles.push({ x: a.x, y: a.y, z: a.z, mesh, until: this.now + 45 });
       this.sfx.splat();
-      if (a === this.local) this.ui.toast('Seiva no chão: o monstro gruda se pisar', 'good', 2);
     } else if (k === 'esporo') {
       this.sfx.spore();
       if (a === this.local && !this.reduceFx()) this.ui.flashWhite?.();
@@ -912,7 +907,7 @@ export class Game {
     h.shake = 0.5;
     if (this.near(a)) this.sfx.web();
     for (const egg of this.eggs) if (egg.claim === a) egg.claim = null;
-    if (a === this.local) { this.controls.stopSprint?.(); this.ui.toast('Escondida no monte de folhas', '', 1.5); }
+    if (a === this.local) this.controls.stopSprint?.();
   }
 
   leaveHide(a) {
@@ -934,7 +929,6 @@ export class Game {
     if (!a) {
       m.actReady = this.now + SEARCH_MISS_CD;
       m.recoverUntil = this.now + SEARCH_MISS_CD;
-      if (m === this.local) this.ui.toast('Vazio...', '', 1.2);
       return;
     }
     this.leaveHide(a);
@@ -1069,7 +1063,6 @@ export class Game {
     s.wall = b;
     this.v180Emit('wallBuild', b, { by: e });
     this.near(b) && this.sfx.hit();
-    if (e === this.local) this.ui.toast('Parede levantada!', 'good', 1.5);
     return b;
   }
 
@@ -1095,7 +1088,6 @@ export class Game {
     c.readyAt = this.now + V180.clodCooldown;
     c.group.visible = false;
     this.v180Emit('clodBreak', c, { by: m });
-    if (m === this.local) this.ui.toast('Torrão quebrado!', 'good', 1.5);
   }
 
   updateV180(dt) {
@@ -1281,7 +1273,7 @@ export class Game {
       // empurra o monstro para fora da barreira
       const side = vx * b.dx + vz * b.dz >= 0 ? 1 : -1;
       if (this.blockedAt(m.x, m.y, m.z, 0.5)) this.place(m, b.x + b.dx * side * 1.2, b.y, b.z + b.dz * side * 1.2);
-    } else if (by === this.local) this.ui.toast('Graveto derrubado: o monstro vai ter que quebrar', 'good', 2);
+    }
     else if (this.role === 'monster' && hyp(b, m) < 20) this.ui.toast('Um graveto caiu bloqueando o túnel', 'bad', 2);
   }
 
@@ -1361,7 +1353,6 @@ export class Game {
     this.near(b) && this.sfx.hit();
     m.recoverUntil = this.now + 0.4;
     if (b.kind === 'dirtwall') { if (b.spot) b.spot.wall = null; this.v180Emit('wallBreak', b, { by: m }); }
-    if (m === this.local) this.ui.toast(b.kind === 'leaf' ? 'Porta de folha rasgada' : b.kind === 'rubble' ? 'Pedras quebradas' : b.kind === 'dirtwall' ? 'Parede derrubada!' : 'Graveto quebrado', 'good', 1.5);
   }
 
   // ---------- saídas (2), escotilha e desabamento ----------
@@ -1400,7 +1391,7 @@ export class Game {
     if (this.exitsPowered) return;
     this.exitsPowered = true;
     this.sfx.exit();
-    this.ui.toast(this.role === 'monster' ? 'Os 4 ovos foram levados! As saídas abriram — elas só precisam encostar!' : 'Todos os 4 ovos! As saídas abriram: encostou, fugiu!', 'good', 5);
+    // sem toast: o banner SAÍDAS LIBERADAS já diz (v2.1.8)
     for (const ex of this.exits) this.openExit(ex, true);
   }
 
@@ -1410,7 +1401,7 @@ export class Game {
     ex.fx.ring.visible = false;
     ex.fx.shaft.visible = true;
     ex.fx.spot.intensity = 60;
-    if (!silent) { this.sfx.exit(); this.ui.toast(this.role === 'monster' ? 'Uma saída foi aberta!' : 'A saída abriu! Corram para a superfície!', this.role === 'monster' ? 'bad' : 'good', 4); }
+    if (!silent) { this.sfx.exit(); this.ui.toast('Saída aberta!', this.role === 'monster' ? 'bad' : 'good', 3); }
     if (this.collapseEnd === null) this.startCollapse(COLLAPSE_TIME, 'O formigueiro começou a desabar!');
   }
 
@@ -1463,7 +1454,7 @@ export class Game {
     if (open) {
       this.sfx.hatch();
       this.juice.banner('ESCOTILHA ABERTA!', settings.colorblind ? '#2a7fff' : '#9fe8ff', this.role === 'monster' ? 'dá para fechar por 20 s (E)' : 'pule nela para escapar');
-      this.ui.toast(this.role === 'monster' ? 'A escotilha abriu! Fechar só atrasa: reabre em 20 s.' : 'A escotilha abriu! Ache e pule nela para escapar.', this.role === 'monster' ? 'bad' : 'good', 4);
+      // sem toast: banner ESCOTILHA ABERTA já diz (v2.1.8)
     }
   }
 
@@ -1475,7 +1466,7 @@ export class Game {
     h.fx.glow.visible = false;
     h.fx.lid.visible = true;
     this.sfx.hatch();
-    this.ui.toast(this.role === 'monster' ? 'Escotilha fechada por 20 s' : 'O monstro fechou a escotilha! Ela reabre em 20 s.', this.role === 'monster' ? 'good' : 'bad', 4);
+    this.ui.toast('Escotilha fechada · 20 s', this.role === 'monster' ? 'good' : 'bad', 3);
     this.caption('[escotilha fechada por 20 s]');
     if (!this.exitsPowered) this.powerExits();
     this.startCollapse(COLLAPSE_TIME, 'O formigueiro vai desabar');
@@ -1747,7 +1738,7 @@ export class Game {
     a.stamina = Math.max(a.stamina, 1.5);
     a.exhausted = false;
     if (a.ctrl) { a.ctrl.flee = 4; a.ctrl.repath = 0; }
-    this.ui.toast(a === this.local ? (Math.ceil(a.hp / (ANT.hp / (m.def.hits || ANT.hp))) > 1 ? `Ferida! Mais ${Math.ceil(a.hp / (ANT.hp / (m.def.hits || ANT.hp)))} golpes e você cai.` : 'Ferida! Mais um golpe e você cai.') : `${a.name} foi ferida`, a === this.local ? 'bad' : '');
+    if (a !== this.local) this.ui.toast(`${a.name} foi ferida`); // ferida própria: HUD/flash já diz (v2.1.8)
   }
 
   // perseguição rende pontos aos dois lados
@@ -1836,7 +1827,7 @@ export class Game {
       this.addStory('foi derrubada', 'bad');
       this.jumpscare();
       this.controls.stopSprint?.();
-      this.ui.toast('Você caiu! Siga as migalhas até os cogumelos e segure para levantar — ou rasteje até uma colega.', 'bad', 4.5);
+      this.ui.toast('Você caiu! Siga as migalhas', 'bad', 3.5);
     } else {
       if (this.role === 'monster') this.sfx.sting();
       else this.soundAt(a, () => this.sfx.antScream());
@@ -2050,12 +2041,11 @@ export class Game {
       if (this.webs.length > 6) this.removeWeb(this.webs[0]); // passiva Tecelã
       this.near(m) && this.sfx.web();
       m.abilityReady = this.now + cd;
-      if (m === this.local) this.ui.toast('Teia armada');
     } else if (m.type === 'louva') {
       m.camo = true;
       m.camoUntil = this.now + 12;
       m.abilityReady = this.now + 0.6;
-      if (m === this.local) { this.sfx.camo(); this.ui.toast('Camuflado: some e pula em cima dela'); }
+      if (m === this.local) this.sfx.camo();
     } else if (m.type === 'sapo') {
       m.tongueT = 0;
       this.near(m) && this.sfx.tongue();
@@ -2102,7 +2092,6 @@ export class Game {
     } else if (m.type === 'leao') {
       this.antlion.dig(m);
       m.abilityReady = this.now + cd;
-      if (m === this.local) this.ui.toast('Funil cavado', '', 1.2);
     } else if (m.type === 'grilo') {
       m.dashT = m.dashDur = 0.55;
       m.dashLift = 0.9;
@@ -2264,7 +2253,7 @@ export class Game {
       m.camoUntil = this.now + 8;
       m.lungeReady = this.now;
       this.near(m) && this.sfx.camo();
-      if (m === this.local) this.ui.toast('Emboscada: invisível e investida pronta', 'good', 2);
+      if (m === this.local) this.ui.toast('Emboscada pronta', 'good', 1.5);
     } else if (m.type === 'sapo') {
       this.sfx.croak();
       for (const a of this.ants) {
@@ -2839,7 +2828,6 @@ export class Game {
     a.carryLookYaw = a.carryLookPitch = 0;
     a.yaw = m.yaw + Math.PI; // continua olhando para o monstro: sem pop
     a.rescue = 0;
-    if (m === this.local) this.ui.toast(`Você largou ${a.name}`);
   }
 
   // formiga carregada se soltou (se debatendo ou pelas mordidas)
@@ -3837,7 +3825,7 @@ function leafTexture(fill = '#3f7a24', vein = '#a6d46a', stage = 0) {
   return t;
 }
 
-const arrow = (dy) => (dy > 1.2 ? ' ↑' : dy < -1.2 ? ' ↓' : '');
+const arrow = (dy) => (dy > 1.2 ? ' ↑ em cima' : dy < -1.2 ? ' ↓ embaixo' : '');
 
 function webTexture() {
   const c = canvas(256, 256, (g, w) => {

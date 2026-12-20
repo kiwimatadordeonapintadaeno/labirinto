@@ -435,10 +435,10 @@ const ui = {
     // Mateus: texto demais. Confirmacao da propria acao some pra sempre;
     // evento de colega vira simbolo. No maximo 1 aviso por vez.
     let t = String(msg);
-    if (/levantada|quebrado|armada|cavado|solto|no chão|jogada|Escondida|Vazio|largou|derrubado|foi ferida|Camuflado/.test(t)) return;
+    if (/levantada|quebrado|armada|cavado|\bsolto\b|no chão|jogada|Escondida|Vazio|largou|derrubado|foi ferida|Camuflado/.test(t)) return;
     t = t.replace(/^.*foi enterrada!.*?(\d+) s/, '⚰ $1s').replace(/^.*foi capturada!.*/, '⛓')
-      .replace(/^.*caiu!.*/, '▼').replace(/\s*·\s*\d+\s*m\b/g, '').replace(/\s+\d+\s*m\b/g, '');
-    if (t.length > 42) t = t.slice(0, 42);
+      .replace(/^(?!Você\b).*caiu!.*/, '▼').replace(/\s*·\s*\d+\s*m\b/g, '').replace(/\s+\d+\s*m\b/g, '');
+    if (t.length > 42) t = t.slice(0, 42).replace(/\s+\S*$/, '');
     const d = document.createElement('div');
     d.textContent = t;
     if (type) d.className = type;

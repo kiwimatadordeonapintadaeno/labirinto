@@ -10,5 +10,5 @@ assert.ok(game.includes('⬆ ${distLabel(hyp(this.hatch, me))}'), 'marcador da e
 assert.ok(game.includes('↗ ${distLabel(hyp(ex, me))}'), 'marcador da saida segue ↗');
 assert.ok(main.includes("sym = '⬆'"), 'bussola troca pra ⬆ na escotilha');
 assert.ok(!main.includes('nearTxt') && !main.includes("what ="), 'sem what/nearTxt mortos');
-assert.ok(html.includes('>v2.1.7<'), 'versao v2.1.7 no menu');
+assert.ok(/>v2\.1\.\d+</.test(html), 'versao no menu');
 console.log('v217_hatch ok');

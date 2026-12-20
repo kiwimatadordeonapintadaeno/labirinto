@@ -61,7 +61,7 @@ export class MatchEvents {
     const t = cands[(g.R() * cands.length) | 0];
     this.pendingCollapse = { at: g.now + 5, t };
     g.sfx.rumble(0.35);
-    g.ui.toast('A terra está tremendo: um túnel vai desabar em 5 s!', 'bad', 4);
+    g.ui.toast('Túnel desabando · 5 s', 'bad', 3);
     g.caption?.('[estrondo: um túnel vai desabar]');
   }
 
@@ -95,7 +95,7 @@ export class MatchEvents {
     this.rubble.push(b);
     g.sfx.rumble(0.7);
     if (!g.reduceFx()) g.shakeUntil = g.now + 0.8;
-    g.ui.toast('Um túnel desabou! Abre sozinho em 25 s (ou quebrem as pedras)', 'bad', 4);
+    g.ui.toast('Túnel desabou · 25 s', 'bad', 3);
     g.caption?.('[desabamento]');
   }
 
@@ -115,7 +115,7 @@ export class MatchEvents {
     Object.assign(this.water, { t0: g.now, base: low[0] - 0.4, top, y: low[0] - 0.4 });
     this.water.mesh.visible = true;
     g.sfx.rumble(0.3);
-    g.ui.toast('A água está subindo no andar de baixo! Quem estiver lá fica lento', 'bad', 4);
+    g.ui.toast('Água subindo embaixo!', 'bad', 3);
   }
 
   stepWater() {
@@ -155,7 +155,7 @@ export class MatchEvents {
     this.jelly.mesh.position.set(o.x, y + 0.45, o.z);
     this.jelly.mesh.visible = true;
     g.sfx.exit();
-    g.ui.toast(g.role === 'monster' ? 'A rainha chamou as formigas! Elas vão atrás da geleia real' : 'A rainha chamou! Pegue a geleia real: cura e deixa mais rápida', g.role === 'monster' ? 'bad' : 'good', 4);
+    g.ui.toast('A rainha chamou! 🍯', g.role === 'monster' ? 'bad' : 'good', 3);
   }
 
   stepJelly() {
@@ -173,7 +173,7 @@ export class MatchEvents {
       a.exhausted = false;
       a.boostUntil = g.now + 10;
       if (a === g.local) g.sfx.collect();
-      g.ui.toast(a === g.local ? 'Geleia real! Curada e 8% mais rápida por 10 s' : `${a.name} pegou a geleia real`, g.role === 'monster' ? 'bad' : 'good', 3);
+      g.ui.toast(a === g.local ? 'Geleia real! 🍯' : `${a.name} pegou a geleia`, g.role === 'monster' ? 'bad' : 'good', 2.5);
       break;
     }
   }
@@ -183,7 +183,7 @@ export class MatchEvents {
     const g = this.g;
     this.frenzyUntil = g.now + 10;
     g.sfx.exit();
-    g.ui.toast('Frenesi: todo mundo 8% mais rápido por 10 s', '', 3);
+    g.ui.toast('Frenesi!', '', 2);
     g.caption?.('[frenesi: todos mais rápidos]');
   }
 
@@ -209,7 +209,7 @@ export class MatchEvents {
     this.gold.group.position.set(o.x, y + 0.1, o.z);
     this.gold.group.visible = true;
     g.sfx.exit();
-    g.ui.toast(g.role === 'monster' ? 'Um ovo dourado apareceu: pesado, elas vão devagar com ele' : 'Ovo dourado! Pesado e barulhento: carregue até a rainha', g.role === 'monster' ? 'bad' : 'good', 4);
+    g.ui.toast('Ovo dourado! ✨', g.role === 'monster' ? 'bad' : 'good', 3);
     g.caption?.('[ovo dourado apareceu]');
   }
 
@@ -230,7 +230,7 @@ export class MatchEvents {
       if (a === g.local) g.sfx.collect();
       if (!a.model.eggMesh) g.makeEggMesh(a);
       a.model.eggMesh.visible = true;
-      g.ui.toast(a === g.local ? 'Você pegou o ovo dourado: pesado, devagar e revelando de vez em quando!' : `${a.name} pegou o ovo dourado (pesado!)`, g.role === 'monster' ? 'bad' : 'good', 3.5);
+      g.ui.toast(a === g.local ? 'Ovo dourado pesado!' : `${a.name} pegou o ovo dourado`, g.role === 'monster' ? 'bad' : 'good', 2.5);
       break;
     }
   }
