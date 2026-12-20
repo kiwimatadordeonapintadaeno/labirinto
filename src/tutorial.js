@@ -39,7 +39,7 @@ export class Tutorial {
         { text: c ? 'Arraste o joystick para andar e o outro lado da tela para olhar' : 'Ande com W A S D e olhe com o mouse', ok: () => hyp(L, this.start) > 3.5 },
         { text: c ? (settings.sprintPush ? 'Empurre o joystick até o fim para correr e toque no botão de deslizar (seta curvada) correndo' : 'Toque CORRER e, correndo, toque no botão de deslizar (seta curvada)') : 'Segure Shift para correr e, correndo, aperte C (ou Espaço) para deslizar', ok: () => L.slideT > 0 },
         { text: c ? 'Siga o marcador até um ovo e MARTELE COLETAR até pegar (segurar também vai, mais devagar)' : 'Siga o marcador até um ovo e MARTELE E até pegar (segurar também vai, mais devagar)', ok: () => !!L.egg, mark: () => this.nearestEgg() },
-        { text: 'Ovo pesado: leve até a Câmara da Rainha (siga o marcador). São 4 ovos no total', ok: () => g.eggsTaken > 0, mark: () => { const h = g.map.hall; return { x: h.x, y: h.f + 2, z: h.z, text: 'rainha' }; } },
+        { text: 'Ovo pesado: leve até a Câmara da Rainha (siga o marcador). São 7 ovos no total', ok: () => g.eggsTaken > 0, mark: () => { const h = g.map.hall; return { x: h.x, y: h.f + 2, z: h.z, text: 'rainha' }; } },
         { text: c ? 'Olhos vermelhos no escuro = monstro vindo. Ouça o coração, fuja pelas frestas violeta (só formiga passa, sempre têm saída) e se esconda nas folhas (ESCONDER)' : 'Olhos vermelhos no escuro = monstro vindo. Ouça o coração, fuja pelas frestas violeta (só formiga passa, sempre têm saída) e se esconda nas folhas (E)', ok: () => !!L.hidden, init: () => this.wakeMonster(), mark: () => this.nearestHide() },
         { text: c ? 'Uma colega caiu! Saia do esconderijo, chegue perto e MARTELE AJUDAR para levantar' : 'Uma colega caiu! Saia do esconderijo (E), chegue perto e MARTELE E para levantar', ok: () => !this.rescuee || this.rescuee.state !== 'down', init: () => this.stageRescue(), mark: () => this.rescuee && this.rescuee.state === 'down' && { x: this.rescuee.x, y: this.rescuee.y + 0.9, z: this.rescuee.z, text: 'colega caída' } },
         { text: c ? 'Se o monstro te derrubar, ele te AGARRA direto (jumpscare!) — colegas mordendo ele te soltam. Caída no chão (quando ele já carrega outra): siga as migalhas brilhantes no chão (cada vez mais juntas) até os cogumelos e MARTELE CURAR para levantar sozinha' : 'Se o monstro te derrubar, ele te AGARRA direto (jumpscare!) — colegas mordendo ele te soltam. Caída no chão (quando ele já carrega outra): siga as migalhas brilhantes no chão (cada vez mais juntas) até os cogumelos e MARTELE E para levantar sozinha', ok: () => this.t > 5 },
@@ -57,7 +57,7 @@ export class Tutorial {
         { text: c ? `Habilidades: ${g.monster.def.ability.name} e ${g.monster.def.ability2.name} (botões na tela)` : `Habilidades: Q ou clique direito (${g.monster.def.ability.name}) e R (${g.monster.def.ability2.name})`, ok: () => L.abilityReady > g.now || L.ability2Ready > g.now + 1 },
       ];
     }
-    this.steps.push({ text: g.role === 'ant' ? 'Pronto! Agora é pra valer: 4 ovos na rainha, encostem na saída liberada e a maioria (3 de 5) precisa escapar' : 'Pronto! Agora é pra valer: impeça os 4 ovos e que a maioria escape', ok: () => this.t > 4.5, last: true });
+    this.steps.push({ text: g.role === 'ant' ? 'Pronto! Agora é pra valer: 7 ovos na rainha, encostem na saída liberada e a maioria (3 de 5) precisa escapar' : 'Pronto! Agora é pra valer: impeça os 7 ovos e que a maioria escape', ok: () => this.t > 4.5, last: true });
     this.show();
   }
 

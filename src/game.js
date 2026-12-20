@@ -1,4 +1,4 @@
-// A partida: 5 formigas x 1 monstro, 4 ovos para a rainha, maioria escapada vence.
+// A partida: 5 formigas x 1 monstro, 7 ovos para a rainha, maioria escapada vence.
 // Segurar funciona e martelar acelera até 1,6× (v1.8, MASH); sem revelação global, sem x-ray de ovo,
 // sem bônus escondidos. Simulação em passo fixo de 1/60 com RNG semeado.
 //
@@ -189,7 +189,7 @@ export class Game {
     this.snap = null;          // foto do momento (jpeg) para a tela de derrota
     this.snapAt = null;
     this.eggsTaken = 0;
-    this.exitsPowered = false; // 4 ovos entregues: dá para cavar as saídas
+    this.exitsPowered = false; // 7 ovos entregues: dá para cavar as saídas
     this.collapseEnd = null;   // hora em que o formigueiro desaba
     this.collapseLen = 0;
     this.rumbleT = 0;
