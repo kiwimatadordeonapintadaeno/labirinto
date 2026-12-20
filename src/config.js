@@ -157,7 +157,7 @@ export const MONSTERS = {
     tagline: 'Comprida e cheia de patas, atropela tudo pelo túnel.',
     speed: 3.6, eye: 0.85, radius: 0.5, range: 1.9, hits: 3, atkCd: 0.6, // golpes p/ derrubar + ritmo (pedido do Mateus)
     run: { mult: 1.28, stamina: 6.5, regen: 0.6 }, trait: 'maratonista · corre muito tempo', // v1.10 vantagem/desvantagem de movimento
-    ability: { name: 'Atropelo', cd: 11, desc: 'Dispara reto atravessando até parede de terra. Quem estiver no caminho, cai.' },
+    ability: { name: 'Buraco', cd: 14, desc: 'Some no buraco, só as antenas pra fora. Quem passar colada, ela puxa.' },
     ability2: { name: 'Veneno', cd: 30, desc: 'Por 8 s, quem ela ferir fica envenenada: revelada SEM PARAR e sem cura por 20 s.' },
     passive: { name: 'Muitas patas', desc: 'Quebra portas de folha e gravetos com metade dos golpes.' },
     color: '#d0502a',
@@ -169,7 +169,7 @@ export const MONSTERS = {
     speed: 4.15, eye: 1.5, radius: 0.45, range: 1.8, hits: 5, atkCd: 0.45, // golpes p/ derrubar + ritmo (pedido do Mateus)
     run: { mult: 1.1, stamina: 2.0, regen: 0.35 }, trait: 'o mais rápido · quase sem fôlego', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Ferroada', cd: 9, desc: 'Dispara o ferrão até 7 m à frente.' },
-    ability2: { name: 'Zumbido', cd: 30, desc: 'Zumbido que INVERTE os controles de quem estiver a até 10 m por 3 s.' },
+    ability2: { name: 'Zumbido', cd: 30, desc: 'Zumbido que INVERTE os controles de quem estiver a até 10 m por 6 s.' },
     passive: { name: 'Voo', desc: 'Não gruda na seiva e não fica tonta com graveto.' },
     color: '#f0c020',
   },

@@ -2064,8 +2064,8 @@ export class Game {
       }
       m.abilityReady = this.now + cd;
     } else if (m.type === 'lacraia') {
-      m.chargeUntil = this.now + 2.2;
-      this.near(m) && this.sfx.charge();
+      m.burrowUntil = this.now + 8; m.camo = true; m.camoUntil = m.burrowUntil; // #13: emboscada no buraco, perde o Atropelo
+      this.near(m) && this.sfx.camo();
       m.abilityReady = this.now + cd;
     } else if (m.type === 'vespa') {
       this.near(m) && this.sfx.sting2();
@@ -2260,7 +2260,7 @@ export class Game {
       for (const a of this.ants) {
         if (!a.alive || a.hidden || hyp(a, m) > 10) continue;
         a.dazeUntil = this.now + 2.5;
-        a.invertUntil = this.now + 3; // assinatura vespa: controles INVERTIDOS
+        a.invertUntil = this.now + 6; // #13: zumbido inverte por 6 s dentro do raio
         a.slowUntil = this.now + 1.5;
         this.reveal(a, 2, 'zumbido da vespa');
         if (a === this.local) this.ui.toast('Zumbido! Você ficou tonta', 'bad', 2);
@@ -3097,7 +3097,12 @@ export class Game {
     for (const a of this.ants) {
       if (a.rescue > 0 && this.now - (a.rescueAt || 0) > 1.5) a.rescue = Math.max(0, a.rescue - dt * 0.1);
       if (a.heal > 0 && this.now - (a.healAt || 0) > 2) a.heal = Math.max(0, a.heal - dt * 0.05);
-      if (a.alive && this.now < a.poisonUntil) this.reveal(a, 0.6, 'veneno da lacraia', true); // assinatura lacraia: veneno revela SEM parar
+      if (a.alive && this.now < a.poisonUntil) this.reveal(a, 0.6, 'veneno da lacraia', true);
+      const mm = this.monster;
+      if (a.alive && mm.type === 'lacraia' && this.now < (mm.burrowUntil || 0) && !mm.carrying && hyp(a, mm) < 1.7 && Math.abs(a.y - mm.y) < 1.5) {
+        mm.burrowUntil = 0; if (mm.camo) this.endCamo(mm);
+        this.knockDown(a, mm); // puxou do buraco
+      }
       if (a.alive && a.heavyEgg) {
         if (this.now % 3 < dt) this.reveal(a, 1, 'ovo dourado barulhento', true);
         if (this.now >= (a.heavyNoiseAt || 0)) { a.heavyNoiseAt = this.now + 4; this.eggEvent = { t: this.now, x: a.x, y: a.y, z: a.z, noise: true }; }
