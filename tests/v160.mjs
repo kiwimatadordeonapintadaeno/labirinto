@@ -113,7 +113,7 @@ assert.ok(AUDIO_ASSETS.capture.bytes <= 160_000 && AUDIO_ASSETS.proximity.bytes 
   assert.equal(prey.state, 'carried');
   assert.equal(m.carrying, prey);
   assert.ok(!g.captureScare, 'sem jumpscare para o jogador monstro');
-  assert.ok(!sfx.calls.some(([n]) => n === 'capture'), 'v2.2.2: som de captura só pra formiga que cai, não pro monstro');
+  assert.ok(sfx.calls.some(([n]) => n === 'capture'), 'som de captura toca para o monstro');
   console.log('captura de bot pelo jogador monstro OK');
 }
 

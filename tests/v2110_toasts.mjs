@@ -21,7 +21,7 @@ for (const kept of ['Você foi revelada', 'Escotilha fechada · 20 s', '🥚 ${t
 assert.ok(!events.includes('carregue até a rainha'), 'evento sem explicar mecanica');
 const toasts = (game.match(/ui\.toast/g) || []).length;
 assert.ok(toasts <= 55, `game.js com ${toasts} toasts (era 69)`);
-assert.ok(/>v\d+\.\d+\.\d+</.test(html), 'versao no menu');
+assert.ok(html.includes('>v2.1.10<'), 'versao v2.1.10 no menu');
 assert.ok(main.includes('(?!Você\\b).*caiu!'), 'queda propria nao vira simbolo');
 assert.ok(main.includes('\\bsolto\\b'), 'filtro nao engole soltou');
 console.log('v2110_toasts ok');

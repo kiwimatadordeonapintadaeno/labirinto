@@ -13,7 +13,7 @@ import { makeAnt, makeCocoon, makeWallMound, builders, makeViewmodel, animateVie
 import {
   MON_SPRINT, monRun, MISS_CD, LUNGE_CD, LUNGE_SPEED, LUNGE_TIME, LUNGE_LIFT, LUNGE_RECOVER, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME, BREAK_CD,
   ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, ANT_COUNT, MONSTERS,
-  BURY_TIME, MAX_BURIALS, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, BURY_ANIM, VIEW,
+  BURY_TIME, MAX_BURIALS, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, VIEW,
   BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
   ITEMS, ITEM_COUNT, SAP_SLOW, SAP_TIME, SPORE_STUN, HIDES, HIDE_REACH, SEARCH_MISS_CD, LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN,
   EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, LAST_STAND_TIME, MASH, HATCH_REACH,
@@ -653,11 +653,10 @@ export class Game {
     rooms.sort((a, b) => (rooms.indexOf(a) % 3) - (rooms.indexOf(b) % 3));
     const glow = glowTexture();
     this.spots = [];
-    // v2.2.1: 3 passadas; a última aceita casulos mais próximos (6 m) pra chegar nos 18
-    for (let pass = 0; pass < 3 && this.spots.length < BURIAL_SPOTS; pass++)
+    for (let pass = 0; pass < 2 && this.spots.length < BURIAL_SPOTS; pass++)
       for (const o of rooms) {
         if (this.spots.length >= BURIAL_SPOTS) break;
-        const s = this.findWallSpot(o, R, this.spots, pass < 2 ? 9 : 6);
+        const s = this.findWallSpot(o, R);
         if (!s) continue;
         const pit = makeWallMound(false), mound = makeWallMound(true);
         const rot = Math.atan2(s.nx, s.nz);
@@ -1829,8 +1828,7 @@ export class Game {
     a.downT = 0;
     if (a === this.local) {
       this.addStory('foi derrubada', 'bad');
-      this.sfx.capture(1); // v2.2.1: o som de captura toca na hora que ela cai
-      this.jumpscare(false, true);
+      this.jumpscare();
       this.controls.stopSprint?.();
       this.ui.toast('Você caiu! Siga as migalhas', 'bad', 3.5);
     } else {
@@ -1856,11 +1854,11 @@ export class Game {
     if (a === this.local) {
       this.addStory(`agarrada ${this.monsterOf()}`, 'bad');
       this.snapAt = this.now + 0.45; // dá tempo da câmera virar pro rosto do monstro
-      // v2.2.1: som de captura só pra ela e só quando CAI (agarrão direto);
-      // pegar de novo uma que já estava caída não toca nada
-      if (direct) { this.sfx.capture(1); this.jumpscare(true); }
+      this.sfx.capture(1);
+      this.jumpscare(true);
       this.controls.stopSprint?.();
-    }
+    } else if (m === this.local) this.sfx.capture(0.9);
+    else this.soundAt(a, () => this.sfx.capture(0.95));
     if (!this.teamAlert(a, `${a.name} foi capturada! Mordam o monstro`))
       if (a !== this.local) this.ui.toast(m === this.local ? `Carregando ${a.name}. Leve até uma parede marcada.` : `${a.name} foi agarrada!`, m === this.local ? 'good' : 'bad', 3);
   }
@@ -1885,51 +1883,12 @@ export class Game {
       this.grabAnt(best, m, false);
       return;
     }
-    if (m.burying) return;
     const s = this.nearestFreeSpot(m, RESCUE_REACH + 0.6);
     if (!s) return;
-    // v2.2.1: o monstro ENFIA a formiga no casulo (BURY_ANIM s) em vez de teleportar;
-    // nesse tempo as colegas ainda podem morder pra soltar
-    m.burying = { s, t0: this.now, a: m.carrying, pushes: 0 };
-    m.yaw = yawTo(s.x - m.x, s.z - m.z);
-    s.mound.visible = true; s.pit.visible = false; s.mound.scale.setScalar(0.05);
-    m.actReady = this.now + BURY_ANIM;
-  }
-
-  // v2.2.1: animação de botar no casulo; termina enterrando de verdade
-  updateBurying(m) {
-    const b = m.burying;
-    if (!b) return;
-    const s = b.s;
-    if (m.carrying !== b.a) { // soltaram ela no meio: desfaz o casulo começado
-      m.burying = null;
-      if (!s.ant) { s.mound.visible = false; s.pit.visible = true; }
-      s.mound.scale.setScalar(1);
-      return;
-    }
-    const k = Math.min(1, (this.now - b.t0) / BURY_ANIM);
-    const e = k * k * (3 - 2 * k);
-    const mx = m.x + fwdX(m.yaw) * (m.radius + 0.15), mz = m.z + fwdZ(m.yaw) * (m.radius + 0.15), my = m.y + m.eye * 0.55;
-    const tx = s.x + s.nx * 0.35, tz = s.z + s.nz * 0.35, ty = s.y + 0.35;
-    const a = b.a;
-    a.x = mx + (tx - mx) * e; a.z = mz + (tz - mz) * e; a.y = my + (ty - my) * e;
-    s.mound.scale.setScalar(0.05 + 0.95 * Math.max(0, (k - 0.25) / 0.75));
-    // duas empurradas com a boca/garras + terra voando
-    const want = k < 0.15 ? 0 : k < 0.55 ? 1 : 2;
-    if (want > b.pushes) {
-      b.pushes = want;
-      m.atkT = 0; m.atkSide = want === 1 ? -1 : 1;
-      this.burst.emit(tx, ty, tz, 0x8a6a48, 22, 2.5, 2);
-      this.near(m) && this.sfx.thud?.();
-    }
-    if (k >= 1) {
-      m.burying = null;
-      s.mound.scale.setScalar(1);
-      this.bury(a, s);
-      m.carrying = null;
-      m.actReady = this.now + 0.6;
-      m.recoverUntil = this.now + 0.6;
-    }
+    this.bury(m.carrying, s);
+    m.carrying = null;
+    m.actReady = this.now + 0.6;
+    m.recoverUntil = this.now + 1;
   }
 
   bury(a, s) {
@@ -2135,8 +2094,8 @@ export class Game {
   // susto: a câmera vira para a cara do monstro. Na captura (v1.6.0) quem
   // grita é o som do Mateus; dura 1,5 s (1,2 s com reduzir efeitos, que
   // também corta a tremida mas mantém a virada de câmera).
-  jumpscare(capture = false, quiet = false) {
-    if (!capture && !quiet) { this.sfx.scream(); this.caption('[grito]'); }
+  jumpscare(capture = false) {
+    if (!capture) { this.sfx.scream(); this.caption('[grito]'); }
     this.scareDur = capture ? (this.reduceFx() ? 1.2 : 1.5) : 0.75;
     this.scareUntil = this.now + this.scareDur;
     this.captureScare = capture;
@@ -2436,7 +2395,7 @@ export class Game {
   // de zerar), empurrão suave para fora da parede e funil na boca da fresta.
   move(e, dx, dz) {
     const map = this.map, mon = e.kind === 'monster' && e.type !== 'lacraia'; // lacraia passa em todo buraco
-    const r = e.kind === 'monster' ? (e.type === 'lacraia' ? 0.3 : 0.46) : e.radius * 0.86; // folga: quina não pode virar parede invisível
+    const r = e.kind === 'monster' ? (e.type === 'lacraia' ? 0.22 : 0.46) : e.radius * 0.86; // folga: quina não pode virar parede invisível
     const want0 = Math.hypot(dx, dz);
     const steps = Math.min(28, Math.max(1, Math.ceil(want0 / 0.045)));
     const sx = e.x, sz = e.z;
@@ -2488,7 +2447,7 @@ export class Game {
         }
         // funil de fresta/túnel estreito: perto da parede, mistura a direção
         // desejada com o centro do vão — entrar fora do centro alinha sozinho
-        if (!mon && clear < 0.8) {
+        if ((!mon || e.type === 'lacraia') && clear < 0.8) {
           const g = gradXZ();
           if (g) {
             const k = 0.45 * (1 - Math.max(clear, 0) / 0.8);
@@ -2796,7 +2755,6 @@ export class Game {
     } else {
       const asleep = this.now < (e.sleepUntil || 0);
       sp = e.def.speed * (e.ctrl ? BOT_MONSTER_SPEED : PLAYER_MONSTER_SPEED);
-      if (e.burying) sp = 0;
       if (e.carrying) sp *= CARRY_SPEED * (e.type === 'escorpiao' ? 1 : 1 - 0.02 * Math.min(e.bites, 8));
       sp *= this.events.slow(e);
       const run = inp.sprint && (mx || mz) && !e.carrying && !e.exhausted && e.stamina > 0 && !asleep;
@@ -3164,7 +3122,6 @@ export class Game {
       a.z = m.z + fwdZ(m.yaw) * (m.radius + 0.15);
       a.y = m.y + m.eye * 0.55;
     }
-    this.updateBurying(m);
     this.firefly?.update(); // v1.9.8: luz segue a portadora (até no casulo) ou fica no chão
     // seiva grudenta
     for (const p of [...this.puddles]) {
