@@ -2692,7 +2692,7 @@ export class Game {
           else if (t && t.kind === 'pick') { if (rising) this.pickItem(e, t.target); }
           else if (t && t.kind === 'hide') { if (rising) this.enterHide(e, t.target); }
           else if (t && t.kind === 'feign') { if (rising) this.feign.start(e); }
-          else if (t && t.kind === 'egg' && !t.taken) { if (!e.ctrl && rising) this.takeEgg(t, e); else if (e.ctrl) { e.collecting = t; mx = mz = 0; } } // ovo: jogador aperta 1x e coleta (Mateus); bot canaliza
+          else if (t && t.kind === 'egg' && !t.taken) { if (rising || e.ctrl) this.takeEgg(t, e); } // ovo: um toque, player e bot igual
           else if (t && t.kind === 'bite') { this.bite(e, t.target); mx = mz = 0; } // segurar perto, cooldown BITE_CD
           else if (t && t.kind === 'ant') e.action = this.helpFor(e, t);
           else if (t && t.kind) e.action = t;

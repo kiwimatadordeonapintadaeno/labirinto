@@ -826,21 +826,38 @@ function again() {
 function reveal(role, type) {
   show('reveal');
   $('rvBody').hidden = true;
-  $('rvK').textContent = 'Sorteando quem será o monstro...';
-  // 6 participantes, "Você" uma vez só: se você é formiga, o monstro é o bot;
-  // se você é o monstro, as 5 formigas são bots.
-  const names = role === 'monster'
-    ? ['Você', ...ANT_NAMES.slice(0, 5)]
-    : ['Você', ...ANT_NAMES.slice(0, 4), MONSTERS[type].name];
-  const final = role === 'monster' ? 'Você' : MONSTERS[type].name;
+  $('rvK').textContent = '';
+  const roll = $('rvRoll');
+  roll.style.transition = 'transform .5s, font-size .5s';
+  roll.style.transform = ''; roll.style.filter = '';
+  const pulse = (cb) => { roll.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 450 }); sfx.collect?.(); setTimeout(cb, 650); };
+  // fase 1: FORMIGA x MONSTRO desacelerando
   let i = 0, t = 0;
   const spin = () => {
-    $('rvRoll').textContent = names[i++ % names.length];
-    t += 1;
-    if (t < 14) setTimeout(spin, 60 + t * 12);
+    roll.textContent = (i++ % 2) ? 'MONSTRO' : 'FORMIGA';
+    roll.style.color = roll.textContent === 'MONSTRO' ? '#ff5a4a' : '#ffd34d';
+    if (++t < 22) setTimeout(spin, 45 + t * t * 1.6);
     else {
-      $('rvRoll').textContent = final;
-      setTimeout(() => card(role, type), 500);
+      roll.textContent = role === 'monster' ? 'MONSTRO' : 'FORMIGA';
+      pulse(() => {
+        if (role !== 'monster') return card(role, type);
+        // fase 2: texto sobe, silhuetas dos monstros giram e desaceleram
+        roll.style.transform = 'translateY(-60px) scale(.7)';
+        const sil = { aranha: '🕷️', louva: '🦗', sapo: '🐸', grilo: '🦗', lacraia: '🐛', vespa: '🐝', escorpiao: '🦂', leao: '🦁' };
+        let j = 0, u = 0;
+        const spin2 = () => {
+          const k = MONSTER_KEYS[j++ % MONSTER_KEYS.length];
+          roll.textContent = sil[k] || '👹';
+          roll.style.filter = 'grayscale(1) brightness(.25)';
+          if (++u < 26) setTimeout(spin2, 45 + u * u * 1.4);
+          else {
+            roll.textContent = sil[type] || '👹';
+            roll.style.filter = ''; // ganha as cores
+            pulse(() => { roll.style.transform = ''; card(role, type); });
+          }
+        };
+        setTimeout(spin2, 550);
+      });
     }
   };
   spin();
