@@ -31,6 +31,7 @@ import { Intro } from './intro.js';
 import { CaveIn } from './cavein.js';
 import { AntLion } from './antlion.js';
 import { NoiseRings } from './noise.js';
+import { Waterfall } from './waterfall.js';
 import { LightSlots } from './lightslots.js';
 import { mergeStatic } from './batch.js';
 import { Feign } from './feign.js';
@@ -320,7 +321,8 @@ export class Game {
     this.burst = new Burst(this.scene, glowTexture());
     this.debris = new Debris(this.scene); // v1.5.0 fragmentos de folha/galho (pool, teto 120)
     this.feign = new Feign(this); // #8 fingir de morta
-    this.noiseRings = new NoiseRings(this); // #2: corrida faz barulho (só o monstro jogador vê)
+    this.noiseRings = new NoiseRings(this);
+    this.waterfall = new Waterfall(this); // #12 cachoeira abafa som // #2: corrida faz barulho (só o monstro jogador vê)
     this.antlion = new AntLion(this); // formiga-leão: funis de areia
     this.cavein = new CaveIn(this); // desabamento vivo: pedras caindo do teto
     const burstEmit = this.burst.emit.bind(this.burst);
@@ -3596,7 +3598,7 @@ export class Game {
     // distância (jogador monstro: constante baixo, sem radar grátis).
     // Parede/andar no meio abafa (lowpass). O drone de perseguição abaixa
     // conforme o loop sobe, para não virar lama sonora.
-    const proxGain = this.intro && !this.intro.done ? 0 : monsterLocal ? PROXIMITY_MONSTER_GAIN : proximityGain(hyp(v, this.monster));
+    const proxGain = (this.intro && !this.intro.done ? 0 : monsterLocal ? PROXIMITY_MONSTER_GAIN : proximityGain(hyp(v, this.monster))) * (this.waterfall?.near(v) ? 0.35 : 1); this.waterfall?.update();
     const proxMuffle = !monsterLocal && proxGain > 0 && !this.map.sees(v, this.monster) ? 1 : 0;
     this.sfx.proximity?.(proxGain, proxMuffle);
     this.sfx.chase(dt, clamp(chase * (1 - Math.min(1, proxGain / 0.62) * 0.45), 0, 1));

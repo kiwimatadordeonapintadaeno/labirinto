@@ -39,7 +39,7 @@ export class NoiseRings {
     const g = this.g, m = g.local;
     if (g.role === 'monster' && m && m.kind === 'monster') {
       for (const a of g.ants) {
-        if (!this.loud(a)) continue;
+        if (!this.loud(a) || g.waterfall?.near(a)) continue; // cachoeira abafa a corrida
         if (Math.hypot(a.x - m.x, a.z - m.z) > NOISE.RANGE || Math.abs(a.y - m.y) > 6) continue;
         if (g.now < (this.next.get(a) || 0)) continue;
         this.next.set(a, g.now + NOISE.EVERY);
