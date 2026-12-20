@@ -115,7 +115,7 @@ const ui = {
       $('specPrev').onclick = () => { const l = g.ants.filter((a) => a.inGame); if (l.length) g.spectate = l[(l.indexOf(g.spectate) - 1 + l.length) % l.length]; };
       $('specNext').onclick = () => { const l = g.ants.filter((a) => a.inGame); if (l.length) g.spectate = l[(l.indexOf(g.spectate) + 1) % l.length]; }; }
     // ovos entregues x/4 + indicador separado de ovo na mão
-    const totalEggs = Math.min(g.eggs.length, 4) || 4;
+    const totalEggs = g.eggs.length || 7;
     const escapedNow = g.ants.filter((a) => a.state === 'escaped').length;
     const carrying = !!(L && L.egg);
     const es = `${g.eggsTaken}/${totalEggs}|${g.exitsPowered ? escapedNow : ''}`;
