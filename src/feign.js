@@ -62,6 +62,7 @@ export class Feign {
   // o bot monstro acredita? (chamado na percepção do ai.js)
   fools(m, a, keep) {
     if (!a.feigning || keep) return false;
+    if (a.item === 'vagalume') return false; // v2.2.8 (#4): brilho de 6 m nao some porque deitou
     const g = this.g;
     if (g.senses(m, a) || g.now < a.revealUntil) return false;
     return Math.hypot(a.x - m.x, a.z - m.z) >= FEIGN.IGNORE;

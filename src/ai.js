@@ -680,8 +680,11 @@ export class MonsterBot {
     let best = null, bd = 1e9;
     const prev = this.target;
     for (const a of g.ants) {
-      if (!a.alive || a.hidden) continue;
+      if (!a.alive) continue;
       const d = hyp(a, m);
+      // v2.2.8 (#4): vagalume aceso vaza pelas folhas — escondida com ele e
+      // sentida a <7 m (campo aberto segue <14 m); sem vagalume, folha esconde
+      if (a.hidden && !(a.item === 'vagalume' && d < 7)) continue;
       // no escuro só enxerga perto; formiga correndo/presa/roubando ovo é sentida de longe
       const heard = (a.running && d < 8.5) || (a.collecting && d < 7) || (a.heavyEgg && d < 12);
       // v1.6.1 histerese: adquire a 9 m, mas só perde de vista a 14 m (com linha
@@ -690,7 +693,7 @@ export class MonsterBot {
       // bot voltava a patrulhar — o vai-e-vem na frente do jogador.
       const keep = a === prev && d < 14 && g.map.sees(m, a);
       if (g.feign && g.feign.fools(m, a, keep)) continue; // #8 fingindo de morta (Claude): de longe ele acredita
-      const vis = (d < 9 && g.map.sees(m, a)) || keep || (g.now < a.revealUntil && d < 14) || (a.item === 'vagalume' && d < 14) || d < 2.2 || heard || g.senses(m, a) || (d < 6 && g.map.field(a.x, a.y + 0.45, a.z) < 0.55); // v1.8.0 ouve arranhão na fresta e espera na boca; v1.9.8 a luz do vagalume denuncia a portadora a <14 m
+      const vis = (d < 9 && g.map.sees(m, a)) || keep || (g.now < a.revealUntil && d < 14) || (a.item === 'vagalume' && d < (a.hidden ? 7 : 14)) || d < 2.2 || heard || g.senses(m, a) || (d < 6 && g.map.field(a.x, a.y + 0.45, a.z) < 0.55); // v1.8.0 ouve arranhão na fresta e espera na boca; v1.9.8 a luz do vagalume denuncia a portadora a <14 m
       if (g.now < a.safeUntil - 1) continue; // depois de acertar, dá um respiro para a presa
       // entrou DE VERDADE numa passagem estreita (não só passou perto da boca):
       // perde de vista. Perto da boca, continua alvo — senão o alvo piscava.
