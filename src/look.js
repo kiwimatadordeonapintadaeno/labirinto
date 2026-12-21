@@ -124,7 +124,7 @@ export class Look {
     hemi.color.set(th ? th.hemiSky : st.hemi[0]);
     hemi.groundColor.set(th ? th.hemiGround : st.hemi[1]);
     hemi.intensity = th ? th.hemi : GAME.hemi;
-    lamp.color.set(monsterView ? 0xd8dcff : th ? th.lamp : st.lamp ? st.lamp[0] : 0xffffff);
+    lamp.color.set(monsterView ? 0xd8dcff : th && !st.fresh ? th.lamp : identLamp(st) ?? (th ? th.lamp : 0xffffff));
     lamp.intensity = th ? th.lampI : GAME.lamp;
     lamp.distance = st.lamp ? st.lamp[2] : 26;
     if (st.fresh) {
@@ -134,7 +134,7 @@ export class Look {
       hemi.color.set(st.hemi[0]);
       hemi.groundColor.set(st.hemi[1]);
       hemi.intensity = Math.max(hemi.intensity, st.hemi[2] * 0.7);
-      if (!monsterView && st.lamp) lamp.color.set(st.lamp[0]);
+      if (!monsterView && identLamp(st) != null) lamp.color.set(identLamp(st));
     }
   }
 
@@ -197,11 +197,13 @@ export class Look {
   // o chão e as paredes (cores por vértice do tema, textura de terra por cima)
   mapMesh(mesh) {
     const mp = this.st.map;
+    const gr = this.st.fresh && this.st.ground;
+    recolorGround(mesh, gr);
+    this._mapMesh = mesh;
     if (!mp) return;
     const base = mesh.userData.baseMat0 || mesh.material;
     mesh.userData.baseMat0 = base;
-    this._mapMesh = mesh;
-    const tint = new THREE.Color(this.st.fresh ? mp.tint ?? 0xffffff : this.th ? 0xffffff : GAME.mapTint);
+    const tint = new THREE.Color(gr ? 0xffffff : this.st.fresh ? mp.tint ?? 0xffffff : this.th ? 0xffffff : GAME.mapTint);
     let m;
     if (this.st.fresh && mp.type === 'toon') {
       // identidade desenhada: chão e paredes em faixas, como os bichos
@@ -290,4 +292,70 @@ export class Look {
     if (this.unsub) this.unsub();
     this.post.rt.dispose();
   }
+}
+
+// Repinta a terra do formigueiro com a paleta da identidade (cores por vértice).
+// A luz e a sombra da terra viram posições na paleta; `bands` pinta faixas por altura
+// (entalhe pintado, cerâmica...). Guarda as cores originais para o Padrão voltar.
+// cor da lanterna da identidade: a dela, ou um tom claro da paleta do chão
+export function identLamp(st) {
+  if (!st?.fresh) return null;
+  if (st.lamp) return st.lamp[0];
+  if (!st.ground) return null;
+  return new THREE.Color(st.ground.pal[st.ground.pal.length - 1]).lerp(new THREE.Color(0xffffff), 0.5).getHex();
+}
+const _lum = (r, g, b) => r * 0.299 + g * 0.587 + b * 0.114;
+function recolorGround(mesh, gr) {
+  const geo = mesh.geometry, attr = geo?.getAttribute?.('color');
+  if (!attr) return;
+  const ud = mesh.userData;
+  if (!ud.baseColor) ud.baseColor = attr.array.slice();
+  const src = ud.baseColor, dst = attr.array;
+  if (!gr) {
+    if (ud.groundId) { dst.set(src); attr.needsUpdate = true; ud.groundId = null; }
+    return;
+  }
+  const key = JSON.stringify(gr);
+  if (ud.groundId === key) return;
+  ud.groundId = key;
+  const n = src.length / 3, pos = geo.getAttribute('position').array;
+  // faixa de luminância usada (ignora os extremos)
+  const L = new Float32Array(n);
+  for (let k = 0; k < n; k++) L[k] = _lum(src[k * 3], src[k * 3 + 1], src[k * 3 + 2]);
+  const smp = [];
+  for (let k = 0; k < n; k += Math.max(1, (n / 2000) | 0)) smp.push(L[k]);
+  smp.sort((a, b) => a - b);
+  const lo = smp[(smp.length * 0.04) | 0] ?? 0, hi = Math.max(lo + 1e-3, smp[(smp.length * 0.96) | 0] ?? 1);
+  const pal = gr.pal.map((c) => new THREE.Color(c));
+  const bands = gr.bands?.map((c) => new THREE.Color(c));
+  const keep = gr.keep ?? 0.15, bandH = gr.bandH || 0.8, bandMix = gr.bandMix ?? 0.6, step = gr.step || 0;
+  const at = (t, out) => {
+    const f = t * (pal.length - 1), i = Math.min(pal.length - 2, Math.floor(f)), u = f - i;
+    out.copy(pal[i]).lerp(pal[i + 1], u);
+    return out;
+  };
+  const c = new THREE.Color();
+  for (let k = 0; k < n; k++) {
+    let t = Math.min(1, Math.max(0, (L[k] - lo) / (hi - lo)));
+    if (step) t = Math.round(t * step) / step;
+    at(t, c);
+    if (bands) {
+      const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2];
+      const w = y + Math.sin(x * 0.9) * 0.18 + Math.sin(z * 1.1 + x * 0.3) * 0.18;
+      const bi = ((Math.floor(w / bandH) % bands.length) + bands.length) % bands.length;
+      const shade = 0.35 + 0.9 * t;
+      c.r += (bands[bi].r * shade - c.r) * bandMix;
+      c.g += (bands[bi].g * shade - c.g) * bandMix;
+      c.b += (bands[bi].b * shade - c.b) * bandMix;
+    }
+    if (keep > 0 && L[k] > 1e-3) {
+      // um pouco da cor do bioma (água, raízes, fungos) continua aparecendo
+      const s = _lum(c.r, c.g, c.b) / L[k];
+      c.r += (src[k * 3] * s - c.r) * keep;
+      c.g += (src[k * 3 + 1] * s - c.g) * keep;
+      c.b += (src[k * 3 + 2] * s - c.b) * keep;
+    }
+    dst[k * 3] = c.r; dst[k * 3 + 1] = c.g; dst[k * 3 + 2] = c.b;
+  }
+  attr.needsUpdate = true;
 }

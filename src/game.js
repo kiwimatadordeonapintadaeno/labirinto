@@ -21,7 +21,7 @@ import {
   FUNGUS_REVIVE_TIME, FUNGUS_REACH, FUNGUS_COOLDOWN,
 } from './config.js';
 import { AntBot, MonsterBot } from './ai.js';
-import { Look, chosenStyle } from './look.js';
+import { Look, chosenStyle, identLamp } from './look.js';
 import { MatchEvents } from './events.js';
 import { Tutorial } from './tutorial.js';
 import { BurialTrails } from './trails.js';
@@ -3905,7 +3905,7 @@ export class Game {
         E.tsky.set(ist.hemi[0]);
         E.tgnd.set(ist.hemi[1]);
         E.themi = Math.max(E.themi, ist.hemi[2] * 0.7);
-        if (ist.lamp) E.tlamp.set(ist.lamp[0]);
+        if (identLamp(ist) != null) E.tlamp.set(identLamp(ist));
       }
       if (A !== E.th) {
         const first = !E.th;
