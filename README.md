@@ -2,7 +2,7 @@
 
 **Jogar agora:** https://kiwimatadordeonapintadaeno.github.io/labirinto/
 
-Terror assimétrico em primeira pessoa dentro de um formigueiro. **5 formigas** tentam salvar **4 ovos** para a rainha e fugir para a superfície; **1 monstro** (aranha, louva-a-deus, sapo, grilo, lacraia, vespa ou escorpião) caça todas elas, derruba, carrega e **enterra na parede**. As formigas vencem se a **maioria (3 de 5) escapar**; o monstro vence capturando todas. **Última formiga:** se sobra só uma viva e as outras foram eliminadas, a partida não acaba — aparece um timer de **5:00** no alto da tela; se o monstro não pegar ela até zerar (ou ela fugir pela escotilha), o monstro perde. (Regra pedida pelo dono do jogo — não remover; teste em `tests/laststand.mjs`.)
+Terror assimétrico em primeira pessoa dentro de um formigueiro. **5 formigas** tentam salvar **7 ovos** para a rainha e fugir para a superfície; **1 monstro** (aranha, louva-a-deus, sapo, grilo, lacraia, vespa ou escorpião) caça todas elas, derruba, carrega e **enterra na parede**. As formigas vencem se a **maioria (3 de 5) escapar**; o monstro vence capturando todas. **Última formiga:** se sobra só uma viva e as outras foram eliminadas, a partida não acaba — aparece um timer de **5:00** no alto da tela; se o monstro não pegar ela até zerar (ou ela fugir pela escotilha), o monstro perde. (Regra pedida pelo dono do jogo — não remover; teste em `tests/laststand.mjs`.)
 
 Roda no navegador, no PC ou no celular, sem instalar nada. Hoje as partidas são **contra bots** — o online com amigos ainda não está disponível (ver “Multiplayer online” abaixo). Feito com [three.js](https://threejs.org/) carregado de CDN.
 
@@ -16,7 +16,7 @@ O formigueiro tem **3 andares** ligados por rampas, túneis com laços de perseg
 
 **Formigas**
 - Mire num ovo e **segure** para coletar (5,5 s sozinha). O ovo é pesado: você anda mais devagar até entregá-lo à **rainha**. Se cair, o ovo fica no chão.
-- Com os **4 ovos** entregues, as saídas liberam: **segure** para cavar o tampão (8 s). Quando a primeira abre, há aviso e depois o formigueiro desaba em **75 s** — maioria escapada vence, ninguém precisa esperar a última.
+- Com os **7 ovos** entregues, as saídas liberam: **segure** para cavar o tampão (8 s). Quando a primeira abre, há aviso e depois o formigueiro desaba em **75 s** — maioria escapada vence, ninguém precisa esperar a última.
 - A **escotilha** abre para a última formiga; o monstro pode fechá-la, mas ela **reabre sozinha em 20 s**.
 - Um golpe fere; o segundo **agarra direto** (v1.6.0): nada de cair e esperar — a câmera vira para a cara do monstro num **jumpscare de ~1,5 s com o som de captura** e ele já sai te levando para enterrar. Só cai no chão quem é derrubada enquanto ele já carrega outra; caída, você rasteja: uma colega **segura** perto de você para levantar (3 s) **ou** você segue a **trilha de migalhas de cogumelo** no chão (poucas no começo, cada vez mais juntas perto do tufo, pelo caminho transitável) e **segura nos cogumelos por 7 s para levantar sozinha** — ferida, fôlego cheio e escudo pós-resgate, fazendo barulho que revela de perto; o tufo usado descansa 40 s. Ferida, colega cura segurando (6 s); sozinha, fungos brilhantes curam em 35 s fazendo barulho. **Se todas as formigas restantes caírem ao mesmo tempo, a partida encerra na hora** (ninguém de pé para resgatar).
 - Carregada pelo monstro, você **não se solta sozinha**: colegas **seguram E perto dele para morder** (8 mordidas, 11 contra o sapo). Enterrada, as outras têm **30 s** para desenterrar segurando; na 3ª vez, eliminação imediata. Quem é desenterrada ganha escudo curto (4 s).
@@ -98,7 +98,7 @@ node --loader ./tests/loader.mjs tests/v198_firefly.mjs  # vagalume: um por part
 
 | Arquivo | O quê |
 |---|---|
-| `src/config.js` | Números de balanceamento (5×1, 4 ovos, tempos, monstros) |
+| `src/config.js` | Números de balanceamento (5×1, 7 ovos, tempos, monstros) |
 | `src/game.js` | Regras da partida em passo fixo 1/60 com RNG semeado; render separado |
 | `src/map.js` | Geração determinística por seed: 3 andares, laços, câmaras, colisão, A* |
 | `src/ai.js` | Bots com percepção/memória limitadas e teto de objetivo |

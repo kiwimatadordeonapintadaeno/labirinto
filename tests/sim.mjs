@@ -28,6 +28,6 @@ for (const [role,type,secs] of [['ant','aranha',150],['monster','sapo',60]]) {
   const t0 = Date.now();
   for (let i=0;i<secs*60 && !g.over;i++) g.update(1/60);
   console.log(role, 'sim', g.now.toFixed(0)+'s', 'eggsTaken', g.eggsTaken, 'states', g.ants.map(a=>a.state).join(','), 'over', g.over, 'wall', ((Date.now()-t0)/1000).toFixed(1)+'s');
-  if (role==='ant' && g.eggsTaken>=4) { console.log('FAIL: bots completaram objetivo sozinhos'); process.exit(1); }
+  if (role==='ant' && g.eggsTaken>=7) { console.log('FAIL: bots completaram objetivo sozinhos'); process.exit(1); }
 }
 console.log('sim OK');

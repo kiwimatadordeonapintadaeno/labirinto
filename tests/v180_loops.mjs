@@ -114,6 +114,6 @@ assert.ok(inpM.attack, 'monstro bot quebra o torrão sem presa perto');
 
 // ---- sim curta: ninguém trava, bots não completam sozinhos ----
 for (let i = 0; i < 90 * 60 && !g2.over; i++) g2.update(1 / 60);
-assert.ok(g2.eggsTaken < 4, `bots não completam sozinhos (${g2.eggsTaken} ovos)`);
+assert.ok(g2.eggsTaken < 7, `bots não completam sozinhos (${g2.eggsTaken} ovos)`);
 console.log(`sim 90s: ovos ${g2.eggsTaken} estados ${g2.ants.map((a) => a.state).join(',')} eventos v180 ${g2.v180Events.length}`);
 console.log('v180 OK');

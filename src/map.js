@@ -136,7 +136,7 @@ export class AntMap {
     const roomCount = [5, 6, 5], juncCount = [6, 6, 5];
     for (let L = 0; L < 3; L++) {
       for (let t = 0, n = 0; n < roomCount[L] && t < 3000; t++) {
-        const r = 3.8 + R() * 2.2, h = 2.9 + R() * 0.9;
+        const r = 3.4 + R() * 1.6, h = 2.9 + R() * 0.9; // v2.3.1: maior que v2.2.x (3,1-4,8) sem matar verticais/frestas
         const x = R() * SIZE, z = R() * SIZE;
         if (!inBounds(x, z, r) || !awayHall(x, z, r, L)) continue;
         if (rooms.some((o) => o.level === L && Math.hypot(o.x - x, o.z - z) < o.r + r + 4.5)) continue;
@@ -360,11 +360,19 @@ export class AntMap {
     // bolsões de grade sem saída (pontas de geometria) ganham ligação de volta
     this.closePocketLoops(R);
 
+    // becos de geometria antes das frestas: selar depois invalidava
+    // fresta/vertical pronta e a cota caia sem reposicao (v2.3.1)
+    this.cleanupDeadEnds(R);
     // atalhos estreitos onde só formiga cabe (+ verticais só-de-formiga)
     this.makeShortcuts(R);
     this.repairRampFloors();
-    // regra "sem beco" no mapa final, já com frestas/verticais
-    this.cleanupDeadEnds(R);
+    // regra "sem beco" no mapa final: so poda de navegacao, sem selar
+    // geometria nem remover passagem validada. repairRampFloors e a poda
+    // podem desligar boca de fresta/vertical: revalidar forja os elos.
+    this.cleanupDeadEnds(R, true);
+    for (const sc of this.shortcuts || []) this.validateShortcut(sc);
+    this.cleanupDeadEnds(R, true);
+    for (const sc of this.shortcuts || []) this.validateShortcut(sc);
     // ninguém pode nascer longe de tudo
     this.reach = this.flood(this.nearestNode(this.spawnRoom.x, this.spawnRoom.f, this.spawnRoom.z, 'mon'), true);
     this.makeSpawnPoints(R);
@@ -663,7 +671,8 @@ export class AntMap {
   // fechamento final de becos depois das frestas/verticais: bolsão pequeno
   // de geometria é selado (deixa de ser espaço), ramo grande ganha ligação
   // de volta. Revalida as passagens estreitas após cada rodada.
-  cleanupDeadEnds(R) {
+  cleanupDeadEnds(R, pruneOnly = false) {
+    const sealedEver = new Set();
     for (let round = 0; round < 24; round++) { // v1.8.0: mais bolsões (pilares) p/ selar
       const rep = this.deadEndReport();
       const clusters = [
@@ -671,20 +680,28 @@ export class AntMap {
         ...rep.ant.map((c) => ({ c, monster: false })),
       ];
       if (!clusters.length) break;
+      // bolsao pequeno: poda os nos da navegacao (alcova de grade, nao e
+      // caminho), mas so depois da geometria: finalize+buildNav ressuscita
+      // no podado. Ramo grande (>=6) ganha ligacao de volta.
+      const geometry = pruneOnly ? [] : clusters.filter(({ c }) => c.length >= 6 || !c.some((n) => !n.chain));
+      if (!geometry.length) {
+        const prune = new Set(clusters.flatMap(({ c }) => c.filter((n) => !n.chain).map((n) => n.i)));
+        if (!prune.size) break;
+        this.pruneNodes(prune);
+        continue;
+      }
       const sealed = new Set();
-      const scPts = [...(this.shortcuts || []).flatMap((sc) => sc.pts.filter((_, i) => i % 2 === 0)), ...(this.ramps || []).flatMap((r) => r.pts.filter((_, i) => i % 2 === 0))];
       const prune = new Set();
-      for (const { c, monster } of clusters) {
-        // bolsão colado numa fresta/vertical: selar quebraria a passagem;
-        // poda os nós da navegação (alcova de grade, não é caminho)
-        if (c.length < 6 && c.some((n) => scPts.some((p) => Math.abs(p.f - n.y) < 1.4 && (p.x - n.x) ** 2 + (p.z - n.z) ** 2 < 2.6))) {
-          for (const n of c) if (!n.chain) prune.add(n.i);
-          continue;
-        }
+      for (const { c, monster } of geometry) {
         const tip = c[c.length - 1];
         const key = Math.round(tip.x) + ':' + Math.round(tip.y) + ':' + Math.round(tip.z);
         if (sealed.has(key)) continue;
-        sealed.add(key);
+        // selo nao fechou o bolsao (no de grade sobrevive): poda a alcova
+        if (sealedEver.has(key) && c.length < 6 && c.some((n) => !n.chain)) {
+          for (const n of c) if (!n.chain) prune.add(n.i);
+          continue;
+        }
+        sealed.add(key); sealedEver.add(key);
         if (c.length >= 6) {
           // ramo de verdade: liga a ponta de volta ao núcleo
           const pred = monster ? (n) => (n.sz ?? 0) >= 3 && !n.narrow : (n) => n.ant;
@@ -1008,7 +1025,7 @@ export class AntMap {
           if (ddx > 24 || ddx < -24 || ddz > 24 || ddz < -24) continue; // exotico: cruza metade do mapa
           const dxz = Math.sqrt(ddx * ddx + ddz * ddz);
           if (dxz < 4.5 || dxz > 24) continue;
-          pairs.push({ a, b, dxz, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }, score: R() + (a._anchor || b._anchor ? 0.4 : 0) - (dxz > 14 ? 0.55 : 0) });
+          pairs.push({ a, b, dxz, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }, score: R() + (a._anchor || b._anchor ? 0.4 : 0) - (dxz > 14 ? 0.2 : 0) });
         }
       pairs.sort((p, q) => q.score - p.score);
       return { pairs, at: 0 };
@@ -1030,7 +1047,7 @@ export class AntMap {
         if (nearRamp(a) || nearRamp(b)) continue;
         // tem que furar rocha de verdade (senão é só duplicar o túnel aberto)
         let solid = 0;
-        const solidWant = relax ? 7 : 8;
+        const solidWant = dxz > 14 ? 10 : relax ? 7 : 8; // exotica longa tem que furar rocha de verdade
         for (let k = 1; k < 20 && solid + (20 - k) >= solidWant; k++) {
           const u = k / 20;
           if (this.field(a.x + (b.x - a.x) * u, a.y + 0.5 + (b.y - a.y) * u, a.z + (b.z - a.z) * u) < -0.4) solid++;
@@ -1091,7 +1108,7 @@ export class AntMap {
       const pairs = [];
       for (const a of vertPoints[L]) for (const b of vertPoints[L + 1]) {
         const dxz = Math.hypot(a.x - b.x, a.z - b.z);
-        if (dxz < 6.2 || dxz > 13) continue;
+        if (dxz < 5.8 || dxz > 14) continue;
         pairs.push({ a, b, dxz, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }, score: R() * 2 - Math.abs(dxz - 9) * 0.12 });
       }
       pairs.sort((p, q) => q.score - p.score);
@@ -1099,7 +1116,7 @@ export class AntMap {
     });
     const tryAddVertical = (L, relax = false) => {
       const list = vertLists[L];
-      for (let scanned = 0; list.at < list.pairs.length && scanned < 1600; scanned++) {
+      for (let scanned = 0; list.at < list.pairs.length && scanned < 2600; scanned++) {
         const { a, b, dxz, mid } = list.pairs[list.at++];
         stats.attempts++;
         if (this.shortcuts.some((s) => Math.hypot(s.x - mid.x, s.z - mid.z) < (relax ? 4 : 6.5) && Math.abs(s.y - mid.y) < 4)) continue;
@@ -1128,7 +1145,7 @@ export class AntMap {
           if (v < -0.4) solid++;
           if (v > 0.3) open++;
         }
-        if (solid < 3 || open > 2) continue;
+        if (solid < (relax ? 2 : 3) || open > (relax ? 4 : 2)) continue;
         if (pts.some((p, i) => i > 2 && i < pts.length - 3 && this.field(p.x, p.f - 0.4, p.z) > 0.45)) continue;
         this.carvePath(this.narrowBase, pts);
         const ea = { x: a.x, y: a.y, z: a.z }, eb = { x: b.x, y: b.y, z: b.z };
@@ -1160,7 +1177,7 @@ export class AntMap {
             const q0 = pts[pts.length - 1], q1 = pts[Math.max(0, pts.length - 3)];
             pts.unshift({ x: p0.x - (p1.x - p0.x) * 0.6, z: p0.z - (p1.z - p0.z) * 0.6, f: p0.f, r: p0.r });
             pts.push({ x: q0.x - (q1.x - q0.x) * 0.6, z: q0.z - (q1.z - q0.z) * 0.6, f: q0.f, r: q0.r });
-            for (const p of pts) p.r = Math.min(p.r + 0.02, sc.crack ? (p.r <= 0.57 ? 0.569 : 0.87) : 0.98);
+            pts.forEach((p, i) => { if (i < 4 || i > pts.length - 5) p.r = Math.min(p.r + 0.02, sc.crack ? (p.r <= 0.57 ? 0.569 : 0.87) : 0.98); });
             this.carvePath(this.narrowBase, pts);
             stats.repaired++;
           }
@@ -1188,14 +1205,14 @@ export class AntMap {
     settle();
     // remoção na validação ou andar pobre: completa onde der e revalida
     const levelCount = (L) => this.shortcuts.filter((s) => s.crack && !s.vertical && s.level === L).length;
-    for (let guard = 0; guard < 6 && (crackCount() < 13 || [0, 1, 2].some((L) => levelCount(L) < 4) || [0, 1].some((L) => vertCount(L) < 3)); guard++) {
+    for (let guard = 0; guard < 7 && (crackCount() < 13 || [0, 1, 2].some((L) => levelCount(L) < 4) || [0, 1].some((L) => vertCount(L) < 3)); guard++) {
       let progress = false;
+      for (const L of [0, 1]) while (vertCount(L) < 3 && tryAddVertical(L, true)) progress = true;
       const perLevel = [0, 1, 2].map(levelCount);
       for (const L of [0, 1, 2].sort((u, v) => perLevel[u] - perLevel[v])) {
         if (crackCount() >= 13 && levelCount(L) >= 4) continue;
         if (tryAdd(L, true, true)) progress = true;
       }
-      for (const L of [0, 1]) if (vertCount(L) < 4 && tryAddVertical(L, true)) progress = true;
       if (!progress) break;
       settle();
     }
@@ -1239,7 +1256,13 @@ export class AntMap {
         this.cols[n.cz * SIZE + n.cx].push(n);
         sc.chain.push(n.i);
       }
-      for (let i = 0; i + 1 < sc.chain.length; i++) link(this.nodes[sc.chain[i]], this.nodes[sc.chain[i + 1]]);
+      // sequencia da passagem escavada: elo direto (stepOk falhava no trecho
+      // ingreme da vertical e a cadeia quebrava no meio)
+      for (let i = 0; i + 1 < sc.chain.length; i++) {
+        const u = this.nodes[sc.chain[i]], v = this.nodes[sc.chain[i + 1]];
+        if (!u.nb.includes(v.i)) u.nb.push(v.i);
+        if (!v.nb.includes(u.i)) v.nb.push(u.i);
+      }
       // liga nos nós normais perto das bocas e de cruzamentos com túnel aberto
       sc.chain.forEach((ni, idx) => {
         const n = this.nodes[ni], p = pts[idx];
@@ -1333,6 +1356,17 @@ export class AntMap {
         total++;
         if (!this.walkable(p.x, f, p.z, MON_R, true, 1, 1)) { blocked++; bestRun = Math.max(bestRun, ++run); }
         else run = 0;
+      }
+      const mp = pts[Math.floor(pts.length / 2)];
+      const mf = this.floorNear(mp.x, mp.z, mp.f + 0.35, 0.7, 1.0) ?? mp.f;
+      // meio exato barrado: fresta que cruza area aberta no meio nao e esconderijo
+      if (this.walkable(mp.x, mf, mp.z, MON_R, true, 1, 1)) return fail('gate');
+      // nem tunel aberto colado no meio: monstro chegaria ao meio pelo cruzamento
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        const X = Math.floor(mp.x) + dx, Z = Math.floor(mp.z) + dz;
+        if (X < 0 || Z < 0 || X >= SIZE || Z >= SIZE) continue;
+        for (const n of this.cols[Z * SIZE + X])
+          if (!n.chain && n.mon && Math.abs(n.y - mf) < 1.5 && Math.hypot(n.x - mp.x, n.z - mp.z) < 1.3) return fail('gate');
       }
       if (blocked < 3 || blocked < total * 0.5 || bestRun < 3) return fail('gate');
     }

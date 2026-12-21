@@ -53,10 +53,13 @@ assert.equal(ANT.hp, 4);
   const keys = Object.keys(MONSTERS);
   for (const k of keys) { assert.ok(MONSTERS[k].trait, k + ' tem traço'); assert.ok(sprint(k) < ANT.sprint, k + ' correndo não passa a formiga correndo'); }
   const st = keys.map((k) => monRun(MONSTERS[k]).stamina);
-  assert.ok(Math.max(...st) / Math.min(...st) >= 3, 'fôlegos bem diferentes');
+  // v2.3.0 (ordem do Mateus): andando, nenhum monstro passa a formiga (3,4);
+  // correndo pode, mas folego de corrida no maximo 2,5 s
+  for (const k of keys) assert.ok(MONSTERS[k].speed <= 3.4, k + ' andando nao passa a formiga');
+  assert.ok(Math.max(...st) <= 2.5, 'folego de corrida <= 2,5 s');
   assert.ok(MONSTERS.vespa.speed > MONSTERS.escorpiao.speed + 0.5, 'vespa bem mais rápida que escorpião');
   const g = mk('monster', 'lacraia');
-  assert.equal(g.monster.stamina, 6.5, 'lacraia nasce com fôlego dela');
+  assert.equal(g.monster.stamina, 2.5, 'lacraia nasce com fôlego dela (teto 2,5)');
   console.log('  corrida:', keys.map((k) => `${k} ${sprint(k).toFixed(2)}/${monRun(MONSTERS[k]).stamina}s`).join(' · '));
 }
 // v2.0.6: escudo gasta a emboscada do louva (camoStrike nao fica guardado)
