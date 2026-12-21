@@ -725,8 +725,11 @@ export class AntMap {
       const invalid = (this.shortcuts || []).filter((sc) => !this.validateShortcut(sc));
       if (invalid.length) {
         for (const sc of invalid) {
-          const pts = sc.pts, i0 = Math.floor(pts.length * 0.38), i1 = Math.ceil(pts.length * 0.62);
-          this.solids.push({ ax: pts[i0].x, ay: pts[i0].f + 0.35, az: pts[i0].z, bx: pts[i1].x, by: pts[i1].f + 0.35, bz: pts[i1].z, r: 0.85, kind: 'seal' });
+          // sela a fresta INTEIRA: selar so o meio deixava as duas bocas
+          // como alcova/buraco fechado na parede (print do Mateus)
+          for (let i = 0; i < sc.pts.length - 1; i += 3) { const a = sc.pts[i], b = sc.pts[Math.min(i + 3, sc.pts.length - 1)];
+            this.solids.push({ ax: a.x, ay: a.f + 0.35, az: a.z, bx: b.x, by: b.f + 0.35, bz: b.z, r: 0.62, kind: 'seal' }); }
+          (this.sealedShortcuts ||= []).push(sc.pts);
         }
         this.shortcuts = this.shortcuts.filter((sc) => !invalid.includes(sc));
         this.finalize();
@@ -1185,8 +1188,9 @@ export class AntMap {
         }
         if (doomed.length) {
           for (const sc of doomed) {
-            const pts = sc.pts, i0 = Math.floor(pts.length * 0.38), i1 = Math.ceil(pts.length * 0.62);
-            this.solids.push({ ax: pts[i0].x, ay: pts[i0].f + 0.35, az: pts[i0].z, bx: pts[i1].x, by: pts[i1].f + 0.35, bz: pts[i1].z, r: 0.85, kind: 'seal' });
+            for (let i = 0; i < sc.pts.length - 1; i += 3) { const a = sc.pts[i], b = sc.pts[Math.min(i + 3, sc.pts.length - 1)];
+              this.solids.push({ ax: a.x, ay: a.f + 0.35, az: a.z, bx: b.x, by: b.f + 0.35, bz: b.z, r: 0.62, kind: 'seal' }); }
+            (this.sealedShortcuts ||= []).push(sc.pts);
             stats.removed++;
           }
           this.shortcuts = this.shortcuts.filter((sc) => !doomed.includes(sc));
