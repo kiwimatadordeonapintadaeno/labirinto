@@ -440,6 +440,7 @@ const ui = {
     clearTimeout(this.stunT);
     this.stunT = setTimeout(() => { d.hidden = true; }, secs * 1000 + 200);
   },
+  fadeBlack(sec = 2.2) { const d = document.createElement('div'); d.style.cssText = `position:fixed;inset:0;background:#000;opacity:0;transition:opacity ${sec}s;z-index:99;pointer-events:none`; document.body.appendChild(d); requestAnimationFrame(() => d.style.opacity = '1'); },
   toast(msg, type = '', dur = 2.8) {
     // Mateus: texto demais. Confirmacao da propria acao some pra sempre;
     // evento de colega vira simbolo. No maximo 1 aviso por vez.

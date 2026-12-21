@@ -1213,8 +1213,8 @@ export class AntMap {
       }
     }
     settle();
-    if (!this.shortcuts.some((s) => s.exotic)) {
-      for (const L of [0, 2, 1]) { pairLists[L].at = 0; if (tryAdd(L, true, true, 16)) break; }
+    for (let guard = 0; guard < 4 && this.shortcuts.filter((s) => s.exotic).length < 3; guard++) {
+      for (const L of [0, 2, 1]) { pairLists[L].at = 0; tryAdd(L, true, true, 16); }
       settle();
     }
     const exoAlive = this.shortcuts.filter((s) => s.exotic);

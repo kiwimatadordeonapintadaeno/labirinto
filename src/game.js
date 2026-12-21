@@ -1,4 +1,4 @@
-// A partida: 5 formigas x 1 monstro, 7 ovos para a rainha, maioria escapada vence.
+// A partida: 5 formigas x 1 monstro, 7 ovos para a rainha, todas escapam ou morrem.
 // Segurar funciona e martelar acelera até 1,6× (v1.8, MASH); sem revelação global, sem x-ray de ovo,
 // sem bônus escondidos. Simulação em passo fixo de 1/60 com RNG semeado.
 //
@@ -663,7 +663,7 @@ export class Game {
     this.burst.emit(e.x, e.y + 0.6, e.z, 0xffd34d, 60, 3, 5);
     if (this.eggsTaken >= this.eggs.length) {
       this.powerExits();
-      this.juice.banner(this.role === 'ant' ? 'SAÍDAS LIBERADAS!' : 'ELAS VÃO FUGIR!', settings.colorblind ? '#ff8c1a' : this.role === 'ant' ? '#58ffc8' : '#ff5a4a', 'encostou na saída, fugiu; maioria escapada vence');
+      this.juice.banner(this.role === 'ant' ? 'SAÍDAS LIBERADAS!' : 'ELAS VÃO FUGIR!', settings.colorblind ? '#ff8c1a' : this.role === 'ant' ? '#58ffc8' : '#ff5a4a', 'encostou na saída, fugiu; todas escapam ou morrem');
     }
   }
 
@@ -1579,7 +1579,14 @@ export class Game {
       this.sfx.rumble(0.25 + 0.4 * (1 - left2 / this.collapseLen));
     }
     if (left2 > 0) return;
-    // desabou: quem ainda está lá dentro fica soterrada
+    // desabou: chuva de pedra na cabeca do player, tela apaga ate preto
+    if (!this.collapseFxDone) {
+      this.collapseFxDone = true;
+      for (let i = 0; i < 40; i++) this.cavein.update(0.05, 1);
+      this.ui.fadeBlack?.(2.2);
+      this.sfx.rumble(1);
+    }
+    // quem ainda está lá dentro fica soterrada
     const m = this.monster;
     for (const a of this.ants) {
       if (!a.inGame) continue;
@@ -3256,7 +3263,7 @@ export class Game {
         this.caption('[última formiga: 5 minutos para sobreviver]');
       }
     }
-    // fim sem travar: maioria escapada, ninguém mais pode ser salvo, ou a última sobreviveu ao timer
+    // fim sem travar: todas resolvidas, ninguém mais pode ser salvo, ou a última sobreviveu ao timer
     if (!this.over) {
       const eg = this.escapeGoal();
       const ls = this.lastStand;
@@ -3272,7 +3279,7 @@ export class Game {
         this.ui.endFx?.(won ? 'win' : 'lose');
         const antsWin = eg.escaped >= eg.need || survived;
         const allFallen = allDown && this.ants.filter((a) => a.inGame).every((a) => a.state === 'down');
-        this.juice.banner(eg.escaped >= eg.need ? 'MAIORIA ESCAPOU!' : survived ? 'A ÚLTIMA SOBREVIVEU!' : allFallen ? 'TODAS AS FORMIGAS CAÍRAM' : allDown ? 'NINGUÉM DE PÉ PARA RESGATAR' : 'O PREDADOR VENCEU', settings.colorblind ? '#2a7fff' : antsWin ? '#58ffc8' : '#ff5a4a', this.lastStandWon ? 'o monstro não pegou a última formiga a tempo' : `${eg.escaped} escaparam · ${eg.caught} capturadas`);
+        this.juice.banner(eg.escaped >= eg.need ? 'TODAS ESCAPARAM!' : survived ? 'A ÚLTIMA SOBREVIVEU!' : allFallen ? 'TODAS AS FORMIGAS CAÍRAM' : allDown ? 'NINGUÉM DE PÉ PARA RESGATAR' : 'O PREDADOR VENCEU', settings.colorblind ? '#2a7fff' : antsWin ? '#58ffc8' : '#ff5a4a', this.lastStandWon ? 'o monstro não pegou a última formiga a tempo' : `${eg.escaped} escaparam · ${eg.caught} capturadas`);
         setTimeout(() => this.onEnd(this.results()), 2200);
       }
     }
@@ -3333,14 +3340,14 @@ export class Game {
       if (a.model) { a.model.root.visible = false; a.model.root.rotation.x = 0; }
       this.pts(a, 'sob', 1000, 'ESCAPOU!');
       const eg = this.escapeGoal();
-      this.ui.toast(a === this.local ? `Você escapou! (${eg.escaped}/${eg.need} para a maioria)` : `${a.name} escapou! (${eg.escaped}/${eg.need})`, this.role === 'ant' ? 'good' : 'bad', 3.5);
+      this.ui.toast(a === this.local ? `Você escapou! (${eg.escaped}/${eg.need})` : `${a.name} escapou! (${eg.escaped}/${eg.need})`, this.role === 'ant' ? 'good' : 'bad', 3.5);
     }
   }
 
   escapeGoal() {
     const escaped = this.ants.filter((a) => a.state === 'escaped').length;
     const caught = this.ants.filter((a) => a.state === 'caught').length;
-    const need = Math.floor(this.ants.length / 2) + 1;
+    const need = this.ants.length; // todas escapam ou morrem (Mateus)
     return { escaped, caught, need, alive: this.ants.filter((a) => a.inGame).length };
   }
 
