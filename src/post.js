@@ -6,6 +6,7 @@ export const POST_DEFAULTS = {
   exposure: 1.15, contrast: 1, bright: 0, sat: 1, mode: 0, poster: 0, pixel: 1,
   edge: 0, edgeColor: 0x000000, edgeDepth: 0.06, edgeTint: 0, halftone: 0, hatch: 0,
   paper: 0, grain: 0, vignette: 0.55, scan: 0, bloom: 0, aberr: 0, wobble: 0, scratch: 0, tint: 0xffffff, keepRed: 0, cocoon: 0,
+  duoA: 0x000000, duoB: 0xffffff, // mode 4: duas cores (sombra -> luz)
 };
 
 const frag = /* glsl */ `
@@ -15,7 +16,7 @@ uniform vec2 res;
 uniform float near, far, time;
 uniform float exposure, contrast, bright, sat, poster, pixel, edge, edgeDepth, edgeTint, halftone, hatch, paper, grain, vignette, scan, bloom, aberr, wobble, scratch, keepRed, cocoon;
 uniform int mode;
-uniform vec3 edgeColor, tint;
+uniform vec3 edgeColor, tint, duoA, duoB;
 varying vec2 vUv;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -64,6 +65,7 @@ void main() {
   l = lum(c);
   if (mode == 1) c = vec3(l);
   else if (mode == 2) c = vec3(l * 1.07, l * 0.86, l * 0.62) + vec3(0.06, 0.03, 0.0);
+  else if (mode == 4) c = mix(duoA, duoB, l);
   else if (mode == 3) {
     // térmico: azul frio -> roxo -> vermelho -> amarelo -> branco
     float t = clamp(l * 1.2, 0.0, 1.0);
@@ -158,7 +160,7 @@ export class Post {
       tColor: { value: this.rt.texture }, tDepth: { value: this.rt.depthTexture }, res: { value: new THREE.Vector2(w, h) },
       near: { value: 0.05 }, far: { value: 90 }, time: { value: 0 },
     };
-    for (const [k, v] of Object.entries(POST_DEFAULTS)) this.uniforms[k] = { value: k === 'edgeColor' || k === 'tint' ? new THREE.Color(v) : v };
+    for (const [k, v] of Object.entries(POST_DEFAULTS)) this.uniforms[k] = { value: k === 'edgeColor' || k === 'tint' || k === 'duoA' || k === 'duoB' ? new THREE.Color(v) : v };
     this.mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -204,7 +206,7 @@ export class Post {
     const all = { ...POST_DEFAULTS, ...p };
     for (const [k, v] of Object.entries(all)) {
       if (!this.uniforms[k]) continue;
-      if (k === 'edgeColor' || k === 'tint') this.uniforms[k].value.set(v);
+      if (k === 'edgeColor' || k === 'tint' || k === 'duoA' || k === 'duoB') this.uniforms[k].value.set(v);
       else this.uniforms[k].value = v;
     }
   }

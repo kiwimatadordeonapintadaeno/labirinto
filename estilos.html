@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Formigueiro · Estilos visuais</title>
+<title>Formigueiro · Identidades visuais</title>
 <meta name="theme-color" content="#0b0604">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,6 +23,7 @@ main{max-width:1400px;margin:0 auto;padding:12px 18px 40px;display:grid;grid-tem
 .card b{font-size:21px;font-weight:700}
 .card b span{color:var(--egg);margin-right:6px}
 .card p{margin:2px 0 0;color:var(--dim);font-size:16px}
+h2{grid-column:1/-1;font-family:Eater,serif;font-weight:400;color:var(--egg);font-size:clamp(24px,4vw,34px);margin:18px 0 0}
 #big{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;place-items:center;cursor:zoom-out;padding:12px;z-index:5}
 #big.on{display:grid}
 #big img{max-width:100%;max-height:calc(100vh - 70px)}
@@ -34,8 +35,8 @@ body.solo header,body.solo main{display:none}
 </head>
 <body>
 <header>
-  <h1>Estilos visuais</h1>
-  <p>Os mesmos bonecos, na mesma pose, no salão da rainha, desenhados ao vivo pelo motor do jogo em cada estilo. O padrão do jogo agora é o <b>Terror limpo</b>: escuro, nítido, sem pixelização — o visual de PS1 virou a qualidade <b>retro</b> nas configurações (300 linhas, scanline e granulado), e as qualidades baixa/média/alta só mudam resolução e efeitos. Toque numa imagem para ver grande.</p>
+  <h1>Identidades visuais</h1>
+  <p>Os mesmos bichos, na mesma pose, desenhados ao vivo pelo motor do jogo. As <b>23 novas</b> mudam a anatomia: forma das peças, pernas, corpo, peças a mais e olhos. Toque numa imagem para ver grande.</p>
   <div id="prog">Gerando as imagens...</div>
 </header>
 <main id="grid"></main>
@@ -61,22 +62,30 @@ if (qs.has('s')) {
 } else {
   const grid = document.getElementById('grid'), big = document.getElementById('big');
   const done = [];
-  for (let i = 0; i < STYLES.length; i++) {
+  const fresh = STYLES.map((s, i) => i).filter((i) => STYLES[i].fresh);
+  const old = STYLES.map((s, i) => i).filter((i) => !STYLES[i].fresh);
+  const order = [...fresh, ...old];
+  const head = (t) => { const h = document.createElement('h2'); h.textContent = t; grid.appendChild(h); };
+  for (let j = 0; j < order.length; j++) {
+    const i = order[j];
+    if (j === 0) head('23 identidades novas');
+    if (j === fresh.length) head('Estilos antigos');
     await new Promise((r) => requestAnimationFrame(r));
     const st = STYLES[i];
     const url = show.shot(i).toDataURL('image/jpeg', 0.9);
     done.push(url);
     const card = document.createElement('div');
     card.className = 'card';
-    const n = i === 0 ? '' : `<span>${i}.</span>`;
+    const num = STYLES[i].fresh ? fresh.indexOf(i) + 1 : i;
+    const n = num === 0 ? '' : `<span>${num}.</span>`;
     card.innerHTML = `<img src="${url}" alt="${st.name}"><div class="t"><b>${n}${st.name}</b><p>${st.desc}</p></div>`;
     card.onclick = () => {
       big.querySelector('img').src = url;
-      big.querySelector('img + div').textContent = (i ? i + '. ' : '') + st.name;
+      big.querySelector('img + div').textContent = (num ? num + '. ' : '') + st.name;
       big.classList.add('on');
     };
     grid.appendChild(card);
-    document.getElementById('prog').textContent = i < STYLES.length - 1 ? `Gerando as imagens... ${i + 1}/${STYLES.length}` : '';
+    document.getElementById('prog').textContent = j < order.length - 1 ? `Gerando as imagens... ${j + 1}/${order.length}` : '';
   }
   big.onclick = () => big.classList.remove('on');
   window.__urls = done;

@@ -6,6 +6,8 @@ import { makeAnt, builders } from './models.js';
 import { ANT_COLORS } from './config.js';
 import { STYLES, convert, outlineMaterial, makeEyes } from './styles.js';
 import { Post } from './post.js';
+import { MERGE } from './batch.js';
+import { indexChar, restoreChar, shapeChar, adornChar, seedOf } from './anatomy.js';
 
 const ICO = [new THREE.IcosahedronGeometry(1, 0), new THREE.IcosahedronGeometry(1, 1)];
 
@@ -107,7 +109,8 @@ export class Showcase {
       if (d > -0.5 && d < 10 && Math.abs(l) < 6 && W.y < hall.f + 3.5) m.visible = false;
     }
 
-    // bonecos
+    // bonecos (montados sem mescla: as identidades trocam a forma de cada peça)
+    MERGE.on = false;
     const camYaw = (p) => Math.atan2(-(cx - p.x), -(cz - p.z));
     const R = (k) => Math.sin(k * 12.9898) * 0.5;
     this.chars = [];
@@ -139,7 +142,9 @@ export class Showcase {
     add(pose('sapo'), 'sapo', at(8.4, 1.15), -0.15);
     add(pose('grilo'), 'grilo', at(8.0, 3.6), -0.7);
     add(pose('leao'), 'leao', at(6.6, 1.3), -0.3);
+    MERGE.on = true;
     for (const c of this.chars) c.baseScale = c.model.body.scale.clone();
+    for (const c of this.chars) indexChar(c);
     this.extras = [];
   }
 
@@ -193,16 +198,18 @@ export class Showcase {
     // bonecos
     for (const e of this.extras) e.parent && e.parent.remove(e);
     this.extras = [];
-    for (const ch of this.chars) {
+    this.chars.forEach((ch, ci) => {
       const { model } = ch;
+      restoreChar(ch);
       model.body.scale.copy(ch.baseScale);
       if (st.chunky) model.body.scale.set(st.chunky[0], st.chunky[1], st.chunky[2]);
       if (model.head) model.head.scale.setScalar(ch.kind === 'ant' ? st.antHead || 1 : 1);
+      if (st.anat) shapeChar(ch, st.anat, seedOf(st, ci));
       const meshes = [];
       model.root.traverse((m) => m.isMesh && meshes.push(m));
       for (const m of meshes) {
         if (m.userData.isBlobShadow) continue;
-        m.geometry = st.lowPoly !== undefined && m.userData.origGeo.type === 'SphereGeometry' ? ICO[st.lowPoly] : m.userData.origGeo;
+        if (!st.anat) m.geometry = st.lowPoly !== undefined && m.userData.origGeo.type === 'SphereGeometry' ? ICO[st.lowPoly] : m.userData.origGeo;
         m.material = convert(m.userData.baseMat, st.chars || 'standard', st, ch.role);
         if (st.outline && !m.userData.baseMat.transparent) {
           const o = new THREE.Mesh(m.geometry, outlineMaterial(st.outline.color, ch.kind === 'ant' ? st.outline.ant : st.outline.mon));
@@ -210,6 +217,7 @@ export class Showcase {
           this.extras.push(o);
         }
       }
+      if (st.anat) this.extras.push(...adornChar(ch, st, this.glow, seedOf(st, ci)));
       if (st.eyes && !(ch.kind === 'ant' && st.antEyes === false)) {
         const eyes = makeEyes(ch.kind, st, this.glow);
         if (ch.kind === 'ant' && st.antHead) {
@@ -225,7 +233,7 @@ export class Showcase {
           for (const m of em) m.add(new THREE.Mesh(m.geometry, outlineMaterial(st.outline.color, ch.kind === 'ant' ? st.outline.ant * 0.7 : st.outline.mon * 0.7)));
         }
       }
-    }
+    });
     // retro na vitrine também desenha em 300 linhas sem suavizar
     const retro = st.id === 'ps1';
     this.post.setResolution(retro ? 300 : 0, retro, retro ? 0 : 4);

@@ -2,6 +2,7 @@
 // e um filtro de tela (pós-processamento). Usado pela vitrine (estilos.html) e, depois
 // de escolhido, pelo jogo.
 import * as THREE from 'three';
+import { IDENTITIES } from './identidades.js';
 
 // ---------- estilos ----------
 // chars/props/map: tipo de material ('standard', 'toon', 'lambert', 'flat', 'gloss', 'clay', 'rim')
@@ -159,6 +160,8 @@ export const STYLES = [
     post: { mode: 1, hatch: 1, paper: 0.6, edge: 0.9, edgeColor: 0x303030, edgeDepth: 0.06, bright: 0.12, wobble: 0.4 },
   },
 ];
+// 23 identidades novas (anatomia própria, ver anatomy.js)
+STYLES.push(...IDENTITIES);
 
 // ---------- materiais ----------
 const gradCache = {};
@@ -229,6 +232,7 @@ function addRim(m, color, strength, fromColor) {
 // material novo a partir do original (MeshStandardMaterial) no tipo do estilo
 export function convert(base, type, st, role) {
   if (!base || !base.isMeshStandardMaterial) return base;
+  if (type === 'x') return makeX(base, st, role, !!base.userData.adorn);
   let color = recolor(base.color.getHex(), st.pal);
   const emissive = recolor(base.emissive.getHex(), st.pal);
   const common = { color, transparent: base.transparent, opacity: base.opacity, side: base.side, vertexColors: base.vertexColors, flatShading: !!st.flatShade, map: base.map, alphaTest: base.alphaTest, depthWrite: base.depthWrite, depthTest: base.depthTest };
@@ -350,4 +354,155 @@ export function makeEyes(kind, st, glowTex) {
   }
   g.userData.isEyes = true;
   return g;
+}
+
+// ---------- identidades: material sob medida (chars: 'x') ----------
+// mx: { base: 'basic'|'lambert'|'toon'|'physical'|'standard', color, mix: [hex, t],
+//       ant/mon: [hex, t], palette: [...], rough, metal, clearcoat, ccRough, opacity,
+//       additive, wire, emissive: [hex, i], tex, bump, bumpScale, flat, steps, rim }
+const texCache = {};
+function rnd(seed) {
+  let s = seed >>> 0 || 1;
+  return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
+const TEX = {
+  bone(g, S, R) {
+    g.fillStyle = '#f2ead8'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(90,70,40,${0.05 + R() * 0.12})`; g.fillRect(R() * S, R() * S, 1 + R() * 2, 1 + R() * 2); }
+    g.strokeStyle = 'rgba(80,60,40,.35)'; g.lineWidth = 1;
+    for (let i = 0; i < 14; i++) { g.beginPath(); let x = R() * S, y = R() * S; g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (R() - 0.5) * 30; y += (R() - 0.5) * 30; g.lineTo(x, y); } g.stroke(); }
+  },
+  rust(g, S, R) {
+    g.fillStyle = '#8a8680'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 260; i++) {
+      const c = R() < 0.6 ? `rgba(${150 + R() * 60},${60 + R() * 40},${20},${0.25 + R() * 0.4})` : `rgba(40,25,15,${0.2 + R() * 0.3})`;
+      g.fillStyle = c; g.beginPath(); g.ellipse(R() * S, R() * S, 3 + R() * 18, 2 + R() * 10, R() * 3, 0, 7); g.fill();
+    }
+  },
+  mold(g, S, R) {
+    g.fillStyle = '#b8b098'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 300; i++) {
+      g.fillStyle = R() < 0.5 ? `rgba(240,240,220,${0.2 + R() * 0.4})` : `rgba(90,100,50,${0.15 + R() * 0.3})`;
+      g.beginPath(); g.arc(R() * S, R() * S, 1 + R() * 9, 0, 7); g.fill();
+    }
+  },
+  flesh(g, S, R) {
+    g.fillStyle = '#e0a090'; g.fillRect(0, 0, S, S);
+    for (let y = 0; y < S; y += 3) {
+      g.strokeStyle = `rgba(${R() < 0.5 ? '120,20,20' : '255,210,190'},${0.15 + R() * 0.3})`;
+      g.lineWidth = 1 + R() * 2; g.beginPath(); g.moveTo(0, y);
+      for (let x = 0; x <= S; x += 16) g.lineTo(x, y + Math.sin(x * 0.05 + y) * 3);
+      g.stroke();
+    }
+  },
+  fabric(g, S, R) {
+    g.fillStyle = '#d8d0c4'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < S; i += 4) {
+      g.fillStyle = 'rgba(0,0,0,.10)'; g.fillRect(i, 0, 1, S); g.fillRect(0, i, S, 1);
+    }
+    for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(255,255,255,${R() * 0.12})`; g.fillRect(R() * S, R() * S, 2, 1); }
+  },
+  stone(g, S, R) {
+    g.fillStyle = '#a8a6a0'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 2200; i++) { const v = (R() * 120 + 70) | 0; g.fillStyle = `rgba(${v},${v},${v - 6},.5)`; g.fillRect(R() * S, R() * S, 1 + R() * 3, 1 + R() * 3); }
+    g.strokeStyle = 'rgba(30,30,30,.5)';
+    for (let i = 0; i < 8; i++) { g.beginPath(); let x = R() * S, y = R() * S; g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (R() - 0.5) * 50; y += (R() - 0.5) * 50; g.lineTo(x, y); } g.stroke(); }
+  },
+  bark(g, S, R) {
+    g.fillStyle = '#c0b090'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 40; i++) {
+      g.strokeStyle = `rgba(40,25,10,${0.3 + R() * 0.4})`; g.lineWidth = 1 + R() * 3;
+      let x = R() * S; g.beginPath(); g.moveTo(x, 0);
+      for (let y = 0; y <= S; y += 16) { x += (R() - 0.5) * 8; g.lineTo(x, y); }
+      g.stroke();
+    }
+  },
+  wood(g, S, R) {
+    g.fillStyle = '#e8d8c0'; g.fillRect(0, 0, S, S);
+    for (let y = 0; y < S; y += 5) {
+      g.strokeStyle = `rgba(60,35,15,${0.12 + R() * 0.22})`; g.lineWidth = 1 + R() * 1.5;
+      g.beginPath(); g.moveTo(0, y);
+      for (let x = 0; x <= S; x += 8) g.lineTo(x, y + Math.sin(x * 0.04 + y * 0.3) * 3);
+      g.stroke();
+    }
+    // talhos de faca
+    for (let i = 0; i < 30; i++) { g.fillStyle = 'rgba(30,15,5,.35)'; g.save(); g.translate(R() * S, R() * S); g.rotate(R() * 3); g.fillRect(0, 0, 10 + R() * 14, 2); g.restore(); }
+  },
+  marajoara(g, S, R) {
+    g.fillStyle = '#ead6b0'; g.fillRect(0, 0, S, S);
+    const red = '#8a2a12', blk = '#1c120a';
+    const band = S / 8;
+    for (let b = 0; b < 8; b++) {
+      const y0 = b * band, kind = b % 4;
+      g.fillStyle = b % 2 ? red : blk; g.fillRect(0, y0, S, 3);
+      g.strokeStyle = b % 2 ? blk : red; g.lineWidth = 3;
+      g.beginPath();
+      if (kind === 0) { for (let x = 0; x <= S; x += 16) { g.lineTo(x, y0 + 8); g.lineTo(x + 8, y0 + band - 6); } }
+      else if (kind === 1) { for (let x = 0; x < S; x += 32) { g.moveTo(x + 4, y0 + band - 6); g.lineTo(x + 4, y0 + 8); g.lineTo(x + 20, y0 + 8); g.lineTo(x + 20, y0 + 20); g.lineTo(x + 12, y0 + 20); } }
+      else if (kind === 2) { for (let x = 8; x < S; x += 32) { g.moveTo(x + 8, y0 + band / 2); g.arc(x, y0 + band / 2, 8, 0, 6); } }
+      else { for (let x = 0; x <= S; x += 12) { g.moveTo(x, y0 + 8); g.lineTo(x + 6, y0 + band - 8); } }
+      g.stroke();
+    }
+  },
+  alebrije(g, S, R) {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
+    for (let y = 0; y < S; y += 32) { g.fillStyle = 'rgba(20,10,30,.85)'; g.fillRect(0, y, S, 4); }
+    for (let i = 0; i < 140; i++) {
+      g.fillStyle = ['#1a0a20', '#ffffff', '#ffe040', '#20e0d0'][(R() * 4) | 0];
+      g.beginPath(); g.arc(R() * S, R() * S, 2 + R() * 5, 0, 7); g.fill();
+    }
+    g.strokeStyle = '#1a0a20'; g.lineWidth = 2;
+    for (let x = 0; x < S; x += 16) { g.beginPath(); g.moveTo(x, 14); g.lineTo(x + 8, 24); g.lineTo(x + 16, 14); g.stroke(); }
+  },
+};
+export function identTex(name) {
+  if (texCache[name]) return texCache[name];
+  const S = 256, c = document.createElement('canvas');
+  c.width = c.height = S;
+  TEX[name](c.getContext('2d'), S, rnd(name.length * 977 + 13));
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return (texCache[name] = t);
+}
+const hash01 = (n) => { const x = Math.sin(n * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
+
+export function makeX(base, st, role, adorn = false) {
+  const mx = st.mx || {};
+  let c = recolor(base.color.getHex(), st.pal);
+  const strongEm = base.emissiveIntensity >= 1.5; // olhos acesos dos modelos ficam como estão
+  if (!adorn && !strongEm) {
+    if (mx.palette) c = new THREE.Color(mx.palette[Math.floor(hash01(base.color.getHex() + (role === 'ant' ? 7 : 0)) * mx.palette.length)]);
+    const mm = (role === 'ant' && mx.ant) || (role === 'mon' && mx.mon) || mx.mix;
+    if (mm) c.lerp(new THREE.Color(mm[0]), mm[1]);
+    if (mx.color !== undefined) c = new THREE.Color(mx.color);
+  }
+  const em = strongEm ? recolor(base.emissive.getHex(), st.pal) : adorn && base.emissiveIntensity > 0 ? base.emissive.clone() : new THREE.Color(mx.emissive ? mx.emissive[0] : 0);
+  const ei = strongEm ? base.emissiveIntensity : adorn && base.emissiveIntensity > 0 ? base.emissiveIntensity : mx.emissive ? mx.emissive[1] : 0;
+  const tex = mx.tex && !adorn ? identTex(mx.tex) : null;
+  const opacity = adorn ? base.opacity : mx.opacity ?? base.opacity;
+  const o = {
+    color: c, transparent: opacity < 1 || base.transparent, opacity, side: base.side,
+    map: tex || base.map || null, depthWrite: mx.additive ? false : base.depthWrite,
+  };
+  if (mx.additive) o.blending = THREE.AdditiveBlending;
+  const bump = mx.bump && !adorn ? { bumpMap: identTex(mx.bump), bumpScale: mx.bumpScale ?? 1.5 } : {};
+  let m;
+  switch (mx.base) {
+    case 'basic': {
+      const col = strongEm || (adorn && ei > 0) ? em.clone().multiplyScalar(1.6) : c;
+      m = new THREE.MeshBasicMaterial({ ...o, color: col, wireframe: !!mx.wire });
+      break;
+    }
+    case 'lambert': m = new THREE.MeshLambertMaterial({ ...o, emissive: em, emissiveIntensity: ei, flatShading: !!mx.flat }); break;
+    case 'toon': m = new THREE.MeshToonMaterial({ ...o, emissive: em, emissiveIntensity: ei, gradientMap: gradient(mx.steps || 3) }); break;
+    case 'physical':
+      m = new THREE.MeshPhysicalMaterial({ ...o, ...bump, emissive: em, emissiveIntensity: ei, flatShading: !!mx.flat, roughness: mx.rough ?? 0.3, metalness: mx.metal ?? 0, clearcoat: mx.clearcoat ?? 0, clearcoatRoughness: mx.ccRough ?? 0.1 });
+      break;
+    default:
+      m = new THREE.MeshStandardMaterial({ ...o, ...bump, emissive: em, emissiveIntensity: ei, flatShading: !!mx.flat, roughness: mx.rough ?? 0.6, metalness: mx.metal ?? 0 });
+  }
+  if (mx.wire && !adorn) m.wireframe = true;
+  if (mx.rim && !m.isMeshBasicMaterial && !m.isMeshLambertMaterial && !m.isMeshToonMaterial) addRim(m, mx.rim.color ?? 0xffffff, mx.rim.str ?? 1, mx.rim.fromColor);
+  return m;
 }

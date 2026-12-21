@@ -9,7 +9,11 @@ function okGeo(geo) {
   return !!(p && p.array && p.array.length && p.itemSize === 3);
 }
 
+// a vitrine de estilos desliga a mescla para poder trocar a forma de cada peça
+export const MERGE = { on: true };
+
 export function mergeStatic(group, { min = 2, keep = null } = {}) {
+  if (!MERGE.on) return 0;
   const buckets = new Map();
   for (const o of group.children) {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.children.length) continue;
