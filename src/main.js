@@ -12,6 +12,7 @@ import { STYLES } from './styles.js';
 import { CUSTOM_COLORS, ACCESSORIES, getCustom, saveCustom } from './custom.js';
 import { Room, MIN_PLAYERS, MAX_PLAYERS, cleanNick, cleanCode } from './net.js';
 import { NetSync, MONSTER_SLOT } from './netsync.js';
+import { plugNetEvents } from './netevents.js';
 
 const $ = (id) => document.getElementById(id);
 const coarse = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -991,7 +992,7 @@ function start(role, type, tutorial = false, themeId = null, net = null) {
   ui.endFx(null);
   clearTimeout(winTimer);
   game = new Game({ renderer, ui, sfx, controls, role, monsterType: type, seed: currentSeed, onEnd: end, tutorial, coarse, themeId, settings, intro: !net, net: net && { slot: net.slot, humans: net.humans } });
-  if (net) new NetSync(game, { room: net.room, slot: net.slot, humans: net.humans });
+  if (net) { new NetSync(game, { room: net.room, slot: net.slot, humans: net.humans }); plugNetEvents(game); }
   if (game.camera) { game.camera.fov = settings.fov; game.camera.updateProjectionMatrix(); }
   minimap.build(game.map);
   minimap.toggle(false);

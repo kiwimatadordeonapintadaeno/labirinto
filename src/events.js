@@ -60,6 +60,7 @@ export class MatchEvents {
     if (!cands.length) return this.flood();
     const t = cands[(g.R() * cands.length) | 0];
     this.pendingCollapse = { at: g.now + 5, t };
+    g.netEvent?.('collapseWarn', { x: t.x, y: t.y, z: t.z, dx: t.dx, dz: t.dz, at: g.now + 5 });
     g.sfx.rumble(0.35);
     g.ui.toast('Túnel desabando · 5 s', 'bad', 3);
     g.caption?.('[estrondo: um túnel vai desabar]');
@@ -114,6 +115,7 @@ export class MatchEvents {
     }
     Object.assign(this.water, { t0: g.now, base: low[0] - 0.4, top, y: low[0] - 0.4 });
     this.water.mesh.visible = true;
+    g.netEvent?.('flood', { base: low[0] - 0.4, top });
     g.sfx.rumble(0.3);
     g.ui.toast('Água subindo embaixo!', 'bad', 3);
   }
@@ -152,6 +154,7 @@ export class MatchEvents {
       this.jelly = { mesh };
     }
     Object.assign(this.jelly, { x: o.x, y, z: o.z, until: g.now + 40, on: true });
+    g.netEvent?.('queen', { x: o.x, y, z: o.z });
     this.jelly.mesh.position.set(o.x, y + 0.45, o.z);
     this.jelly.mesh.visible = true;
     g.sfx.exit();
@@ -164,6 +167,7 @@ export class MatchEvents {
     j.mesh.position.y = j.y + 0.45 + Math.sin(g.now * 3) * 0.08;
     j.mesh.rotation.y += 0.03;
     if (g.now > j.until) { j.on = false; j.mesh.visible = false; return; }
+    if (g.netClient) return; // online: quem pega é decidido no host
     for (const a of g.ants) {
       if (!a.alive || hyp(a, j) > 1.3 || Math.abs(a.y - j.y) > 1.2) continue;
       j.on = false;
@@ -173,6 +177,7 @@ export class MatchEvents {
       a.exhausted = false;
       a.boostUntil = g.now + 10;
       if (a === g.local) g.sfx.collect();
+      g.netEvent?.('jellyTaken', { by: g.ants.indexOf(a) });
       g.ui.toast(a === g.local ? 'Geleia real! 🍯' : `${a.name} pegou a geleia`, g.role === 'monster' ? 'bad' : 'good', 2.5);
       break;
     }
@@ -182,6 +187,7 @@ export class MatchEvents {
   frenzy() {
     const g = this.g;
     this.frenzyUntil = g.now + 10;
+    g.netEvent?.('frenzy', {});
     g.sfx.exit();
     g.ui.toast('Frenesi!', '', 2);
     g.caption?.('[frenesi: todos mais rápidos]');
@@ -206,6 +212,7 @@ export class MatchEvents {
       this.gold = { kind: 'egg', heavy: true, mesh, group, progress: 0, taken: false, claim: null };
     }
     Object.assign(this.gold, { x: o.x, y: y + 0.4, floor: y, z: o.z, until: g.now + 50, on: true, taken: false });
+    g.netEvent?.('golden', { x: o.x, y, z: o.z });
     this.gold.group.position.set(o.x, y + 0.1, o.z);
     this.gold.group.visible = true;
     g.sfx.exit();
@@ -219,6 +226,7 @@ export class MatchEvents {
     o.mesh.position.y = 0.4 + Math.sin(g.now * 4) * 0.08;
     o.mesh.rotation.y += 0.03;
     if (g.now > o.until || g.exitsPowered) { o.on = false; o.group.visible = false; return; }
+    if (g.netClient) return; // online: quem pega é decidido no host
     for (const a of g.ants) {
       if (!a.alive || a.egg || hyp(a, o) > 1.2 || Math.abs(a.y - o.floor) > 1.2) continue;
       o.on = false;
@@ -230,6 +238,7 @@ export class MatchEvents {
       if (a === g.local) g.sfx.collect();
       if (!a.model.eggMesh) g.makeEggMesh(a);
       a.model.eggMesh.visible = true;
+      g.netEvent?.('goldTaken', { by: g.ants.indexOf(a) });
       g.ui.toast(a === g.local ? 'Ovo dourado pesado!' : `${a.name} pegou o ovo dourado`, g.role === 'monster' ? 'bad' : 'good', 2.5);
       break;
     }
@@ -243,6 +252,98 @@ export class MatchEvents {
     Object.assign(o, { x: a.x, z: a.z, floor: f, y: f + 0.4, on: true, taken: false, until: this.g.now + 50 });
     o.group.position.set(a.x, f + 0.1, a.z);
     o.group.visible = true;
+    this.g.netEvent?.('goldDrop', { x: a.x, y: f, z: a.z });
+  }
+
+  // online cliente: só o relógio visual dos eventos (host manda o começo/fim)
+  updateClient(dt) {
+    const g = this.g;
+    if (this.pendingCollapse && g.now >= this.pendingCollapse.at) {
+      const t = this.pendingCollapse.t;
+      this.pendingCollapse = null;
+      this.dropRubble(t);
+    }
+    this.stepWater(dt);
+    this.stepJelly(dt);
+    this.stepGold(dt);
+    for (const b of this.rubble)
+      if (!b.broken && g.now > b.until) { b.broken = true; b.group.visible = false; }
+  }
+
+  // online cliente: replay do evento que o host disparou (src/netevents.js)
+  applyRemote(kind, d) {
+    const g = this.g;
+    if (kind === 'collapseWarn') {
+      this.pendingCollapse = { at: Math.max(g.now + 0.5, d.at), t: { x: d.x, y: d.y, z: d.z, dx: d.dx, dz: d.dz } };
+      g.sfx.rumble(0.35);
+      g.ui.toast('Túnel desabando · 5 s', 'bad', 3);
+      g.caption?.('[estrondo: um túnel vai desabar]');
+    } else if (kind === 'flood') {
+      if (!this.water) {
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: 0x3a7aa0, emissive: 0x0a2638, transparent: true, opacity: 0.62, depthWrite: false }));
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.userData.looked = true;
+        g.scene.add(mesh);
+        this.water = { mesh };
+      }
+      Object.assign(this.water, { t0: g.now, base: d.base, top: d.top, y: d.base });
+      this.water.mesh.visible = true;
+      g.sfx.rumble(0.3);
+      g.ui.toast('Água subindo embaixo!', 'bad', 3);
+    } else if (kind === 'queen') {
+      if (!this.jelly) {
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), new THREE.MeshStandardMaterial({ color: 0xfff1a0, emissive: 0xffc030, emissiveIntensity: 1.2, roughness: 0.2 }));
+        mesh.add(new THREE.PointLight(0xffd060, 3, 7, 1));
+        g.scene.add(mesh);
+        this.jelly = { mesh };
+      }
+      Object.assign(this.jelly, { x: d.x, y: d.y, z: d.z, until: g.now + 40, on: true });
+      this.jelly.mesh.position.set(d.x, d.y + 0.45, d.z);
+      this.jelly.mesh.visible = true;
+      g.sfx.exit();
+      g.ui.toast('A rainha chamou! 🍯', g.role === 'monster' ? 'bad' : 'good', 3);
+    } else if (kind === 'golden') {
+      if (!this.gold) {
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffd34d, emissive: 0xffa000, emissiveIntensity: 1.1, roughness: 0.15, metalness: 0.6 }));
+        mesh.scale.set(0.3, 0.4, 0.3);
+        mesh.add(new THREE.PointLight(0xffc030, 4, 8, 1));
+        const group = new THREE.Group();
+        group.add(mesh);
+        g.scene.add(group);
+        this.gold = { kind: 'egg', heavy: true, mesh, group, progress: 0, taken: false, claim: null };
+      }
+      Object.assign(this.gold, { x: d.x, y: d.y + 0.4, floor: d.y, z: d.z, until: g.now + 50, on: true, taken: false });
+      this.gold.group.position.set(d.x, d.y + 0.1, d.z);
+      this.gold.group.visible = true;
+      g.sfx.exit();
+      g.ui.toast('Ovo dourado! ✨', g.role === 'monster' ? 'bad' : 'good', 3);
+      g.caption?.('[ovo dourado apareceu]');
+    } else if (kind === 'jellyTaken') {
+      const a = g.ants[d.by];
+      if (this.jelly) { this.jelly.on = false; this.jelly.mesh.visible = false; }
+      if (a === g.local) g.sfx.collect();
+      if (a) g.ui.toast(a === g.local ? 'Geleia real! 🍯' : `${a.name} pegou a geleia`, g.role === 'monster' ? 'bad' : 'good', 2.5);
+    } else if (kind === 'frenzy') {
+      this.frenzyUntil = g.now + 10;
+      g.sfx.exit();
+      g.ui.toast('Frenesi!', '', 2);
+      g.caption?.('[frenesi: todos mais rápidos]');
+    } else if (kind === 'goldTaken') {
+      const a = g.ants[d.by];
+      if (this.gold) { this.gold.on = false; this.gold.taken = true; this.gold.group.visible = false; }
+      if (a) {
+        a.heavyEgg = true;
+        if (a.model && !a.model.eggMesh) g.makeEggMesh(a);
+        if (a.model?.eggMesh) a.model.eggMesh.visible = true;
+        if (a === g.local) g.sfx.collect();
+        g.ui.toast(a === g.local ? 'Ovo dourado pesado!' : `${a.name} pegou o ovo dourado`, g.role === 'monster' ? 'bad' : 'good', 2.5);
+      }
+    } else if (kind === 'goldDrop' && this.gold) {
+      const o = this.gold;
+      Object.assign(o, { x: d.x, z: d.z, floor: d.y, y: d.y + 0.4, on: true, taken: false, until: g.now + 50 });
+      o.group.position.set(d.x, d.y + 0.1, d.z);
+      o.group.visible = true;
+    }
   }
 
   markers(v) {

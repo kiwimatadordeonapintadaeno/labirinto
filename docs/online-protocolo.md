@@ -40,3 +40,15 @@ toques (martelar/debate/casulo) sem mandar cada toque.
 ## Personalização (Muse)
 `{nick, color, accessory}` no lobby; host difunde na lista da sala.
 Cor/acessório só visual, sem efeito de gameplay.
+
+## Implementado v2.4.1 (Muse, `src/netevents.js`)
+Snapshot delta cobre entidades/ovos/globais (ovo/casulo/hit fora da lista de
+eventos). Eventos do mundo host → clientes via `game.net.send/on`:
+- `v180`: torrão (cai/atordoa/erra/quebra) e parede de terra (constrói/expira/quebra).
+- `match`: eventos da partida — desabamento avisado (entulho cai no cliente no
+  mesmo relógio), água subindo, geleia real, frenesi, ovo dourado (aparece/pego/largado).
+- `world` (só quando muda): barreiras folha/graveto/entulho/parede (hp/quebrada),
+  teias de chão, armadilhas de teia, seiva e itens no chão (vagalume soltado incluso).
+- `stone`: pedrinha voando (visual; atordoar é decisão do host, vem no snapshot).
+Cliente não decide: não atordoa, não prende em teia/seiva/armadilha, não pega
+geleia/ovo dourado — só desenha o que o host mandou. Teste: `tests/online_events.mjs`.

@@ -1157,7 +1157,7 @@ export class Game {
         const hitM = Math.abs(m.y - c.y) < 2 && hyp2(c, m) < V180.clodRadius;
         // ponto único do Claude: feedback ATORDOADO, solta a presa, revela
         // quem derrubou por 1 s e respeita imunidade (vespa/couraça)
-        if (hitM && this.stunMonster(m, V180.clodStun, 'torrao', c.droppedBy || null)) {
+        if (hitM && !this.netClient && this.stunMonster(m, V180.clodStun, 'torrao', c.droppedBy || null)) {
           this.v180Emit('clodStun', c, { monster: m, by: c.droppedBy || null });
         } else {
           this.v180Emit('clodMiss', c, { monster: m });
@@ -2219,7 +2219,7 @@ export class Game {
       this.stones.splice(i, 1);
       if (s.mesh) { this.scene.remove(s.mesh); s.mesh.geometry.dispose(); s.mesh.material.dispose(); }
       const m = s.p.hit;
-      if (m && m === this.monster && m.alive !== false) {
+      if (m && m === this.monster && m.alive !== false && !this.netClient) {
         const ok = this.stunMonster(m, s.STUN, 'pedra', s.by);
         this.sfx.thud();
         if (ok && s.by === this.local) this.ui.toast('Acertou! Monstro tonto', 'good', 1.5);
@@ -3118,6 +3118,8 @@ export class Game {
     this.now += dt;
     if (this.net) this.net.localInput(inpL);
     if (!this.netClient) this.events.update(dt); // online: eventos da partida só no host
+    else this.events.updateClient(dt); // cliente: replay visual (netevents.js)
+    this.netEvents?.frame(); // online: host difunde o mundo que mudou
     this.trails.update(dt);
     this.burst.update(dt);
     this.debris?.update(dt);
@@ -3217,7 +3219,7 @@ export class Game {
     this.updateBurying(m);
     this.firefly?.update(); // v1.9.8: luz segue a portadora (até no casulo) ou fica no chão
     // seiva grudenta
-    for (const p of [...this.puddles]) {
+    for (const p of this.netClient ? [] : [...this.puddles]) {
       if (this.now > p.until) { this.scene.remove(p.mesh); this.puddles.splice(this.puddles.indexOf(p), 1); continue; }
       if (hyp(m, p) < 1.1 && m.type !== 'vespa') {
         m.slowUntil = this.now + SAP_TIME;
@@ -3228,7 +3230,7 @@ export class Game {
       }
     }
     // teias: prendem e revelam por pouco tempo, com aviso
-    for (const w of [...this.webs])
+    for (const w of this.netClient ? [] : [...this.webs])
       for (const a of this.ants) {
         if (!a.alive || a.hidden || hyp(a, w) > 0.85) continue;
         a.stuckUntil = this.now + 4.5; // assinatura aranha: teia prende de verdade
@@ -3240,9 +3242,9 @@ export class Game {
       }
     this.noiseRings.update(dt);
     this.updateStones(); // v2.1.1 pedrinha voando
-    this.webtrap.update(); // v2.2 #13
+    if (!this.netClient) this.webtrap.update(); // v2.2 #13 (online: enrolar é no host)
     this.updateSting(this.monster);
-    { const m = this.monster; if (m && this.webtrap.walkTick(m, dt)) this.dropWeb(m); }
+    { const m = this.monster; if (!this.netClient && m && this.webtrap.walkTick(m, dt)) this.dropWeb(m); }
     this.updateEndgame(dt);
     // última formiga: sobrou só uma em jogo e alguma já foi eliminada ->
     // o jogo não acaba; ela tem 5:00 para sobreviver (o desabamento é cancelado)
