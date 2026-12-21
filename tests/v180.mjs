@@ -24,33 +24,35 @@ const mk = (role='ant', type='escorpiao') => new Game({ renderer, ui, sfx: anyPr
 
 
 const STEP = 1 / 60;
-// tempo (s) pra coletar um ovo com um padrão de toques por segundo (0 = segurando)
-function collectTime(tapsPerSec, hold) {
+// tempo (s) pra curar uma colega ferida com um padrão de toques por segundo (0 = segurando).
+// Era coleta de ovo, mas ovo virou um toque só (jogador v2.0.8, bot v2.3.2);
+// curar (HEAL_TIME 6 s) ainda canaliza pelo mesmo botFactor/mash.
+function healTime(tapsPerSec, hold) {
   const g = mk();
   g.monster.x += 400; g.monster.ctrl = null; // monstro longe e parado
-  const L = g.local, egg = g.eggs[0];
-  L.x = egg.x; L.z = egg.z + 0.6; L.y = egg.floor; L.ctrl = {}; // v2.0.8: jogador coleta ovo com 1 toque; quem canaliza/martela e o bot
+  const L = g.local, b = g.ants[1];
+  b.state = 'hurt'; b.heal = 0; b.x = L.x + 0.6; b.z = L.z; b.y = L.y;
   g.ants.forEach((a) => { if (a !== L) a.ctrl = null; });
   let t = 0, nextTap = 0;
-  while (!egg.taken && t < 150) { // bot canaliza com BOT_PROGRESS: tempos ~9x os do jogador
-    const inp = { ...emptyInput(), target: egg, interact: !!hold, presses: 0 };
+  while (b.state === 'hurt' && t < 30) {
+    const inp = { ...emptyInput(), target: { kind: 'heal', target: b }, interact: !!hold, presses: 0 };
     if (tapsPerSec && t >= nextTap) { inp.presses = 1; nextTap += 1 / tapsPerSec; }
     g.sim(STEP, inp); t += STEP;
   }
-  assert.ok(egg.taken, `ovo coletado (${tapsPerSec}/s hold=${hold})`);
+  assert.ok(b.state === 'ok', `colega curada (${tapsPerSec}/s hold=${hold})`);
   return t;
 }
-const hold = collectTime(0, true);
-const tap5 = collectTime(5, false);
-const tap8 = collectTime(8, false);
-const tap3 = collectTime(3, false);
-const macro = collectTime(15, false);
+const hold = healTime(0, true);
+const tap5 = healTime(5, false);
+const tap8 = healTime(8, false);
+const tap3 = healTime(3, false);
+const macro = healTime(15, false);
 console.log(`segurando ${hold.toFixed(2)}s · 3/s ${tap3.toFixed(2)}s · 5/s ${tap5.toFixed(2)}s · 8/s ${tap8.toFixed(2)}s · macro 15/s ${macro.toFixed(2)}s`);
-assert.ok(Math.abs(hold - 5.5 / 0.11) < 3, 'segurando ~5,5 s / BOT_PROGRESS');
-assert.ok(tap5 < hold / 1.45, 'martelando 5/s chega perto de 1,6×');
-assert.ok(Math.abs(tap8 - tap5) < 3.5, 'teto: 8/s não ganha de 5/s');
+assert.ok(Math.abs(hold - 6) < 0.3, 'segurando ~HEAL_TIME (6 s)');
+assert.ok(tap5 < hold / 1.4, 'martelando 5/s chega perto de 1,6×');
+assert.ok(Math.abs(tap8 - tap5) < 0.5, 'teto: 8/s não ganha de 5/s');
 assert.ok(tap3 < hold && tap3 > tap5, '3/s fica no meio');
-assert.ok(macro > hold - 4, 'macro 15/s não acelera');
+assert.ok(macro > hold - 0.5, 'macro 15/s não acelera');
 // momento de herói: desenterrar com < 5 s marca clutch; com folga não marca
 {
   const g = mk(); const [a, b] = g.ants;
