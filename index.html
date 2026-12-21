@@ -601,13 +601,20 @@ html,body,canvas,img{forced-color-adjust:none}
         <button id="tutAnt">Tutorial formiga</button>
         <button id="tutMon">Tutorial monstro</button>
         <button id="openVisuals" aria-haspopup="true">🎨 Visuais</button>
+        <button id="openCustom" aria-haspopup="true">🐜 Minha formiga</button>
         <button id="openSettings" aria-haspopup="true">⚙ Configurações</button>
       </div>
     </div>
   </div>
-  <div class="version" aria-label="Versão do jogo">v2.3.23</div>
+  <div class="version" aria-label="Versão do jogo">v2.3.24</div>
 </section>
 
+<section id="custom" class="screen" hidden><div class="panel">
+<h2>Minha formiga</h2><p class="sub">Cor e acessório — só visual, vale no online.</p>
+<label>Nome <input id="custNick" maxlength="16" placeholder="teu nome"></label>
+<div id="custColors" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"></div>
+<div id="custAcc" style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"></div>
+<button class="big main go" id="customBack">Voltar</button></div></section>
 <section id="settings" class="screen" hidden aria-labelledby="settingsTitle">
   <div class="panel settings-card">
     <h2 id="settingsTitle">Configurações</h2>

@@ -9,6 +9,7 @@
 //   escaped = fugiu pela saída
 import * as THREE from 'three';
 import { AntMap, TOP, LANDMARKS, LEVEL_NAMES, glowTexture } from './map.js';
+import { getCustom, applyAccessory } from './custom.js';
 import { makeAnt, makeCocoon, makeWallMound, builders, makeViewmodel, animateViewmodel, setXray, setAlpha } from './models.js';
 import {
   MON_SPRINT, monRun, MISS_CD, LUNGE_CD, LUNGE_SPEED, LUNGE_TIME, LUNGE_LIFT, LUNGE_RECOVER, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME, BREAK_CD,
@@ -260,10 +261,11 @@ export class Game {
     }
     for (let i = 0; i < ANT_COUNT; i++) {
       const name = role === 'ant' && i === 0 ? 'Você' : ANT_NAMES[i];
-      const a = this.makeEntity('ant', { name, color: ANT_COLORS[i], idx: i });
+      const cust = i === 0 ? getCustom() : null;
+      const a = this.makeEntity('ant', { name, color: cust ? cust.color : ANT_COLORS[i], idx: i });
       this.place(a, spawnPts[i].x, spawnPts[i].y, spawnPts[i].z);
       a.yaw = this.R() * Math.PI * 2;
-      a.model = makeAnt(ANT_COLORS[i]);
+      a.model = makeAnt(a.color); if (cust) applyAccessory(a.model, cust.accessory, cust.color);
       look.character(a.model, 'ant', 'ant');
       scene.add(a.model.root);
       this.ants.push(a);

@@ -9,6 +9,7 @@ import { Minimap } from './minimap.js';
 import { silStage } from './revealsil.js';
 import { settings, saveSettings, onSettings } from './settings.js';
 import { STYLES } from './styles.js';
+import { CUSTOM_COLORS, ACCESSORIES, getCustom, saveCustom } from './custom.js';
 
 const $ = (id) => document.getElementById(id);
 const coarse = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -573,7 +574,7 @@ controls.bindTap($('bLunge'), 'lunge'); // v1.5.0 pulo imediato, recarga 8 s
 let game = null, running = false, paused = false, last = performance.now();
 
 function show(id) {
-  for (const s of ['menu', 'pick', 'reveal', 'end', 'pause', 'rotate', 'settings', 'visuals']) $(s).hidden = s !== id;
+  for (const s of ['menu', 'pick', 'reveal', 'end', 'pause', 'rotate', 'settings', 'visuals', 'custom']) $(s).hidden = s !== id;
   if (id === 'menu') menuEnter();
 }
 
@@ -761,6 +762,18 @@ function openVisuals(from) {
 $('openVisuals').onclick = () => openVisuals('menu');
 $('psVisuals').onclick = () => openVisuals('pause');
 $('visualsBack').onclick = () => show(visualsReturn);
+// personalização da formiga (#14)
+function syncCustom(){ const c=getCustom(); $('custNick').value=c.nick;
+  for(const b of $('custColors').children) b.style.outline=+b.dataset.c===c.color?'3px solid #fff':'none';
+  for(const b of $('custAcc').children) b.style.outline=b.dataset.a===c.accessory?'3px solid #fff':'none'; }
+for(const col of CUSTOM_COLORS){ const b=document.createElement('button'); b.dataset.c=col;
+  b.style.cssText=`width:38px;height:38px;border-radius:50%;background:#${col.toString(16).padStart(6,'0')};border:none`;
+  b.onclick=()=>{saveCustom({color:col});syncCustom();sfx.click?.();}; $('custColors').appendChild(b); }
+for(const a of ACCESSORIES){ const b=document.createElement('button'); b.dataset.a=a.id; b.textContent=a.name; b.className='mBtn';
+  b.onclick=()=>{saveCustom({accessory:a.id});syncCustom();sfx.click?.();}; $('custAcc').appendChild(b); }
+$('custNick').addEventListener('input',e=>saveCustom({nick:e.target.value}));
+$('openCustom').onclick=()=>{syncCustom();show('custom');};
+$('customBack').onclick=()=>show('menu');
 $('openSettings').onclick = () => openSettings('menu');
 $('psSettings').onclick = () => openSettings('pause');
 $('settingsBack').onclick = closeSettings;
