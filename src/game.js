@@ -184,6 +184,7 @@ export class Game {
     this.over = false;
     this.lastStand = null;     // última formiga: { ant, end } — 5:00 para sobreviver
     this.lastStandWon = false;
+    this.lastEscapeWin = false; // última de pé escapou: formigas vencem mesmo sem lastStand armado
     this.story = [];           // linha do tempo da partida do jogador (tela de fim)
     this.barks = [];           // v1.8: falas curtas das formigas bot (balão/rádio)
     this.pings = [];           // v1.8: pings de antena da equipe
@@ -3266,15 +3267,16 @@ export class Game {
       const allDown = this.allAntsDown();
       // a última escapou pela escotilha ou aguentou o tempo todo: o monstro perde
       const survived = !!ls && (ls.ant.state === 'escaped' || (this.now >= ls.end && ls.ant.alive));
-      if (eg.escaped >= eg.need || survived || nobodyLeft || allDown) {
+      const lastOut = survived || this.lastEscapeWin; // última de pé escapou (Mateus: nao e vitoria do predador)
+      if (eg.escaped >= eg.need || lastOut || nobodyLeft || allDown) {
         this.over = true;
-        this.lastStandWon = survived && eg.escaped < eg.need; // maioria escapada tem prioridade
+        this.lastStandWon = lastOut && eg.escaped < eg.need;
         if (!(this.local.state === 'caught' && this.snap)) this.snapAt = this.now;
-        const aw = eg.escaped >= eg.need || survived, won = this.role === 'ant' ? aw : !aw;
+        const aw = eg.escaped >= eg.need || lastOut, won = this.role === 'ant' ? aw : !aw;
         this.ui.endFx?.(won ? 'win' : 'lose');
-        const antsWin = eg.escaped >= eg.need || survived;
+        const antsWin = eg.escaped >= eg.need || lastOut;
         const allFallen = allDown && this.ants.filter((a) => a.inGame).every((a) => a.state === 'down');
-        this.juice.banner(eg.escaped >= eg.need ? 'TODAS ESCAPARAM!' : survived ? 'A ÚLTIMA SOBREVIVEU!' : allFallen ? 'TODAS AS FORMIGAS CAÍRAM' : allDown ? 'NINGUÉM DE PÉ PARA RESGATAR' : 'O PREDADOR VENCEU', settings.colorblind ? '#2a7fff' : antsWin ? '#58ffc8' : '#ff5a4a', this.lastStandWon ? 'o monstro não pegou a última formiga a tempo' : `${eg.escaped} escaparam · ${eg.caught} capturadas`);
+        this.juice.banner(eg.escaped >= eg.need ? 'TODAS ESCAPARAM!' : this.lastEscapeWin ? 'A ÚLTIMA ESCAPOU!' : survived ? 'A ÚLTIMA SOBREVIVEU!' : allFallen ? 'TODAS AS FORMIGAS CAÍRAM' : allDown ? 'NINGUÉM DE PÉ PARA RESGATAR' : 'O PREDADOR VENCEU', settings.colorblind ? '#2a7fff' : antsWin ? '#58ffc8' : '#ff5a4a', this.lastStandWon ? 'o monstro não pegou a última formiga a tempo' : `${eg.escaped} escaparam · ${eg.caught} capturadas`);
         setTimeout(() => this.onEnd(this.results()), 2200);
       }
     }
@@ -3330,6 +3332,8 @@ export class Game {
       }
     }
     if (phase === 'done') {
+      // era a última de pé (resto capturada/caída/enterrada/carregada): escapou, formigas vencem
+      if (!this.ants.some((o) => o !== a && o.alive)) this.lastEscapeWin = true;
       a.state = 'escaped';
       a.escapedAt = this.now;
       if (a.model) { a.model.root.visible = false; a.model.root.rotation.x = 0; }
@@ -3348,7 +3352,7 @@ export class Game {
 
   results() {
     const { escaped, caught, need } = this.escapeGoal();
-    return { points: this.juice.total, cats: this.juice.summary(), escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= need || !!this.lastStandWon, lastStand: !!this.lastStandWon, time: this.now, story: this.story.slice(), snap: this.snap, monsterOf: this.monsterOf(), monsterScore: this.monster.score || 0,
+    return { points: this.juice.total, cats: this.juice.summary(), escaped, need, caught, eggs: this.eggsTaken, total: this.eggs.length, antsWin: escaped >= need || !!this.lastStandWon || !!this.lastEscapeWin, lastStand: !!this.lastStandWon, lastEscape: !!this.lastEscapeWin, time: this.now, story: this.story.slice(), snap: this.snap, monsterOf: this.monsterOf(), monsterScore: this.monster.score || 0,
       ants: this.ants.map((a) => ({ name: a === this.local ? 'Você' : a.name, you: a === this.local, state: a.state, score: a.score || 0, eggs: a.eggsIn || 0, saves: a.saves || 0, clutch: a.clutch || 0, at: a.state === 'caught' ? a.caughtAt : a.state === 'escaped' ? a.escapedAt : null })), role: this.role, monster: this.monster.def.name, you: this.local.state };
   }
 

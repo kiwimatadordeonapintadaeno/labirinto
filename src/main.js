@@ -1116,7 +1116,7 @@ function showCards(r, seed) {
   w.hidden = false;
   w.classList.toggle('monwin', !ant);
   w.style.animation = 'none'; void w.offsetWidth; w.style.animation = '';
-  $('cdT').textContent = ant ? (r.lastStand ? 'A ÚLTIMA SOBREVIVEU' : 'VITÓRIA DA COLÔNIA') : 'VITÓRIA DO PREDADOR';
+  $('cdT').textContent = ant ? (r.lastEscape ? 'A ÚLTIMA ESCAPOU' : r.lastStand ? 'A ÚLTIMA SOBREVIVEU' : 'VITÓRIA DA COLÔNIA') : 'VITÓRIA DO PREDADOR';
   $('cdS').textContent = `${r.eggs}/7 ovos · ${r.escaped} escaparam · ${r.caught} capturadas · ${fmtT(r.time)}`;
   const list = (r.ants || []).map((a) => ({ ...a, score: a.you ? r.points || a.score : a.score }));
   if (!ant) list.unshift({ name: 'Você', you: true, monster: true, state: 'monster', score: r.points || r.monsterScore, eggs: 0, saves: 0 });

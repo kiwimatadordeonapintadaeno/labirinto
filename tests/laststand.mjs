@@ -45,4 +45,15 @@ const step = (g, n = 1) => { for (let i = 0; i < n; i++) g.update(1 / 60); };
   g.ants[4].state = 'escaped'; step(g);
   assert.ok(g.over && g.results().antsWin, 'escapou: monstro perde');
   console.log('última escapou -> monstro perde OK'); }
+// bug do Mateus: última de pé escapa com o resto caída/enterrada (lastStand nunca armou)
+// -> formigas vencem, nunca 'O PREDADOR VENCEU'
+{ const g = mk(); set(g, ['down', 'buried', 'caught', 'carried', 'escaping']);
+  const a = g.ants[4]; a.escapeT = 99; a.escapeFrom = { x: a.x, y: a.y, z: a.z }; a.escapeTo = { x: a.x, y: a.y, z: a.z };
+  step(g, 3);
+  assert.ok(g.over && g.results().antsWin && g.results().lastEscape, 'última de pé escapou: formigas vencem');
+  console.log('última de pé escapou (resto caída) -> formigas vencem OK'); }
+// escapou cedo com colegas de pé e depois todas caem: predador vence (sem flag)
+{ const g = mk(); set(g, ['escaped', 'caught', 'caught', 'caught', 'caught']); step(g);
+  assert.ok(g.over && !g.results().antsWin, '1 escapou cedo, resto capturada: predador vence');
+  console.log('escapou cedo + resto capturada -> predador OK'); }
 console.log('laststand OK');

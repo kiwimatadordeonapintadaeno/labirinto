@@ -17,7 +17,7 @@ const SKIP = new Set(['model', 'ctrl', 'netIn', 'def', 'run', 'kind', 'idx', 'co
 const LOCAL_KEEP = new Set([...POS, 'vy', 'air', 'lift', 'stamina', 'exhausted', 'speedNow', 'stepT', 'prevInteract', 'running', 'carryLookYaw', 'carryLookPitch', 'climb', 'unstickTo', 'dashT', 'slideT', 'lungeT', 'atkT', 'tongueT', 'tongueLen', 'slideVX', 'slideVZ']);
 const EDGES = ['attack', 'ability', 'ability2', 'use', 'slide', 'lunge', 'ping', 'next', 'prev'];
 const HELD = ['mx', 'mz', 'sprint', 'interact'];
-const GLOBALS = ['eggsTaken', 'collapseEnd', 'collapseLen', 'lastStand', 'lastStandWon', 'over', 'exitsPowered'];
+const GLOBALS = ['eggsTaken', 'collapseEnd', 'collapseLen', 'lastStand', 'lastStandWon', 'lastEscapeWin', 'over', 'exitsPowered'];
 
 const isPlain = (v) => v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype;
 const lerpAng = (a, b, k) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + d * k; };
@@ -258,6 +258,7 @@ export class NetSync {
     }
     if ('lastStand' in w) g.lastStand = this.dec(w.lastStand);
     if ('lastStandWon' in w) g.lastStandWon = w.lastStandWon;
+    if ('lastEscapeWin' in w) g.lastEscapeWin = w.lastEscapeWin;
     if (w.over && !g.over) this.clientEnd();
   }
   clientEnd() {
@@ -266,7 +267,7 @@ export class NetSync {
     const r = g.results();
     const won = g.role === 'ant' ? r.antsWin : !r.antsWin;
     g.ui.endFx?.(won ? 'win' : 'lose');
-    g.juice.banner(r.antsWin ? (r.lastStand ? 'A ÚLTIMA SOBREVIVEU!' : 'TODAS ESCAPARAM!') : 'O PREDADOR VENCEU', r.antsWin ? '#58ffc8' : '#ff5a4a', `${r.escaped} escaparam · ${r.caught} capturadas`);
+    g.juice.banner(r.antsWin ? (r.lastEscape ? 'A ÚLTIMA ESCAPOU!' : r.lastStand ? 'A ÚLTIMA SOBREVIVEU!' : 'TODAS ESCAPARAM!') : 'O PREDADOR VENCEU', r.antsWin ? '#58ffc8' : '#ff5a4a', `${r.escaped} escaparam · ${r.caught} capturadas`);
     setTimeout(() => g.onEnd(g.results()), 2200);
   }
 
