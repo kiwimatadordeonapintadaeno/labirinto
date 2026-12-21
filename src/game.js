@@ -22,6 +22,7 @@ import {
 } from './config.js';
 import { AntBot, MonsterBot } from './ai.js';
 import { Look, chosenStyle, identLamp } from './look.js';
+import { CocoonShell } from './casulo.js';
 import { MatchEvents } from './events.js';
 import { Tutorial } from './tutorial.js';
 import { BurialTrails } from './trails.js';
@@ -1563,6 +1564,7 @@ export class Game {
       a.escapeT = 0;
       a.escapeFrom = { x: a.x, y: a.y, z: a.z };
       a.escapeTo = { x: out.x, y: out.y, z: out.z };
+      a.escapeYaw = a.yaw; // a câmera da cutscene fica travada nessa direção
       a.escapeBanner = false;
       a.speedNow = 0;
       this.bark(a, 'out');
@@ -3690,12 +3692,18 @@ export class Game {
     // rainha respira
     if (this.map.queenModel) this.map.queenModel.root.scale.y = 5 * (1 + Math.sin(this.now * 0.9) * 0.025);
 
-    // casulo: filtro de terra/seda que aperta conforme o enterro avança
+    // casulo: casca 3D de terra/seda parada no mundo em volta de quem está enterrada
+    // (v2.3.14: antes era um filtro de tela que girava junto com a câmera)
     {
-      const want = v.state === 'buried' ? 0.55 + 0.45 * clamp(1 - v.buryT / BURY_TIME, 0, 1) : 0;
-      this.cocoonK = (this.cocoonK || 0) + (want - (this.cocoonK || 0)) * Math.min(1, dt * (want > 0 ? 3 : 2));
+      const inCocoon = v === this.local && v.state === 'buried' && !!v.spot;
+      if (inCocoon && !this.cocoonShell) this.cocoonShell = new CocoonShell(this.scene);
+      if (this.cocoonShell) {
+        const s = v.spot;
+        const pos = inCocoon ? (this._cocoonPos || (this._cocoonPos = new THREE.Vector3())).set(s.x + s.nx * 0.3, s.y + 0.55, s.z + s.nz * 0.3) : null;
+        this.cocoonShell.update(inCocoon, pos, inCocoon ? s : null, inCocoon ? 1 - v.buryT / BURY_TIME : 0, this.now, this.reduceFx());
+      }
       const u = this.look.post?.uniforms?.cocoon;
-      if (u) u.value = this.cocoonK < 0.01 ? 0 : this.cocoonK * (this.reduceFx() ? 0.8 : 1);
+      if (u) u.value = 0;
     }
     // zumbido da vespa: visão escurece
     this.updateEnv(dt, v);
@@ -3731,10 +3739,13 @@ export class Game {
     if (v.state === 'escaping' && v === this.local) {
       // câmera fica pra trás vendo a formiga subir pra luz
       const t = v.escapeTo;
-      cam.position.set(t.x - fwdX(v.yaw) * 3.2, v.escapeFrom.y + 1.1, t.z - fwdZ(v.yaw) * 3.2);
+      const ey = v.escapeYaw ?? v.yaw;
+      cam.position.set(t.x - fwdX(ey) * 3.2, v.escapeFrom.y + 1.1, t.z - fwdZ(ey) * 3.2);
       cam.lookAt(v.x, v.y + 0.4, v.z);
-    } else cam.rotation.y = v.yaw;
-    cam.rotation.x = v === this.local ? v.pitch : 0;
+    } else {
+      cam.rotation.y = v.yaw;
+      cam.rotation.x = v === this.local ? v.pitch : 0;
+    }
     cam.rotation.z = !this.reduceFx() && v === this.local && v.kind === 'monster' && v.atkT >= 0
       ? (v.atkSide || -1) * Math.sin(Math.min(v.atkT, 1) * Math.PI) * 0.055 : 0;
     if (v === this.local && v.wrapped) cam.rotation.z = Math.PI + (this.reduceFx() ? 0 : Math.sin(this.now * 1.7) * 0.08); // v2.2: de cabeça pra baixo
