@@ -18,6 +18,7 @@ export const LEVELS = [1.5, 7, 12.5]; // altura do chão de cada andar
 export const LEVEL_NAMES = ['andar de baixo', 'andar do meio', 'andar de cima'];
 const TR = 1.47;                     // raio dos túneis comuns (menos "catedral"; monstro grande ainda passa, verificado na geração)
 const NARROW_R = 0.74;               // raio das tocas (formiga e monstro pequeno)
+const RAMP_GOAL = 9;                 // teto de rampas por par de andares na 2ª passada (v2.4.2)
 const CRACK_R = 0.55;                // raio das frestas (só formiga)
 export const STEP_UP = 0.45, STEP_DOWN = 0.6;
 const ANT_R = 0.28, MON_R = 0.5;
@@ -365,6 +366,8 @@ export class AntMap {
     this.cleanupDeadEnds(R);
     // atalhos estreitos onde só formiga cabe (+ verticais só-de-formiga)
     this.makeShortcuts(R);
+    const added = this.extraRamps(rooms, hall);
+    if (this.openRooms(rooms, hall) + added) { this.finalize(); this.buildNav(); }
     this.repairRampFloors();
     // regra "sem beco" no mapa final: so poda de navegacao, sem selar
     // geometria nem remover passagem validada. repairRampFloors e a poda
@@ -469,10 +472,91 @@ export class AntMap {
   }
 
   // rampa entre andares: só aceita se passar por terra firme (sem furar outros túneis)
+  // v2.4.2: câmaras e entroncamentos mais largos (mais espaço aberto pro
+  // monstro), feito no fim: não pode encostar em fresta, loop nem rampa.
+  openRooms(rooms, hall) {
+    const keep = [];
+    for (const sc of this.shortcuts || []) for (let i = 0; i < sc.pts.length; i += 2) keep.push({ x: sc.pts[i].x, f: sc.pts[i].f, z: sc.pts[i].z, r: 0.9 });
+    for (const pts of this.sealedShortcuts || []) for (let i = 0; i < pts.length; i += 2) keep.push({ x: pts[i].x, f: pts[i].f, z: pts[i].z, r: 0.9 });
+    for (const l of this.loops || []) keep.push({ x: l.x, f: l.y, z: l.z, r: 3.7 });
+    let n = 0;
+    for (const o of rooms) {
+      if (o === hall || o.kind === 'balcony') continue;
+      const nr = o.kind === 'junc' ? 2.7 : o.r * 1.3;
+      const near = (q, rr) => q.f > o.f - 1.2 && q.f < o.f + o.h + 1 && Math.hypot(q.x - o.x, q.z - o.z) < nr + rr + 0.5;
+      if (keep.some((q) => near(q, q.r))) continue;
+      if (this.ramps.some((rp) => rp.a !== o && rp.b !== o && rp.pts.some((q) => near(q, q.r)))) continue;
+      this.carveEllipsoid(o.x, o.f + o.h * 0.35, o.z, nr, o.h * 0.65, o.f);
+      n++;
+    }
+    return n;
+  }
+
+  // v2.4.2: o monstro precisa de mobilidade — segunda passada de rampas,
+  // com RNG próprio (o resto do mapa sai igual ao de antes) e pontas também
+  // no meio dos túneis longos. Leva o total de ~5 para ~10 por mapa.
+  extraRamps(rooms, hall) {
+    let st = (this.seed ^ 0x5bd1e995) >>> 0, added = 0;
+    // depois das frestas: rampa nova não pode encostar em fresta/vertical/bolso/loop
+    const keep = [];
+    for (const sc of this.shortcuts || []) for (let i = 0; i < sc.pts.length; i += 2) keep.push(sc.pts[i]);
+    for (const pts of this.sealedShortcuts || []) for (let i = 0; i < pts.length; i += 2) keep.push(pts[i]);
+    for (const l of this.loops || []) keep.push({ x: l.x, f: l.y, z: l.z, r: 3.7 });
+    const avoid = (p) => keep.some((q) => Math.abs((q.f ?? q.y) - p.f) < 2.2 && Math.hypot(q.x - p.x, q.z - p.z) < p.r + (q.r || 0.8) + 0.4);
+    const RX = () => { st = (st * 1664525 + 1013904223) >>> 0; return st / 4294967296; };
+    for (let L = 0; L < 2; L++) {
+      const mids = (lv) => this.tunnelMids.filter((t) => t.level === lv && t.len > 7)
+        .map((t) => ({ kind: 'tmid', level: lv, f: LEVELS[lv], x: t.x, z: t.z, r: 1.3 }));
+      const A = rooms.filter((o) => o.level === L && o.kind !== 'balcony').concat(mids(L));
+      const B = rooms.filter((o) => o.level === L + 1 && o.kind !== 'balcony').concat(mids(L + 1));
+      const pairs = [];
+      for (const a of A) for (const b of B) {
+        const d = d2(a, b);
+        if (d < 8.5 || d > 38) continue;
+        pairs.push({ a, b, d, score: RX() * 9 - Math.abs(d - 20) * 0.2 + (a === hall ? 2.5 : 0) });
+      }
+      pairs.sort((p, q) => q.score - p.score);
+      const count = () => this.ramps.filter((r) => Math.min(r.a.level, r.b.level) === L).length;
+      let n = count();
+      for (const spacing of [7, 5, 3.5, 2.5]) {
+        for (const p of pairs) {
+          if (n >= RAMP_GOAL) break;
+          if (this.ramps.some((r) => (r.a === p.a && r.b === p.b) || (r.a === p.b && r.b === p.a))) continue;
+          for (let t = 0; t < 12; t++) {
+            const off = (RX() - 0.5) * p.d * (t < 5 ? 0.7 : 1.2); // curva mais aberta alonga rampa curta
+            if (this.tryRamp(p.a, p.b, RX, false, { off, spacing, avoid, slope: 0.55, merge: true })) { n++; added++; break; }
+          }
+        }
+        if (n >= RAMP_GOAL) break;
+      }
+    }
+    return added;
+  }
+
+  // laje de 1 m sob o piso da rampa onde ela passa por cima de outro túnel
+  bridgeSlab(pts) {
+    const arr = this.base;
+    for (const p of pts) {
+      if (!p.bridge) continue;
+      const rr = p.r + 0.4;
+      const x0 = Math.max(0, Math.floor((p.x - rr) / H)), x1 = Math.min(NX - 1, Math.ceil((p.x + rr) / H));
+      const z0 = Math.max(0, Math.floor((p.z - rr) / H)), z1 = Math.min(NZ - 1, Math.ceil((p.z + rr) / H));
+      const y0 = Math.max(0, Math.floor((p.f - 1.1) / H)), y1 = Math.min(NY - 1, Math.floor((p.f - 0.01) / H));
+      for (let iz = z0; iz <= z1; iz++)
+        for (let ix = x0; ix <= x1; ix++) {
+          if (Math.hypot(ix * H - p.x, iz * H - p.z) > rr) continue;
+          for (let iy = y0; iy <= y1; iy++) {
+            const i = iz * SZ + iy * SY + ix, v = iy * H - p.f;
+            if (v < arr[i]) arr[i] = v;
+          }
+        }
+    }
+  }
+
   tryRamp(a, b, R, force = false, opts = {}) {
     if (!a || !b || a === b) return false;
     const dxz = d2(a, b);
-    if (dxz < 8.5 || dxz > 30) return false;
+    if (dxz < 8.5 || dxz > 38) return false;
     const len = dxz;
     const px = -(b.z - a.z) / len, pz = (b.x - a.x) / len;
     let off = opts.off ?? (R() - 0.5) * len * 0.7;
@@ -490,7 +574,7 @@ export class AntMap {
     }
     // altura: plana até sair das câmaras, subida constante no meio
     const s0 = a.r * 0.95 + 0.8, s1 = plen - (b.r * 0.95 + 0.8), run = s1 - s0;
-    if (run < 4 || Math.abs(b.f - a.f) / run > 0.42) return false;
+    if (run < 4 || Math.abs(b.f - a.f) / run > (opts.slope ?? 0.42)) return false;
     let acc = 0;
     for (let s = 0; s < pts.length; s++) {
       if (s) acc += d2(pts[s], pts[s - 1]);
@@ -505,20 +589,32 @@ export class AntMap {
       let open = 0;
       for (let s = Math.floor(pts.length * 0.22); s < pts.length * 0.78; s++) {
         const p = pts[s], v = this.baseAt(p.x, p.f + 1, p.z);
-        if (v > 0.35) return false;
-        if (v > -1.6 && ++open > 2) return false;
+        // merge (2ª passada): pode atravessar espaço aberto desde que tenha chão por baixo
+        if (!opts.merge && v > 0.35) return false;
+        if (!opts.merge && v > -1.6 && ++open > 2) return false;
         const q = pts[Math.min(s + 1, pts.length - 1)];
         const dl = Math.hypot(q.x - p.x, q.z - p.z) || 1;
         const nx = -(q.z - p.z) / dl, nz = (q.x - p.x) / dl;
         for (const side of [0, 1, -1])
-          if (this.baseAt(p.x + nx * side, p.f - 0.8, p.z + nz * side) > -0.8) return false;
+          if (this.baseAt(p.x + nx * side, p.f - 0.8, p.z + nz * side) > -0.8) {
+            // ponte (2ª passada): túnel de baixo fundo o bastante ganha laje sob a rampa
+            // ou, rente ao chão de baixo, a rampa só desemboca no túnel (degrau baixo)
+            const lift = p.f - Math.min(a.f, b.f);
+            if (opts.merge && (lift >= 3.2 || lift <= 0.9)) { if (lift >= 3.2) p.bridge = true; continue; }
+            return false;
+          }
       }
       if (!force && this.ramps.some((r) => d2(r.mid, pts[pts.length >> 1]) < (opts.spacing ?? 7))) return false;
+      if (opts.avoid && pts.some(opts.avoid)) return false;
+      // merge: não cruzar o meio de outra rampa (o piso inclinado de uma corta o da outra)
+      if (opts.merge && this.ramps.some((r) => r.pts.some((q, i) => i > r.pts.length * 0.15 && i < r.pts.length * 0.85
+        && pts.some((p, j) => j > pts.length * 0.12 && j < pts.length * 0.88 && Math.abs(q.f - p.f) < 3.5 && Math.hypot(q.x - p.x, q.z - p.z) < q.r + p.r + 0.6)))) return false;
     }
     this.carvePath(this.base, pts);
+    if (opts.merge) this.bridgeSlab(pts);
     const m = pts[pts.length >> 1];
     this.ramps.push({ mid: { x: m.x, y: m.f, z: m.z }, a, b, pts });
-    if (this.roomLinks) this.roomLinks.push({ a, b, kind: 'ramp' });
+    if (this.roomLinks && a.kind !== 'tmid' && b.kind !== 'tmid') this.roomLinks.push({ a, b, kind: 'ramp' });
     return true;
   }
 

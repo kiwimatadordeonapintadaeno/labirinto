@@ -23,7 +23,7 @@ class Stub {
     this.attributes = new Proxy({}, { get: (a, p) => a[p] ?? (a[p] = { needsUpdate: false, array: new Float32Array(3), count: 0, setUsage() { return this; } }) });
     this.setAttribute = (name, attr) => { this.attributes[name] = attr; return this; };
     this.setDrawRange = () => {};
-    this.material = { map: null, opacity: 1, transparent: false, userData: {}, color: { set() {}, copy() {} }, dispose() {}, clone() { return { ...this, userData: { ...this.userData } }; } };
+    this.material = { map: null, opacity: 1, transparent: false, userData: {}, color: col, dispose() {}, clone() { return { ...this, userData: { ...this.userData } }; } };
     this.geometry = { attributes: new Proxy({}, { get: (a, p) => a[p] ?? (a[p] = { needsUpdate: false, array: new Float32Array(3), count: 0 }) }), setAttribute() {}, computeVertexNormals() {}, scale() {}, rotateX() {}, rotateY() {}, rotateZ() {}, translate() {}, dispose() {}, clone() { return this; } };
     const self = new Proxy(this, {
       get(t, p) {
