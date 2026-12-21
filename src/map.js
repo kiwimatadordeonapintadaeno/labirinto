@@ -377,6 +377,14 @@ export class AntMap {
     this.cleanupDeadEnds(R, true);
     for (const sc of this.shortcuts || []) this.validateShortcut(sc);
     this.repairLoopRings(R);
+    // selo de fresta/rampa pode desconectar o monstro grande (cls=3) do
+    // spawn DEPOIS do reparo inicial (6/12 seeds). Remendar no fim reabre
+    // alcova/cria beco; em vez disso rejeita o mapa: o construtor tenta
+    // seed+7919 (deterministico, online igual pra todos) (v2.4.6)
+    const start3 = this.nodes.filter((n) => (n.sz ?? 0) >= 3 && !n.narrow).sort((a, b) => ((a.x-this.spawnRoom.x)**2+(a.z-this.spawnRoom.z)**2+((a.y-this.spawnRoom.f)*2)**2) - ((b.x-this.spawnRoom.x)**2+(b.z-this.spawnRoom.z)**2+((b.y-this.spawnRoom.f)*2)**2))[0];
+    const seen3 = new Set(), stack3 = start3 ? [start3.i] : [];
+    while (stack3.length) { const n = this.nodes[stack3.pop()]; if (!n || seen3.has(n.i) || (n.sz ?? 0) < 3 || n.narrow) continue; seen3.add(n.i); for (const j of n.nb) stack3.push(j); }
+    if (!this.roomNodes(this.monsterRoom).some((n) => seen3.has(n.i))) throw new Error('cls3 desconectado');
     // ninguém pode nascer longe de tudo
     this.reach = this.flood(this.nearestNode(this.spawnRoom.x, this.spawnRoom.f, this.spawnRoom.z, 'mon'), true);
     this.makeSpawnPoints(R);
@@ -770,7 +778,7 @@ export class AntMap {
   sealShortcut(pts) {
     for (let i = 0; i < pts.length - 1; i += 3) {
       const a = pts[i], b = pts[Math.min(i + 3, pts.length - 1)];
-      this.solids.push({ ax: a.x, ay: a.f + 0.35, az: a.z, bx: b.x, by: b.f + 0.35, bz: b.z, r: 0.62, kind: 'seal' });
+      this.solids.push({ ax: a.x, ay: a.f + 0.35, az: a.z, bx: b.x, by: b.f + 0.35, bz: b.z, r: 0.62, kind: 'seal', mouth: i < 3 || i > pts.length - 7 });
     }
     (this.sealedShortcuts ||= []).push(pts);
   }

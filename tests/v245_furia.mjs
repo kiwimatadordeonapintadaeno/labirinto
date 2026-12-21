@@ -23,14 +23,14 @@ const controls = { read:()=>emptyInput(), reset(){}, enabled:true };
 const mk = (role='ant', type='escorpiao') => new Game({ renderer, ui, sfx: anyProxy(), controls, role, monsterType: type, seed: 42, onEnd: () => {}, coarse: false });
 const g = mk('ant','aranha');
 assert.equal(g.fury,false);
-g.eggsTaken = g.eggs.length - 4; // faltam 4: ainda nao
+g.eggsTaken = g.eggs.length - 2; // faltam 2: ainda nao
 const a = g.ants[0]; a.egg = g.eggs[0]; g.deliverEgg(a);
-assert.equal(g.fury,true,'faltam 3 -> furia');
+assert.equal(g.fury,true,'falta 1 -> furia');
 assert.equal(g.cdScale(),1/1.5);
-// localiza todas a cada 18s
+// localiza todas a cada 10s
 g.updateFury();
 assert.ok(g.ants.every(x=>!x.inGame || x.furyPingUntil>g.now),'ping em todas');
-assert.ok(Math.abs(g.furyRevealAt-(g.now+18))<0.01,'proximo ping 18s');
+assert.ok(Math.abs(g.furyRevealAt-(g.now+10))<0.01,'proximo ping 10s');
 // dano 2x: aranha 3 golpes -> hp cai 2*(4/3)
 const v=g.ants[1]; v.hp=4; v.safeUntil=0; v.slideT=0; v.shieldUntil=0;
 g.damage(v,g.monster);

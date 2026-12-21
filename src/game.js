@@ -191,7 +191,7 @@ export class Game {
     this.snap = null;          // foto do momento (jpeg) para a tela de derrota
     this.snapAt = null;
     this.eggsTaken = 0;
-    this.fury = false; this.furyRevealAt = Infinity; // FURIA DO MONSTRO (Mateus): faltam 3 ovos
+    this.fury = false; this.furyRevealAt = Infinity; // FURIA DO MONSTRO (Mateus): falta 1 ovo
     this.exitsPowered = false; // 7 ovos entregues: dá para cavar as saídas
     this.collapseEnd = null;   // hora em que o formigueiro desaba
     this.collapseLen = 0;
@@ -668,7 +668,7 @@ export class Game {
     this.pts(e, 'obj', 300, 'Ovo na rainha');
     this.bark(e, 'deliver');
     this.burst.emit(e.x, e.y + 0.6, e.z, 0xffd34d, 60, 3, 5);
-    if (!this.fury && this.eggs.length - this.eggsTaken <= 3) this.startFury();
+    if (!this.fury && this.eggs.length - this.eggsTaken <= 1) this.startFury();
     if (this.eggsTaken >= this.eggs.length) {
       this.powerExits();
       this.juice.banner(this.role === 'ant' ? 'SAÍDAS LIBERADAS!' : 'ELAS VÃO FUGIR!', settings.colorblind ? '#ff8c1a' : this.role === 'ant' ? '#58ffc8' : '#ff5a4a', 'encostou na saída, fugiu; todas escapam ou morrem');
@@ -677,7 +677,7 @@ export class Game {
 
   startFury() {
     this.fury = true;
-    this.furyRevealAt = this.now; // localiza todas ja, depois a cada 18 s
+    this.furyRevealAt = this.now; // localiza todas ja, depois a cada 10 s
     this.juice.banner('🔥 FÚRIA DO MONSTRO!', '#ff5a4a', 'ele sabe onde vocês estão');
     this.caption('[fúria do monstro]');
     this.sfx.lungeWarn?.();
@@ -686,7 +686,7 @@ export class Game {
   }
   updateFury() {
     if (!this.fury || this.over || this.now < this.furyRevealAt) return;
-    this.furyRevealAt = this.now + 18;
+    this.furyRevealAt = this.now + 10;
     for (const a of this.ants) if (a.inGame) { a.furyPingUntil = this.now + 3; this.reveal(a, 3, 'fúria do monstro', true); }
     if (this.role === 'ant' && this.local.inGame) this.caption('[ele localizou todas]');
   }
@@ -2310,7 +2310,7 @@ export class Game {
     return best;
   }
 
-  struggleNeed() { return this.monster.type === 'sapo' ? 36 : STRUGGLE_PRESSES; }
+  struggleNeed() { return this.monster.type === 'sapo' ? 108 : STRUGGLE_PRESSES; }
   terrorRadius() { return TERROR_RADIUS * (this.monster.type === 'louva' ? 0.55 : 1); }
   // grilo sente formigas perto mesmo através das paredes
   senses(m, a) { return m.type === 'grilo' && hyp(m, a) < 4.5; }
