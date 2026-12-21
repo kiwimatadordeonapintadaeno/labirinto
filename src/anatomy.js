@@ -167,6 +167,7 @@ export function restoreChar(ch) {
   }
   for (const L of ch.legGroups) L.g.scale.copy(L.scale);
   ch.model.body.position.copy(ch.bodyPos);
+  ch.model.lift = 0;
 }
 
 // ---------- forma: geometria, proporções, pernas ----------
@@ -205,6 +206,7 @@ export function shapeChar(ch, an, seed = 1) {
   model.root.updateMatrixWorld(true);
   const b = new THREE.Box3().setFromObject(model.body);
   model.body.position.y += ch.baseMinY - b.min.y;
+  model.lift = model.body.position.y - ch.bodyPos.y; // o animate do jogo soma isso todo quadro
   model.root.updateMatrixWorld(true);
 }
 
@@ -262,6 +264,8 @@ function glowSprite(tex, color, size) {
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
   sp.scale.setScalar(size);
   sp.renderOrder = 4;
+  sp.userData.eyeBase = size; // o jogo escala o brilho com a distância
+  sp.userData.eyeOpacity = 0.85;
   return sp;
 }
 const basic = (color, o = {}) => new THREE.MeshBasicMaterial({ color, ...o });

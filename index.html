@@ -94,6 +94,15 @@ h1{font:400 clamp(26px,4.4vw,56px)/1.02 "Bungee",sans-serif;margin:0;color:var(-
 #settings{background:radial-gradient(circle at 50% 40%,#2b160c,#050302 75%);z-index:30}
 .settings-card{width:min(680px,100%);max-height:100%;overflow-y:auto;text-align:left}
 .settings-card h2{font-family:Bungee,sans-serif;font-size:clamp(24px,5vw,36px);color:var(--egg);margin:0 0 4px}
+.vis-card{width:min(980px,100%)}
+.vis-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:10px}
+.vis-item{all:unset;box-sizing:border-box;cursor:pointer;border:2px solid #4a2e1a;border-radius:10px;overflow:hidden;background:#1a0e08;display:flex;flex-direction:column;transition:transform .15s,border-color .15s}
+.vis-item img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#000}
+.vis-item span{padding:6px 8px;font:600 16px/1.15 "Barlow Condensed",sans-serif;color:var(--ink,#f1e6d4)}
+.vis-item:hover,.vis-item:focus-visible{transform:translateY(-2px);border-color:#a8743a}
+.vis-item[aria-checked="true"]{border-color:var(--egg);box-shadow:0 0 0 2px var(--egg),0 0 18px rgba(255,211,77,.35)}
+.vis-item[aria-checked="true"] span{color:var(--egg)}
+#visuals:not([hidden]) .vis-card{animation:cardIn .4s cubic-bezier(.2,1.2,.4,1) both}
 .settings-card .sub{color:var(--dim);margin:0 0 14px;font-weight:500}
 .set-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 20px}
 .set-field{display:grid;gap:4px;font-size:16px}
@@ -591,11 +600,12 @@ html,body,canvas,img{forced-color-adjust:none}
       <div class="mLinks">
         <button id="tutAnt">Tutorial formiga</button>
         <button id="tutMon">Tutorial monstro</button>
+        <button id="openVisuals" aria-haspopup="true">🎨 Visuais</button>
         <button id="openSettings" aria-haspopup="true">⚙ Configurações</button>
       </div>
     </div>
   </div>
-  <div class="version" aria-label="Versão do jogo">v2.3.11</div>
+  <div class="version" aria-label="Versão do jogo">v2.3.12</div>
 </section>
 
 <section id="settings" class="screen" hidden aria-labelledby="settingsTitle">
@@ -725,12 +735,23 @@ html,body,canvas,img{forced-color-adjust:none}
   </div>
 </section>
 
+<section id="visuals" class="screen" hidden aria-labelledby="visTitle">
+  <div class="panel settings-card vis-card">
+    <h2 id="visTitle">Visuais</h2>
+    <div id="visGrid" class="vis-grid" role="radiogroup" aria-labelledby="visTitle"></div>
+    <div class="row" style="margin-top:14px;justify-content:flex-start">
+      <button class="big main go" id="visualsBack" style="width:auto;min-width:180px;justify-content:center">Voltar</button>
+    </div>
+  </div>
+</section>
+
 <section id="pause" class="screen" hidden>
   <div class="card">
     <div class="who" style="font-size:52px">Pausado</div>
     <p class="seedline" id="psSeed"></p>
     <div class="row" style="margin-top:20px">
       <button class="big main go" id="psGo">Continuar</button>
+      <button class="big go" id="psVisuals" aria-haspopup="true">🎨 Visuais</button>
       <button class="big go" id="psSettings" aria-haspopup="true">⚙ Configurações</button>
       <button class="big go" id="psMenu">Sair para o menu</button>
     </div>
@@ -830,46 +851,46 @@ html,body,canvas,img{forced-color-adjust:none}
 {
  "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-  "./src/ai.js": "./src/ai.js?v=2.3.11",
-  "./src/anatomy.js": "./src/anatomy.js?v=2.3.11",
-  "./src/antlion.js": "./src/antlion.js?v=2.3.11",
-  "./src/audio-assets.js": "./src/audio-assets.js?v=2.3.11",
-  "./src/audio.js": "./src/audio.js?v=2.3.11",
-  "./src/batch.js": "./src/batch.js?v=2.3.11",
-  "./src/cavein.js": "./src/cavein.js?v=2.3.11",
-  "./src/config.js": "./src/config.js?v=2.3.11",
-  "./src/controls.js": "./src/controls.js?v=2.3.11",
-  "./src/escape.js": "./src/escape.js?v=2.3.11",
-  "./src/events.js": "./src/events.js?v=2.3.11",
-  "./src/feign.js": "./src/feign.js?v=2.3.11",
-  "./src/firefly.js": "./src/firefly.js?v=2.3.11",
-  "./src/fungusblink.js": "./src/fungusblink.js?v=2.3.11",
-  "./src/game.js": "./src/game.js?v=2.3.11",
-  "./src/identidades.js": "./src/identidades.js?v=2.3.11",
-  "./src/intro.js": "./src/intro.js?v=2.3.11",
-  "./src/juice.js": "./src/juice.js?v=2.3.11",
-  "./src/lightslots.js": "./src/lightslots.js?v=2.3.11",
-  "./src/look.js": "./src/look.js?v=2.3.11",
-  "./src/main.js": "./src/main.js?v=2.3.11",
-  "./src/map.js": "./src/map.js?v=2.3.11",
-  "./src/minimap.js": "./src/minimap.js?v=2.3.11",
-  "./src/models.js": "./src/models.js?v=2.3.11",
-  "./src/noise.js": "./src/noise.js?v=2.3.11",
-  "./src/post.js": "./src/post.js?v=2.3.11",
-  "./src/revealsil.js": "./src/revealsil.js?v=2.3.11",
-  "./src/settings.js": "./src/settings.js?v=2.3.11",
-  "./src/showcase.js": "./src/showcase.js?v=2.3.11",
-  "./src/styles.js": "./src/styles.js?v=2.3.11",
-  "./src/tension.js": "./src/tension.js?v=2.3.11",
-  "./src/themes.js": "./src/themes.js?v=2.3.11",
-  "./src/trails.js": "./src/trails.js?v=2.3.11",
-  "./src/tutorial.js": "./src/tutorial.js?v=2.3.11",
-  "./src/util.js": "./src/util.js?v=2.3.11",
-  "./src/waterfall.js": "./src/waterfall.js?v=2.3.11",
-  "./src/webtrap.js": "./src/webtrap.js?v=2.3.11"
+  "./src/ai.js": "./src/ai.js?v=2.3.12",
+  "./src/anatomy.js": "./src/anatomy.js?v=2.3.12",
+  "./src/antlion.js": "./src/antlion.js?v=2.3.12",
+  "./src/audio-assets.js": "./src/audio-assets.js?v=2.3.12",
+  "./src/audio.js": "./src/audio.js?v=2.3.12",
+  "./src/batch.js": "./src/batch.js?v=2.3.12",
+  "./src/cavein.js": "./src/cavein.js?v=2.3.12",
+  "./src/config.js": "./src/config.js?v=2.3.12",
+  "./src/controls.js": "./src/controls.js?v=2.3.12",
+  "./src/escape.js": "./src/escape.js?v=2.3.12",
+  "./src/events.js": "./src/events.js?v=2.3.12",
+  "./src/feign.js": "./src/feign.js?v=2.3.12",
+  "./src/firefly.js": "./src/firefly.js?v=2.3.12",
+  "./src/fungusblink.js": "./src/fungusblink.js?v=2.3.12",
+  "./src/game.js": "./src/game.js?v=2.3.12",
+  "./src/identidades.js": "./src/identidades.js?v=2.3.12",
+  "./src/intro.js": "./src/intro.js?v=2.3.12",
+  "./src/juice.js": "./src/juice.js?v=2.3.12",
+  "./src/lightslots.js": "./src/lightslots.js?v=2.3.12",
+  "./src/look.js": "./src/look.js?v=2.3.12",
+  "./src/main.js": "./src/main.js?v=2.3.12",
+  "./src/map.js": "./src/map.js?v=2.3.12",
+  "./src/minimap.js": "./src/minimap.js?v=2.3.12",
+  "./src/models.js": "./src/models.js?v=2.3.12",
+  "./src/noise.js": "./src/noise.js?v=2.3.12",
+  "./src/post.js": "./src/post.js?v=2.3.12",
+  "./src/revealsil.js": "./src/revealsil.js?v=2.3.12",
+  "./src/settings.js": "./src/settings.js?v=2.3.12",
+  "./src/showcase.js": "./src/showcase.js?v=2.3.12",
+  "./src/styles.js": "./src/styles.js?v=2.3.12",
+  "./src/tension.js": "./src/tension.js?v=2.3.12",
+  "./src/themes.js": "./src/themes.js?v=2.3.12",
+  "./src/trails.js": "./src/trails.js?v=2.3.12",
+  "./src/tutorial.js": "./src/tutorial.js?v=2.3.12",
+  "./src/util.js": "./src/util.js?v=2.3.12",
+  "./src/waterfall.js": "./src/waterfall.js?v=2.3.12",
+  "./src/webtrap.js": "./src/webtrap.js?v=2.3.12"
  }
 }
 </script>
-<script type="module" src="./src/main.js?v=2.3.11"></script>
+<script type="module" src="./src/main.js?v=2.3.12"></script>
 </body>
 </html>

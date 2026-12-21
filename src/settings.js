@@ -48,6 +48,7 @@ const DEFAULTS = {
   leftHanded: false,
   sprintPush: false,    // v2.0.3: botão CORRER por padrão; empurrar o joystick só anda
   sprintPushChosen: false,
+  visual: '', // v2.3.12: identidade escolhida na aba Visuais ('' = padrão)
 };
 
 export const settings = { ...DEFAULTS };
@@ -62,6 +63,7 @@ const bool = (v, fallback) => (typeof v === 'boolean' ? v : fallback);
 function sanitize(raw = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
   return {
+    visual: typeof src.visual === 'string' && /^[a-z0-9]{0,24}$/.test(src.visual) ? src.visual : '',
     mouseSens: clamp(src.mouseSens, 0.2, 3, DEFAULTS.mouseSens),
     touchSens: clamp(src.touchSens, 0.2, 3, DEFAULTS.touchSens),
     sensChosen: bool(src.sensChosen, false),

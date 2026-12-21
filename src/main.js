@@ -8,6 +8,7 @@ import { angDiff, yawTo } from './util.js';
 import { Minimap } from './minimap.js';
 import { silStage } from './revealsil.js';
 import { settings, saveSettings, onSettings } from './settings.js';
+import { STYLES } from './styles.js';
 
 const $ = (id) => document.getElementById(id);
 const coarse = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -576,7 +577,7 @@ controls.bindTap($('bLunge'), 'lunge'); // v1.5.0 pulo imediato, recarga 8 s
 let game = null, running = false, paused = false, last = performance.now();
 
 function show(id) {
-  for (const s of ['menu', 'pick', 'reveal', 'end', 'pause', 'rotate', 'settings']) $(s).hidden = s !== id;
+  for (const s of ['menu', 'pick', 'reveal', 'end', 'pause', 'rotate', 'settings', 'visuals']) $(s).hidden = s !== id;
   if (id === 'menu') menuEnter();
 }
 
@@ -732,6 +733,38 @@ function closeSettings() {
 for (const [id, key] of SET_FIELDS) $(id).addEventListener('input', (e) => saveSettings({ [key]: Number(e.target.value) }));
 for (const [id, key] of SET_CHECKS) $(id).addEventListener('change', (e) => saveSettings(key === 'reduceEffects' ? { reduceEffects: e.target.checked, fxChosen: true } : key === 'captions' ? { captions: e.target.checked, capChosen: true } : { [key]: e.target.checked }));
 $('setQuality').addEventListener('change', (e) => saveSettings({ quality: e.target.value }));
+// v2.3.12 (pedido do Mateus): aba Visuais no menu e no pause. Escolher aplica na hora
+// (no pause remonta os bichos com a anatomia da identidade) e fica salvo.
+let visualsReturn = 'menu';
+const VISUALS = [{ id: '', name: 'Padrão', img: 'terror' }, ...STYLES.filter((s) => s.fresh).map((s) => ({ id: s.id, name: s.name, img: s.id }))];
+function syncVisuals() {
+  for (const b of $('visGrid').children) b.setAttribute('aria-checked', String(b.dataset.id === (settings.visual || '')));
+}
+for (const v of VISUALS) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'vis-item';
+  b.setAttribute('role', 'radio');
+  b.dataset.id = v.id;
+  b.innerHTML = '<img loading="lazy" alt="" src="img/visuais/' + v.img + '.jpg"><span></span>';
+  b.querySelector('span').textContent = v.name;
+  b.onclick = () => {
+    saveSettings({ visual: v.id });
+    syncVisuals();
+    sfx.click?.();
+    if (game) game.applyVisual();
+  };
+  $('visGrid').appendChild(b);
+}
+function openVisuals(from) {
+  visualsReturn = from;
+  syncVisuals();
+  show('visuals');
+  ($('visGrid').querySelector('[aria-checked="true"]') || $('visualsBack')).focus();
+}
+$('openVisuals').onclick = () => openVisuals('menu');
+$('psVisuals').onclick = () => openVisuals('pause');
+$('visualsBack').onclick = () => show(visualsReturn);
 $('openSettings').onclick = () => openSettings('menu');
 $('psSettings').onclick = () => openSettings('pause');
 $('settingsBack').onclick = closeSettings;
@@ -1161,6 +1194,7 @@ document.addEventListener('pointerlockchange', () => {
 });
 addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && !$('settings').hidden) { closeSettings(); return; }
+  if (e.code === 'Escape' && !$('visuals').hidden) { show(visualsReturn); return; }
   if (e.code === 'Escape' && running) pause(!paused);
   if (e.code === 'KeyM' && running && !paused) minimap.toggle();
   if (e.code === 'KeyP' && running && !paused && game && game.tut && !game.tut.done) { game.tut.skip(); $('tutSkip').hidden = true; }

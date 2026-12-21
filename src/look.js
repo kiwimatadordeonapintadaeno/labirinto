@@ -11,8 +11,14 @@ import { STYLES, convert, makeEyes } from './styles.js';
 import { Post } from './post.js';
 import { glowTexture } from './map.js';
 import { settings, onSettings, isCoarseTouch } from './settings.js';
+import { indexChar, shapeChar, adornChar, seedOf } from './anatomy.js';
 
 export const LOOK_ID = 'terror';
+// identidade escolhida na aba Visuais (settings.visual); vazio = padrão terror
+export function chosenStyle() {
+  const v = settings?.visual;
+  return STYLES.find((s) => s.fresh && s.id === v) || STYLES.find((s) => s.id === LOOK_ID);
+}
 const RETRO_H = 300; // linhas de imagem do modo retro (o PS1 tinha 240)
 const ICO = new THREE.IcosahedronGeometry(1, 1);
 // dentro dos túneis a luz é localizada: ambiente baixo, lanterna é a luz principal
@@ -26,7 +32,7 @@ export const QUALITY_PROFILES = {
 };
 
 export class Look {
-  constructor(renderer, st = STYLES.find((s) => s.id === LOOK_ID)) {
+  constructor(renderer, st = chosenStyle()) {
     this.st = st;
     this.renderer = renderer;
     this.cache = new Map();
@@ -47,6 +53,16 @@ export class Look {
         if (this._setupArgs) this.setup(...this._setupArgs);
       });
     }
+  }
+
+  // troca de identidade no meio da partida (aba Visuais no pause)
+  setStyle(st) {
+    this.st = st;
+    this.cache.clear();
+    this.applyPost();
+    if (this._setupArgs) this.setup(...this._setupArgs);
+    if (this._mapMesh) this.mapMesh(this._mapMesh);
+    this.applyScenery();
   }
 
   profile() {
@@ -103,7 +119,7 @@ export class Look {
     this.monsterView = !!monsterView;
     this.applyPost();
     scene.fog.color.set(th ? th.fog : GAME.fog);
-    if (scene.fog.isFogExp2) scene.fog.density = (th?.fogDensity ?? GAME.fogDensity) * (monsterView ? 0.9 : 1);
+    if (scene.fog.isFogExp2) scene.fog.density = (st.fresh ? st.fog[1] : th?.fogDensity ?? GAME.fogDensity) * (monsterView ? 0.9 : 1);
     scene.background = new THREE.Color(th ? th.fog : GAME.fog);
     hemi.color.set(th ? th.hemiSky : st.hemi[0]);
     hemi.groundColor.set(th ? th.hemiGround : st.hemi[1]);
@@ -111,6 +127,15 @@ export class Look {
     lamp.color.set(monsterView ? 0xd8dcff : th ? th.lamp : st.lamp ? st.lamp[0] : 0xffffff);
     lamp.intensity = th ? th.lampI : GAME.lamp;
     lamp.distance = st.lamp ? st.lamp[2] : 26;
+    if (st.fresh) {
+      // identidade: cor da neblina e do ambiente dela; força continua a do mapa
+      scene.fog.color.set(st.fog[0]);
+      scene.background = new THREE.Color(st.fog[0]);
+      hemi.color.set(st.hemi[0]);
+      hemi.groundColor.set(st.hemi[1]);
+      hemi.intensity = Math.max(hemi.intensity, st.hemi[2] * 0.7);
+      if (!monsterView && st.lamp) lamp.color.set(st.lamp[0]);
+    }
   }
 
   material(m, role) {
@@ -118,7 +143,8 @@ export class Look {
     const key = m.uuid + role;
     let c = this.cache.get(key);
     if (!c) {
-      c = m.userData.isMap ? m : convert(m, this.st.chars || 'standard', this.st, role);
+      const type = role === 'prop' && this.st.fresh ? this.st.props || 'standard' : this.st.chars || 'standard';
+      c = m.userData.isMap ? m : convert(m, type, this.st, role);
       this.cache.set(key, c);
     }
     return c;
@@ -148,6 +174,17 @@ export class Look {
   character(model, kind, role) {
     this.sweep(model.root, role);
     const st = this.st;
+    if (st.anat && !model._anat) {
+      // identidade com anatomia própria (o boneco tem que ter sido montado sem mescla)
+      const ch = { model, kind, role };
+      indexChar(ch);
+      const seed = seedOf(st, kind.length * 7 + (role === 'ant' ? 1 : 0));
+      shapeChar(ch, st.anat, seed);
+      const extras = adornChar(ch, st, this.glow, seed);
+      model._anat = ch;
+      model.eyeSprites = [];
+      for (const o of extras) o.traverse((x) => { x.userData.looked = true; x.userData.noLook = true; if (x.isSprite) model.eyeSprites.push(x); });
+    }
     if (st.eyes && !(kind === 'ant' && st.antEyes === false) && model.body && !model._eyesAdded) {
       model._eyesAdded = true;
       const eyes = makeEyes(kind, st, this.glow);
@@ -161,8 +198,18 @@ export class Look {
   mapMesh(mesh) {
     const mp = this.st.map;
     if (!mp) return;
-    const base = mesh.material;
-    const m = new THREE.MeshLambertMaterial({ vertexColors: true, color: new THREE.Color(this.th ? 0xffffff : GAME.mapTint), map: mp.tex ? base.map : null, flatShading: !!mp.flat });
+    const base = mesh.userData.baseMat0 || mesh.material;
+    mesh.userData.baseMat0 = base;
+    this._mapMesh = mesh;
+    const tint = new THREE.Color(this.st.fresh ? mp.tint ?? 0xffffff : this.th ? 0xffffff : GAME.mapTint);
+    let m;
+    if (this.st.fresh && mp.type === 'toon') {
+      // identidade desenhada: chão e paredes em faixas, como os bichos
+      m = new THREE.MeshToonMaterial({ vertexColors: true, color: tint, map: mp.tex ? base.map : null, gradientMap: convert(new THREE.MeshStandardMaterial(), 'toon', { steps: mp.steps || 3 }).gradientMap });
+    } else if (this.st.fresh && mp.type === 'standard') {
+      // identidade com relevo: a textura de terra vira relevo de verdade
+      m = new THREE.MeshStandardMaterial({ vertexColors: true, color: tint, map: mp.tex ? base.map : null, bumpMap: mp.tex ? base.map : null, bumpScale: mp.bump ?? 2.5, roughness: 0.95, metalness: 0, flatShading: !!mp.flat });
+    } else m = new THREE.MeshLambertMaterial({ vertexColors: true, color: tint, map: mp.tex ? base.map : null, flatShading: !!mp.flat });
     mesh.material = m;
     mesh.userData.looked = true;
   }
@@ -174,13 +221,47 @@ export class Look {
       if (before.has(o)) continue;
       o.traverse((l) => {
         if (!l.isLight) return;
+        l.userData.orig = l.intensity;
         l.intensity *= this.st.lampScale ?? 1;
         l.userData.base = l.intensity;
         l.userData.pos = l.getWorldPosition(new THREE.Vector3());
         out.push(l);
       });
     }
+    this._mapLights = out;
     return out;
+  }
+
+  // cenário (raízes, fungos, pedras, cristais, brilhos): a identidade vale pra eles também
+  scenery(scene, before) {
+    const meshes = [], sprites = [];
+    for (const o of scene.children) {
+      if (before.has(o)) continue;
+      o.traverse((m) => {
+        if (m.isMesh && !m.userData.isMap) { m.userData.propBase = m.material; meshes.push(m); }
+        else if (m.isSprite) { m.userData.spriteVis = m.visible; sprites.push(m); }
+      });
+    }
+    this._scenery = { meshes, sprites };
+    this.applyScenery();
+  }
+
+  applyScenery() {
+    const st = this.st, sc = this._scenery;
+    if (sc) {
+      for (const m of sc.meshes) {
+        const b = m.userData.propBase;
+        if (Array.isArray(b)) continue;
+        m.material = st.fresh ? this.material(b, 'prop') : b;
+      }
+      for (const s of sc.sprites) s.visible = s.userData.spriteVis && !(st.fresh && st.noSprites);
+    }
+    // força das luzes do mapa (o pisca-pisca usa userData.base)
+    for (const l of this._mapLights || []) {
+      if (l.userData.orig === undefined) continue;
+      l.intensity = l.userData.orig * (st.lampScale ?? 1);
+      l.userData.base = l.intensity;
+    }
   }
 
   // perigo (formiga): vermelho que pulsa, mais forte quanto mais perto

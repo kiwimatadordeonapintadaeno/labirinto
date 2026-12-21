@@ -21,7 +21,7 @@ import {
   FUNGUS_REVIVE_TIME, FUNGUS_REACH, FUNGUS_COOLDOWN,
 } from './config.js';
 import { AntBot, MonsterBot } from './ai.js';
-import { Look } from './look.js';
+import { Look, chosenStyle } from './look.js';
 import { MatchEvents } from './events.js';
 import { Tutorial } from './tutorial.js';
 import { BurialTrails } from './trails.js';
@@ -35,7 +35,7 @@ import { Waterfall } from './waterfall.js';
 import { WebTraps } from './webtrap.js';
 const STING = { WIND: 0.45, AHEAD: 2.2, R: 1.6 }; // v2.2 #13 ferrão do escorpião em área
 import { LightSlots } from './lightslots.js';
-import { mergeStatic } from './batch.js';
+import { mergeStatic, MERGE } from './batch.js';
 import { Feign } from './feign.js';
 import { Firefly } from './firefly.js';
 import { FungusBlink } from './fungusblink.js';
@@ -212,12 +212,14 @@ export class Game {
     this.theme = this.map.theme;
     look.th = this.theme;
     this.map.setMonsterSize(MONSTERS[monsterType].size || 2);
-    const mapMesh = this.map.buildMesh();
+    const mapMesh = (this.mapMesh = this.map.buildMesh());
     look.mapMesh(mapMesh);
+    MERGE.on = !look.st.anat; // identidade com anatomia: bonecos montados peça por peça
     scene.add(mapMesh);
     const before = new Set(scene.children);
     this.map.decorate(scene);
     this.mapLights = look.mapLights(scene, before);
+    look.scenery(scene, before); // identidade visual vale pro cenário também
     this.fungusBlink = new FungusBlink((this.map.fungusClusters || []).length);
     this._fungusT = 0;
 
@@ -228,6 +230,8 @@ export class Game {
     lamp.position.set(0, 0.15, 0);
     this.camera.add(lamp);
     look.setup(scene, hemi, lamp, monsterView, this.theme);
+    this.viewFog = v.fog;
+    if (look.st.fresh) this.baseFog = look.st.fog[1] * (monsterView ? 0.9 : 1); // neblina da identidade
     this.ambience = new Ambience(scene, this.theme, glowTexture());
     this.hemi = hemi;
     this.lamp = lamp;
@@ -299,6 +303,7 @@ export class Game {
     this.viewmodel = makeViewmodel(role === 'ant' ? 'ant' : monsterType);
     look.sweep(this.viewmodel, role === 'ant' ? 'ant' : 'mon');
     this.camera.add(this.viewmodel);
+    MERGE.on = true;
     this.spectate = null;
 
     this.makeEggs();
@@ -399,6 +404,44 @@ export class Game {
     return true;
   }
   releaseObjective(e) { this.objSlots.delete(e); }
+  // aba Visuais no pause: troca a identidade na hora, remontando os bonecos
+  applyVisual() {
+    const look = this.look, st = chosenStyle();
+    if (st === look.st) return;
+    look.setStyle(st); // chão, paredes, cenário, luzes, neblina e filtro
+    if (this._env) this._env.t = 0;
+    this.baseFog = st.fresh ? st.fog[1] * (this.role === 'monster' ? 0.9 : 1) : this.viewFog;
+    MERGE.on = !st.anat;
+    try {
+      for (const e of this.entities) {
+        const old = e.model;
+        if (!old) continue;
+        const nm = e.kind === 'ant' ? makeAnt(e.color) : builders[e.type]();
+        nm.root.position.copy(old.root.position);
+        nm.root.rotation.copy(old.root.rotation);
+        nm.root.scale.copy(old.root.scale);
+        nm.root.visible = old.root.visible;
+        nm.walk = old.walk;
+        nm.time = old.time;
+        if (old.eggMesh) { nm.root.add(old.eggMesh); nm.eggMesh = old.eggMesh; }
+        look.character(nm, e.kind === 'ant' ? 'ant' : e.type, e.kind === 'ant' ? 'ant' : 'mon');
+        this.scene.remove(old.root);
+        this.scene.add(nm.root);
+        e.model = nm;
+      }
+      const kind = this.role === 'ant' ? 'ant' : this.monster.type;
+      const vm = makeViewmodel(kind);
+      look.sweep(vm, this.role === 'ant' ? 'ant' : 'mon');
+      vm.position.copy(this.viewmodel.position);
+      vm.visible = this.viewmodel.visible;
+      this.camera.remove(this.viewmodel);
+      this.camera.add(vm);
+      this.viewmodel = vm;
+    } finally {
+      MERGE.on = true;
+    }
+  }
+
   makeEggMesh(a) {
     const em = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshStandardMaterial({ color: 0xf4ecd6, emissive: 0x6a5c3a, emissiveIntensity: 0.6, roughness: 0.35 }));
     em.scale.set(0.14, 0.19, 0.14);
@@ -3855,6 +3898,15 @@ export class Game {
       E.tlight = lum < 0 ? 1 + lum * 0.7 : 1 + lum * 0.8;
       E.tfogB = lum < 0 ? 1 + lum * 0.7 : 1 + lum * 0.9;
       E.tlampMul = lum < 0 ? 1 + lum * 0.6 : 1 + lum * 0.15;
+      const ist = this.look.st;
+      if (ist.fresh) {
+        // identidade visual: cor de neblina/ambiente dela em todos os biomas (claro/escuro do lugar continua)
+        E.tfog.set(ist.fog[0]);
+        E.tsky.set(ist.hemi[0]);
+        E.tgnd.set(ist.hemi[1]);
+        E.themi = Math.max(E.themi, ist.hemi[2] * 0.7);
+        if (ist.lamp) E.tlamp.set(ist.lamp[0]);
+      }
       if (A !== E.th) {
         const first = !E.th;
         E.th = A;

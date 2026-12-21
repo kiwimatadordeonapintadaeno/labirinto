@@ -102,7 +102,7 @@ function finish(root, body, legs, extra = {}) {
       }
       // respiração + balanço: parado não é estátua
       const br = Math.sin(this.time * 2.1 + (extra.phase || 0));
-      body.position.y = Math.abs(Math.sin(this.walk)) * 0.02 * moving + br * 0.008 * idle + (extra.hover ? Math.sin(this.time * 3.2) * 0.05 : 0);
+      body.position.y = Math.abs(Math.sin(this.walk)) * 0.02 * moving + br * 0.008 * idle + (extra.hover ? Math.sin(this.time * 3.2) * 0.05 : 0) + (this.lift || 0); // lift: identidade com pernas de outro tamanho
       body.scale.set(1 + br * 0.012 * idle, 1 - br * 0.01 * idle, 1);
       for (const a of antennae) {
         a.g.rotation.z = a.side * (Math.sin(this.time * 2.6 + a.phase) * 0.09 * (0.4 + idle) - moving * 0.12);
