@@ -548,7 +548,10 @@ export class MonsterBot {
     // Carregando, só ataca se o golpe realmente acerta a barreira: atacar sem
     // barreira no cone SOLTA a vítima (dropCarried) e ele tinha que pegar de
     // novo — ciclo solta/pega no meio do caminho de enterrar.
-    const blk = g.blockers.find((b) => g.blocking(b) && Math.abs(b.y - m.y) < 2 && hyp2(b, m) < 2.3);
+    // mesmo andar: barreira de outro piso a <2,3 m na horizontal nao e caminho
+    // dele — sem isso ele encarava/atacava a barreira do piso de cima pra
+    // sempre, cego pra percepcao (v228_vagalume vermelho, seed 42)
+    const blk = g.blockers.find((b) => g.blocking(b) && Math.abs(b.y - m.y) < 0.8 && hyp2(b, m) < 2.3);
     if (blk) {
       face(m, inp, blk, dt);
       inp.mz = 0.4;
