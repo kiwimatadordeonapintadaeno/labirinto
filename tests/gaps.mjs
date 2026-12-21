@@ -27,7 +27,8 @@ for (const seed of seeds) {
   for (const sc of m.shortcuts) {
     // bocas expostas e validação da geração refeita aqui fora
     assert.ok(sc.a && sc.b && sc.ends?.length === 2, `seed ${seed}: shortcut expõe as duas bocas`);
-    assert.equal(sc.mouths?.length, 2, `seed ${seed}: shortcut expõe as bocas visuais`);
+    // ramo Y: uma ponta é junção dentro do exótico, só a boca nova ganha arco
+    assert.equal(sc.mouths?.length, sc.branch ? 1 : 2, `seed ${seed}: shortcut expõe as bocas visuais`);
     assert.ok(m.validateShortcut(sc), `seed ${seed}: shortcut valida (crack=${sc.crack}, why=${sc._why})`);
 
     // cadeia de nós liga boca a boca nos dois sentidos (sem beco na navegação)
@@ -57,7 +58,8 @@ for (const seed of seeds) {
 
     if (!sc.crack) continue;
     // boca em funil, meio estreito
-    assert.ok(sc.pts[0].r > mid.r + 0.15 && sc.pts[sc.pts.length - 1].r > mid.r + 0.15,
+    // funil nas bocas abertas; a ponta-junção do ramo Y fica estreita
+    assert.ok((sc.branch || sc.pts[0].r > mid.r + 0.15) && sc.pts[sc.pts.length - 1].r > mid.r + 0.15,
       `seed ${seed}: bocas alargadas (funil)`);
     assert.ok(mid.r <= 0.57, `seed ${seed}: meio da fresta estreito (r=${mid.r})`);
     // porteira: monstro pequeno barrado numa corrida contínua no meio,

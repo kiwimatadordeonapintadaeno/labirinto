@@ -1217,8 +1217,68 @@ export class AntMap {
       for (const L of [0, 2, 1]) { pairLists[L].at = 0; tryAdd(L, true, true, 16); }
       settle();
     }
-    const exoAlive = this.shortcuts.filter((s) => s.exotic);
-    exoAlive.forEach((s) => { s.fork = exoAlive.length >= 2; });
+    // bifurcação Y de verdade: ramo do meio do exótico até uma terceira
+    // boca no mesmo andar. A ponta do ramo encosta na cadeia do exótico
+    // (junção), não na rede normal — buildShortcutChains liga as cadeias
+    // que se encostam e validateShortcut aceita ponta em junção.
+    // RNG próprio do ramo: não perturba o fluxo principal (o resto do mapa
+    // gera igual ao da base; só a geometria do ramo entra)
+    let rbState = (this.seed ^ 0x9e3779b9) >>> 0;
+    const RB = () => { rbState = (rbState * 1664525 + 1013904223) >>> 0; return rbState / 4294967296; };
+    const tryAddBranch = (exo) => {
+      const L = exo.level, pts = exo.pts;
+      // junção longe do meio exato: alargar ali derruba a porteira do exótico
+      const jIdx = Math.floor(pts.length * (RB() < 0.5 ? 0.34 + RB() * 0.11 : 0.55 + RB() * 0.11));
+      const j = pts[jIdx];
+      const cands = byLevel[L]
+        .map((b) => ({ b, dxz: Math.hypot(b.x - j.x, b.z - j.z) }))
+        .filter(({ b, dxz }) => dxz >= 7 && dxz <= 16 && Math.abs(b.y - j.f) < 0.9
+          && Math.hypot(b.x - exo.a.x, b.z - exo.a.z) > 6 && Math.hypot(b.x - exo.b.x, b.z - exo.b.z) > 6)
+        .sort((p, q) => (RB() - 0.5) * 6 - (Math.abs(p.dxz - 11) - Math.abs(q.dxz - 11)));
+      for (const { b, dxz } of cands.slice(0, 220)) {
+        stats.attempts++;
+        if (nearRamp(b)) continue;
+        if (this.shortcuts.some((sc) => sc !== exo && [sc.a, sc.b].some((e) => Math.hypot(e.x - b.x, e.y - b.y, e.z - b.z) < 2.1))) continue;
+        let solid = 0;
+        for (let k = 1; k < 20; k++) {
+          const u = k / 20;
+          if (this.field(j.x + (b.x - j.x) * u, j.f + 0.5 + (b.y - j.f) * u, j.z + (b.z - j.z) * u) < -0.4) solid++;
+        }
+        if (solid < 8) continue;
+        // meio do ramo em rocha de verdade: é onde a porteira barra o monstro
+        const mx = (j.x + b.x) / 2, mz = (j.z + b.z) / 2, mf = (j.f + b.y) / 2;
+        if (this.field(mx, mf + 0.5, mz) > -0.4) continue;
+        if (this.shortcuts.some((sc) => sc !== exo && sc.pts.some((p) => Math.abs(p.f - mf) < 1.5 && (p.x - mx) ** 2 + (p.z - mz) ** 2 < 2.25))) continue;
+        const bp = [], steps = Math.ceil(dxz / 0.4), w = (RB() - 0.5) * 2.0;
+        for (let s2 = 0; s2 <= steps; s2++) {
+          const k = s2 / steps, o = Math.sin(k * Math.PI) * w;
+          const u = clamp(1 - (1 - k) * dxz / 1.7, 0, 1); // funil só na boca nova
+          bp.push({
+            x: j.x + (b.x - j.x) * k + ((b.z - j.z) / dxz) * o,
+            z: j.z + (b.z - j.z) * k - ((b.x - j.x) / dxz) * o,
+            f: j.f + (b.y - j.f) * k - 0.02,
+            r: CRACK_R + 0.3 * u * u * (3 - 2 * u),
+          });
+        }
+        if (this.solids.some((sd) => bp.some((p, i) => i % 2 === 0 && segDist3(p.x, p.f + 0.4, p.z, sd) < sd.r + 0.5))) continue;
+        if (bp.some((p, i) => i % 2 === 0 && rampPts.some((q) => Math.abs(q.f - p.f) < 3.2 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 4.5))) continue;
+        if (bp.some((p, i) => i > 1 && i < bp.length - 2 && this.field(p.x, p.f - 0.35, p.z) > 0.25)) continue;
+        this.carvePath(this.narrowBase, bp);
+        const ea = { x: j.x, y: j.f, z: j.z }, eb = { x: b.x, y: b.y, z: b.z };
+        const br = { x: (j.x + b.x) / 2, y: (j.f + b.y) / 2, z: (j.z + b.z) / 2, pts: bp, crack: true, branch: true, level: L, a: ea, b: eb, ends: [ea, eb] };
+        this.shortcuts.push(br);
+        return br;
+      }
+      return null;
+    };
+    for (let tries = 0; tries < 5 && !this.shortcuts.some((s) => s.branch); tries++) {
+      const exo = this.shortcuts.find((s) => s.exotic);
+      if (!exo) break;
+      if (!tryAddBranch(exo)) break;
+      settle(); // ramo inválido é selado/removido aqui; tenta outra boca
+      const br = this.shortcuts.find((s) => s.branch);
+      if (br) { br.fork = true; exo.fork = true; }
+    }
     // remoção na validação ou andar pobre: completa onde der e revalida
     const levelCount = (L) => this.shortcuts.filter((s) => s.crack && !s.vertical && s.level === L).length;
     for (let guard = 0; guard < 7 && (crackCount() < 13 || [0, 1, 2].some((L) => levelCount(L) < 4) || [0, 1].some((L) => vertCount(L) < 3)); guard++) {
@@ -1249,6 +1309,7 @@ export class AntMap {
       if (this.stepOk(p, q, 0.7) && !p.nb.includes(q.i)) p.nb.push(q.i);
       if (this.stepOk(q, p, 0.7) && !q.nb.includes(p.i)) q.nb.push(p.i);
     };
+    this.shortcuts.forEach((sc, scIdx) => { sc._idx = scIdx; });
     for (const sc of this.shortcuts) {
       const pts = sc.pts;
       // bocas visuais: onde a passagem sai do túnel aberto e entra na rocha
@@ -1260,14 +1321,14 @@ export class AntMap {
         const l = Math.hypot(q.x - p.x, q.z - p.z) || 1;
         return { x: p.x, y: p.f, z: p.z, dx: (q.x - p.x) / l, dz: (q.z - p.z) / l };
       };
-      sc.mouths = [mouthAt(true), mouthAt(false)];
+      sc.mouths = sc.branch ? [mouthAt(false)] : [mouthAt(true), mouthAt(false)]; // junção do Y não ganha arco dentro da fresta
       if (sc.vertical) sc.mouths.forEach((m, i) => { m.vertical = true; m.dir = i === 0 ? 1 : -1; });
       sc.chain = [];
       for (const p of pts) {
         // vertical: o chão é o plano inclinado escavado; floorNear acharia
         // superfícies de baixo e quebraria a cadeia com saltos de altura
         const y = sc.vertical ? p.f : clamp(this.floorNear(p.x, p.z, p.f + 0.3, 0.6, 0.9) ?? p.f, p.f - 0.55, p.f + 0.55);
-        const n = { i: this.nodes.length, x: p.x, y, z: p.z, cx: clamp(Math.floor(p.x), 0, SIZE - 1), cz: clamp(Math.floor(p.z), 0, SIZE - 1), ant: true, mon: false, sz: 0, narrow: !!sc.crack, nb: [], chain: true, crack: sc.crack, vertical: !!sc.vertical };
+        const n = { i: this.nodes.length, x: p.x, y, z: p.z, cx: clamp(Math.floor(p.x), 0, SIZE - 1), cz: clamp(Math.floor(p.z), 0, SIZE - 1), ant: true, mon: false, sz: 0, narrow: !!sc.crack, nb: [], chain: true, crack: sc.crack, vertical: !!sc.vertical, scIdx: sc._idx };
         this.nodes.push(n);
         this.cols[n.cz * SIZE + n.cx].push(n);
         sc.chain.push(n.i);
@@ -1297,6 +1358,22 @@ export class AntMap {
         cands.sort((u, v) => u.d - v.d);
         for (const { m } of cands.slice(0, 3)) link(m, n);
       });
+    }
+    // junções: cadeias de passagens diferentes que se encostam viram uma
+    // rede só (é o que faz a bifurcação Y ser atravessável pela formiga)
+    for (const n of this.nodes) {
+      if (!n.chain) continue;
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const X = n.cx + dx, Z = n.cz + dz;
+          if (X < 0 || Z < 0 || X >= SIZE || Z >= SIZE) continue;
+          for (const m of this.cols[Z * SIZE + X]) {
+            if (!m.chain || m.scIdx === n.scIdx || Math.abs(m.y - n.y) > 0.8) continue;
+            if (Math.hypot(m.x - n.x, m.z - n.z) > 0.85) continue;
+            if (!n.nb.includes(m.i)) n.nb.push(m.i);
+            if (!m.nb.includes(n.i)) m.nb.push(n.i);
+          }
+        }
     }
     // toca: monstro pequeno passa; fresta: só formiga (sz 0 sempre)
     for (const n of this.nodes) {
@@ -1346,7 +1423,7 @@ export class AntMap {
     // as pontas da cadeia têm que encostar na rede normal (senão é ilha)
     for (const ni of [chain[0], chain[chain.length - 1]]) {
       const n = this.nodes[ni];
-      if (n.nb.some((j) => !this.nodes[j].chain)) continue;
+      if (n.nb.some((j) => !this.nodes[j].chain || this.nodes[j].scIdx !== sc._idx)) continue; // rede normal ou junção com outra passagem
       const m = this.nearestNode(n.x, n.y, n.z, 'mon', 2);
       if (!m || Math.hypot(m.x - n.x, m.z - n.z) > 2.2) return fail('island');
       const mx = (m.x + n.x) / 2, mz = (m.z + n.z) / 2;
