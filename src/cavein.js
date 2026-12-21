@@ -10,6 +10,7 @@ export const CAVEIN = {
   FALL: 0.3,       // s caindo (fim da sombra)
   HIT_R: 0.95,     // raio do impacto
   MAX: 10,         // pedras ao mesmo tempo
+  MAX_RAIN: 90,    // teto na chuva final (pool reaproveitado)
   GAP0: 1.5,       // intervalo no começo do desabamento
   GAP1: 0.45,      // intervalo no fim
   ANT_SLOW: 1.6,
@@ -36,13 +37,14 @@ export class CaveIn {
     return { shadow, rock };
   }
 
-  // frac: 0 no começo do desabamento, 1 no fim
-  update(dt, frac) {
+  // frac: 0 começo, 1 fim. mult: 1 normal, 8 últimos 15s, 20 no zero (Mateus)
+  update(dt, frac, mult = 1) {
     const g = this.g;
-    this.t -= dt;
-    if (this.t <= 0) {
-      this.t = CAVEIN.GAP0 + (CAVEIN.GAP1 - CAVEIN.GAP0) * frac + g.R() * 0.35;
-      if (this.rocks.length < CAVEIN.MAX) this.spawn(frac);
+    this.t -= dt * mult;
+    const cap = mult > 1 ? CAVEIN.MAX_RAIN : CAVEIN.MAX;
+    while (this.t <= 0) {
+      this.t += CAVEIN.GAP0 + (CAVEIN.GAP1 - CAVEIN.GAP0) * frac + g.R() * 0.35;
+      if (this.rocks.length < cap) this.spawn(frac, mult);
     }
     for (let i = this.rocks.length - 1; i >= 0; i--) {
       const r = this.rocks[i];
@@ -72,21 +74,22 @@ export class CaveIn {
     }
   }
 
-  spawn(frac) {
+  spawn(frac, mult = 1) {
     const g = this.g;
     const ants = g.ants.filter((a) => a.alive && a.inGame);
     const m = g.monster;
-    const pool = g.R() < 0.3 && m ? [m] : ants;
+    const viewer = g.viewer?.();
+    const pool = mult > 1 && viewer && g.R() < 0.7 ? [viewer] : g.R() < 0.3 && m ? [m] : ants; // chuva cai no player
     if (!pool.length) return;
     const t = pool[(g.R() * pool.length) | 0];
     // mira um pouco à frente de quem corre; aperta o cerco no fim
     const lead = (t.speedNow || 0) * (0.7 + g.R() * 0.5);
-    const ang = g.R() * Math.PI * 2, rad = g.R() * 2.2 * (1 - frac * 0.5);
+    const ang = g.R() * Math.PI * 2, rad = g.R() * (mult > 1 ? 1.6 : 2.2 * (1 - frac * 0.5));
     const x = t.x + fwdX(t.yaw || 0) * lead + Math.cos(ang) * rad;
     const z = t.z + fwdZ(t.yaw || 0) * lead + Math.sin(ang) * rad;
     const y = g.map.floorNear(x, z, t.y + 0.3, 1, 2);
     if (y === null || y === undefined) return;
-    const r = { x, y, z, born: g.now, land: g.now + CAVEIN.WARN + CAVEIN.FALL, hit: false, spin: 2 + g.R() * 4, fx: this.mesh() };
+    const r = { x, y, z, born: g.now - (mult > 1 ? CAVEIN.WARN * g.R() : 0), land: g.now + CAVEIN.WARN + CAVEIN.FALL, hit: false, spin: 2 + g.R() * 4, fx: this.mesh() };
     r.fx.shadow.position.set(x, y + 0.04, z);
     r.fx.rock.visible = false;
     r.fx.rock.scale.setScalar(0.75 + g.R() * 0.5);

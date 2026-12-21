@@ -1572,9 +1572,10 @@ export class Game {
       this.releaseObjective(a);
     }
     for (const a of this.ants) if (a.state === 'escaping') this.updateEscape(a, dt);
+    if (this.collapseRainUntil && this.now < this.collapseRainUntil) this.cavein.update(dt, 1, 20); // 0s: 20x ate tampar tudo
     if (this.collapseEnd === null || !isFinite(this.collapseEnd) || !this.collapseStarted) return;
     const left2 = this.collapseEnd - this.now;
-    if (left2 > 0) this.cavein.update(dt, clamp(1 - left2 / this.collapseLen, 0, 1));
+    if (left2 > 0) this.cavein.update(dt, clamp(1 - left2 / this.collapseLen, 0, 1), left2 <= 15 ? 8 : 1); // últimos 15s: 8x pedra
     this.rumbleT -= dt;
     if (this.rumbleT <= 0) {
       this.rumbleT = 4 + this.R() * 5 * Math.max(left2 / this.collapseLen, 0.2);
@@ -1584,7 +1585,7 @@ export class Game {
     // desabou: chuva de pedra na cabeca do player, tela apaga ate preto
     if (!this.collapseFxDone) {
       this.collapseFxDone = true;
-      for (let i = 0; i < 40; i++) this.cavein.update(0.05, 1);
+      this.collapseRainUntil = this.now + 3;
       this.ui.fadeBlack?.(2.2);
       this.sfx.rumble(1);
     }
