@@ -87,7 +87,9 @@ for (const seed of [42, 7, 3]) {
       g.gravity(m, 1 / 60);
       if (m.climb) { m.x = m.climb.x; m.y = m.climb.y; m.z = m.climb.z; m.climb = null; }
     }
-    assert.ok(Math.hypot(m.x - mid.x, m.z - mid.z) > 1.0, `seed ${seed}: monstro entrou na fresta`);
+    // entrar = chegar no meio NO MESMO andar: fresta vertical tem o meio
+    // entre andares e o monstro embaixo dela (seed 3, 2,5 m abaixo) não entrou
+    assert.ok(Math.hypot(m.x - mid.x, m.z - mid.z) > 1.0 || Math.abs(m.y - mid.f) > 1.5, `seed ${seed}: monstro entrou na fresta`);
   }
 }
 console.log(`frestas: ${cracks} encontradas, formiga atravessou ${crossed}/${cracks * 2} entradas fora do centro`);

@@ -373,6 +373,7 @@ export class AntMap {
     for (const sc of this.shortcuts || []) this.validateShortcut(sc);
     this.cleanupDeadEnds(R, true);
     for (const sc of this.shortcuts || []) this.validateShortcut(sc);
+    this.repairLoopRings(R);
     // ninguém pode nascer longe de tudo
     this.reach = this.flood(this.nearestNode(this.spawnRoom.x, this.spawnRoom.f, this.spawnRoom.z, 'mon'), true);
     this.makeSpawnPoints(R);
@@ -668,6 +669,40 @@ export class AntMap {
     for (const sc of this.shortcuts || []) if (sc.chain) sc.chain = sc.chain.filter((i) => remap.has(i)).map((i) => remap.get(i));
   }
 
+  // sela a fresta inválida INTEIRA (v2.3.20: selar só o meio deixava as
+  // bocas como alcova fechada)
+  sealShortcut(pts) {
+    for (let i = 0; i < pts.length - 1; i += 3) {
+      const a = pts[i], b = pts[Math.min(i + 3, pts.length - 1)];
+      this.solids.push({ ax: a.x, ay: a.f + 0.35, az: a.z, bx: b.x, by: b.f + 0.35, bz: b.z, r: 0.62, kind: 'seal' });
+    }
+    (this.sealedShortcuts ||= []).push(pts);
+  }
+
+  // v2.3.21: selo de fresta inválida atravessando o anel de um loop de
+  // fuga fechava o anel (v180_loops seed 123: 4/8). No fim da geração,
+  // tira só os selos que invadem o anel: o pedaço dentro do anel já é
+  // área aberta do loop e o resto da fresta segue selado. Fazer isso
+  // durante a geração mudava a validação em cascata (v170 perdia
+  // verticais na seed 123).
+  repairLoopRings(R) {
+    const intrudes = (s) => (this.loops || []).some((l) => {
+      if (Math.abs(l.y - (s.ay - 0.35)) > 2.5 && Math.abs(l.y - (s.by - 0.35)) > 2.5) return false;
+      const vx = s.bx - s.ax, vz = s.bz - s.az, vv = vx * vx + vz * vz || 1e-9;
+      let t = ((l.x - s.ax) * vx + (l.z - s.az) * vz) / vv;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      return Math.hypot(l.x - (s.ax + vx * t), l.z - (s.az + vz * t)) <= 3.3;
+    });
+    const before = this.solids.length;
+    this.solids = this.solids.filter((s) => s.kind !== 'seal' || !intrudes(s));
+    if (this.solids.length === before) return;
+    this.finalize();
+    this.buildNav();
+    this.buildShortcutChains();
+    this.cleanupDeadEnds(R, true);
+    for (const sc of this.shortcuts || []) this.validateShortcut(sc);
+  }
+
   // fechamento final de becos depois das frestas/verticais: bolsão pequeno
   // de geometria é selado (deixa de ser espaço), ramo grande ganha ligação
   // de volta. Revalida as passagens estreitas após cada rodada.
@@ -725,11 +760,7 @@ export class AntMap {
       const invalid = (this.shortcuts || []).filter((sc) => !this.validateShortcut(sc));
       if (invalid.length) {
         for (const sc of invalid) {
-          // sela a fresta INTEIRA: selar so o meio deixava as duas bocas
-          // como alcova/buraco fechado na parede (print do Mateus)
-          for (let i = 0; i < sc.pts.length - 1; i += 3) { const a = sc.pts[i], b = sc.pts[Math.min(i + 3, sc.pts.length - 1)];
-            this.solids.push({ ax: a.x, ay: a.f + 0.35, az: a.z, bx: b.x, by: b.f + 0.35, bz: b.z, r: 0.62, kind: 'seal' }); }
-          (this.sealedShortcuts ||= []).push(sc.pts);
+          this.sealShortcut(sc.pts);
         }
         this.shortcuts = this.shortcuts.filter((sc) => !invalid.includes(sc));
         this.finalize();
@@ -1188,9 +1219,7 @@ export class AntMap {
         }
         if (doomed.length) {
           for (const sc of doomed) {
-            for (let i = 0; i < sc.pts.length - 1; i += 3) { const a = sc.pts[i], b = sc.pts[Math.min(i + 3, sc.pts.length - 1)];
-              this.solids.push({ ax: a.x, ay: a.f + 0.35, az: a.z, bx: b.x, by: b.f + 0.35, bz: b.z, r: 0.62, kind: 'seal' }); }
-            (this.sealedShortcuts ||= []).push(sc.pts);
+            this.sealShortcut(sc.pts);
             stats.removed++;
           }
           this.shortcuts = this.shortcuts.filter((sc) => !doomed.includes(sc));

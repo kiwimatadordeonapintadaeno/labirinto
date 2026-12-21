@@ -6,6 +6,7 @@ class Stub {
     this.children = [];
     const vec = () => { const v = { x: 0, y: 0, z: 0 }; for (const m of ['set','copy','add','sub','multiplyScalar','normalize','lerp','setLength']) v[m] = () => v; v.length = () => 1; v.distanceTo = () => 0; return v; };
     this.position = vec();
+    this.repeat = vec(); this.offset = vec(); // Texture.repeat/offset (casulo v2.3.17)
     this.rotation = vec(); this.rotation.order = 'XYZ';
     const sc = function () { return sc; }; sc.x = 1; sc.y = 1; sc.z = 1; sc.set = () => sc; sc.setScalar = () => sc; sc.multiply = () => sc; this.scale = sc;
     this.userData = {};

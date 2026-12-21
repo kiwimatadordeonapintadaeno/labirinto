@@ -5,9 +5,13 @@ import { AntMap } from '../src/map.js';
 for (const seed of [1, 2, 42, 31337]) {
   const m = new AntMap(seed);
   for (const pts of m.sealedShortcuts || [])
-    for (const q of pts)
+    for (const q of pts) {
+      // ponto dentro do anel de um loop de fuga fica aberto de propósito:
+      // é área do loop, não alcova; selar ali fecha o anel (v180_loops)
+      if ((m.loops || []).some((l) => Math.abs(l.y - q.f) <= 2.5 && Math.hypot(l.x - q.x, l.z - q.z) <= 3.7)) continue;
       assert.ok(m.field(q.x, q.f + 0.45, q.z) < 0.05,
         `seed ${seed}: boca selada ainda aberta (${m.field(q.x, q.f + 0.45, q.z).toFixed(2)})`);
+    }
   const rep = m.deadEndReport();
   assert.equal(rep.rooms.length, 0, `seed ${seed}: sala beco`);
   assert.equal(rep.monster.length, 0, `seed ${seed}: beco monstro`);
