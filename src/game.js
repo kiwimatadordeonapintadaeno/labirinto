@@ -285,7 +285,9 @@ export class Game {
     // monstro nasce longe (>= 26 m se possível), fora da vista, onde ele cabe
     const sp0 = { x: sp.x, y: sp.f + 0.5, z: sp.z };
     const farRooms = map.rooms
-      .filter((o) => o !== sp && o.role !== 'exit' && o.kind !== 'balcony')
+      // câmara de loop tem pilar+torrão no meio: nascer lá empurra o monstro
+      // pra cima do torrão e o primeiro golpe quebra torrão em vez de caçar
+      .filter((o) => o !== sp && o.role !== 'exit' && o.kind !== 'balcony' && !(map.loops || []).some((l) => Math.abs(l.y - o.f) < 3 && Math.hypot(l.x - o.x, l.z - o.z) < 1))
       .map((o) => ({ o, d: Math.hypot(o.x - sp.x, o.f - sp.f, o.z - sp.z) }))
       .filter(({ o }) => { const n = map.nearestNode(o.x, o.f, o.z, 'mon', 3); return n && map.reach[n.i] && !map.los(sp0.x, sp0.y, sp0.z, o.x, o.f + 0.5, o.z); })
       .sort((a, b) => b.d - a.d);

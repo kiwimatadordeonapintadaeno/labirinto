@@ -950,6 +950,43 @@ export class AntMap {
         add(o.x, o.f - 0.1, o.z, o.x, o.f - 0.1, o.z, o.shell.r, 'shell');
       }
     }
+    // v2.3.14 (pedido do Mateus): obstáculo no meio das áreas abertas.
+    // Medição na v2.3.10: 96/160 câmaras sem sólido no meio (44/76 das
+    // grandes vazias) — área aberta era só correr em linha reta. Pilar ou
+    // raiz grossa fora do centro exato, com anel de passagem >= 1,7 m até
+    // a parede (monstro grande, raio 0,5, contorna sem travar) e longe de
+    // saída/escotilha. Câmara comum grande ganha 1; marco/ovo fica fora
+    // (obstáculo no objetivo = bots completam sozinhos no sim: loop
+    // grátis demais). Quem já tem
+    // sólido no meio (loop de fuga, carcaça, raízes) fica como está.
+    const OR = rng(this.seed + 2311); // RNG proprio: nao desloca o resto da geracao
+    this.obstacles = [];
+    const keepOut = [...(this.exits || []), ...(this.hatch ? [this.hatch] : [])].map((p) => ({ ...p, clear: 2.0 }));
+    // spawn/monstro: centro livre (nascimento espalhado, primeiro golpe limpo)
+    for (const o of [this.spawnRoom, this.monsterRoom]) if (o) keepOut.push({ x: o.x, y: o.f, z: o.z, clear: 5.0 });
+    for (const o of this.rooms) {
+      if (o.kind !== 'room' || o.r < 3.6 || o.role === 'spawn' || o.role === 'monster' || o.landmark) continue; // marco/ovo ja tem solido proprio; obstaculo ali vira loop gratis no objetivo (sim)
+      if (this.solids.some((s) => Math.abs((s.ay + s.by) / 2 - o.f) < 4 &&
+        Math.hypot((s.ax + s.bx) / 2 - o.x, (s.az + s.bz) / 2 - o.z) < o.r * 0.55)) continue;
+      if (OR() < 0.05) continue; // nem toda camara: obstaculo demais vira loop gratis pra formiga (sim: bots venciam sozinhos)
+      const want = 1;
+      for (let k = 0; k < want; k++) {
+        for (let t = 0; t < 48; t++) {
+          const a = OR() * Math.PI * 2, d = o.r * (0.22 + OR() * 0.26);
+          const x = o.x + Math.cos(a) * d, z = o.z + Math.sin(a) * d;
+          const obsR = 0.38 + OR() * 0.2;
+          if (o.r - d - obsR < 1.7) continue; // anel pro monstro grande contornar
+          if (keepOut.some((p) => Math.abs(p.y - o.f) < 3 && Math.hypot(p.x - x, p.z - z) < p.clear)) continue;
+          if (this.obstacles.some((p) => Math.abs(p.y - o.f) < 3 && Math.hypot(p.x - x, p.z - z) < 2.6)) continue;
+          const root = OR() < 0.4;
+          add(x, o.f - 1, z,
+            x + (OR() - 0.5) * (root ? 2.2 : 1.1), o.f + o.h, z + (OR() - 0.5) * (root ? 2.2 : 1.1), // ate o teto, sem furar o andar de cima
+            obsR, root ? 'root' : 'pillar');
+          this.obstacles.push({ x, y: o.f, z, r: obsR, room: o });
+          break;
+        }
+      }
+    }
   }
 
   // campo final = túneis + ruído, menos sólidos; bordas fechadas
@@ -1962,7 +1999,8 @@ export class AntMap {
     const garden = this.landmarks.find((o) => o.landmark === 'fungo');
     const clusters = [];
     if (garden) for (const p of this.floorPoints(garden, 4, R, true)) clusters.push({ ...p, n: 50, big: true });
-    const others = this.rooms.filter((o) => o.kind === 'room' && !o.landmark && o.role !== 'exit');
+    // fora de spawn/monstro: tufo no nascimento = revive grátis e trilha de migalhas degenerada
+    const others = this.rooms.filter((o) => o.kind === 'room' && !o.landmark && o.role !== 'exit' && o.role !== 'spawn' && o.role !== 'monster');
     shuffle(others, R);
     for (const o of others.slice(0, 3)) for (const p of this.floorPoints(o, 1, R, true)) clusters.push({ ...p, n: 30 });
     const caps = [], stems = [];
