@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Game } from './game.js';
 import { Controls } from './controls.js';
 import { Sfx } from './audio.js';
-import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, BITES_TO_DROP, ANT, LEAF_HP, TWIG_HP, ITEMS, MON_SPRINT } from './config.js';
+import { MONSTERS, MONSTER_KEYS, ANT_NAMES, ANT_COLORS, BURY_TIME, ANT, LEAF_HP, TWIG_HP, ITEMS, MON_SPRINT } from './config.js';
 import { angDiff, yawTo } from './util.js';
 import { Minimap } from './minimap.js';
 import { silStage } from './revealsil.js';
@@ -96,7 +96,7 @@ const ui = {
     $('bSprint').classList.remove('on');
     $('hint').hidden = coarse;
     $('hint').innerHTML = ant
-      ? 'WASD mover · mouse olhar · Shift correr · C/Espaço deslizar · martele E coletar / ajudar / morder · G avisar a equipe · F usar item · M mapa · Esc pausa'
+      ? 'WASD mover · mouse olhar · Shift correr · C/Espaço deslizar · martele E coletar / ajudar · G avisar a equipe · F usar item · M mapa · Esc pausa'
       : 'WASD mover · mouse olhar · segure clique atacar (corpo a corpo) · Espaço/C investida (pulo a cada 8 s) · Q ou clique direito: ' + esc(g.monster.def.ability.name) + ' · R: ' + esc(g.monster.def.ability2.name) + ' · Shift correr · E carregar / enterrar · M mapa · Esc pausa';
     clearTimeout(this.hintT);
     this.hintT = setTimeout(() => ($('hint').hidden = true), 6000);
@@ -183,9 +183,8 @@ const ui = {
         else if (g.fungusSpotNear(L) && g.now >= L.poisonUntil) { prompt = key('se levantar nos cogumelos', 'Curar'); ring = L.fungusProg || 0; }
         else { prompt = 'Caída! Siga as migalhas até os cogumelos'; ring = Math.max(L.rescue, L.fungusProg || 0); }
       } else if (L.state === 'carried') {
-        const m = g.monster;
-        prompt = `Agarrada! Colegas mordendo te soltam · ${m.bites}/${g.bitesToDrop()}`;
-        ring = m.bites / g.bitesToDrop();
+        prompt = '⛓ APERTE TUDO!';
+        ring = Math.min(1, (L.struggle || 0) / g.struggleNeed());
       } else if (L.state === 'buried') {
         prompt = `Enterrada! ${Math.ceil(L.buryT)} s pra te tirarem`;
         ring = L.rescue;
@@ -199,10 +198,7 @@ const ui = {
       } else if (L.alive) {
         if (help) {
           const t = help.target;
-          if (help.kind === 'bite') {
-            prompt = key(`morder o monstro (${t.bites}/${g.bitesToDrop()})`, 'Morder');
-            ring = t.bites / g.bitesToDrop();
-          } else if (help.kind === 'heal' || help.kind === 'selfheal') {
+          if (help.kind === 'heal' || help.kind === 'selfheal') {
             prompt = L.action ? (help.kind === 'heal' ? `Curando ${t.name}...` : 'Se curando nos fungos...') : key(help.kind === 'heal' ? `curar ${t.name}` : 'se curar nos fungos', 'Curar');
             ring = t.heal;
           } else if (help.kind === 'pick') {
@@ -243,9 +239,8 @@ const ui = {
       if (m.carrying) {
         const s = g.nearestFreeSpot(m, 2.4);
         prompt = s ? (coarse ? 'Toque ENTERRAR' : `E para enterrar ${m.carrying.name} na parede`) : `Carregando ${m.carrying.name} · leve até uma parede marcada`;
-        if (m.bites) prompt += ` · mordidas ${m.bites}/${g.bitesToDrop()} (${coarse ? 'ATACAR' : 'clique'} larga)`;
         if (s) btn = 'Enterrar';
-        ring = m.bites / g.bitesToDrop();
+        ring = Math.min(1, (m.carrying.struggle || 0) / g.struggleNeed());
       } else {
         const d = g.ants.find((a) => a.state === 'down' && Math.hypot(a.x - m.x, a.y - m.y, a.z - m.z) < 1.8);
         if (d) { prompt = coarse ? 'Toque CARREGAR' : `E para carregar ${d.name}`; btn = 'Carregar'; }

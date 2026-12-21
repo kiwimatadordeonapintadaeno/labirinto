@@ -9,7 +9,7 @@
 import { settings } from './settings.js';
 
 export function emptyInput() {
-  return { mx: 0, mz: 0, dyaw: 0, dpitch: 0, sprint: false, interact: false, attack: false, ability: false, ability2: false, use: false, slide: false, lunge: false, ping: false, presses: 0 };
+  return { mx: 0, mz: 0, dyaw: 0, dpitch: 0, sprint: false, interact: false, attack: false, ability: false, ability2: false, use: false, slide: false, lunge: false, ping: false, presses: 0, anyPresses: 0 };
 }
 
 export class Controls {
@@ -26,7 +26,8 @@ export class Controls {
     this.mouseAttack = false;
     this.sprintToggle = false;
     this.edges = { attack: false, ability: false, ability2: false, next: false, use: false, slide: false, lunge: false, ping: false };
-    this.presses = 0; // apertos de E / do botão de ação (para se debater, morder...)
+    this.presses = 0; // apertos de E / do botão de ação
+    this.anyPresses = 0; // QUALQUER botão/toque: debate da formiga carregada
     this.touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     this.enabled = false;
     this.sensMouse = 0.0022;
@@ -35,6 +36,7 @@ export class Controls {
     addEventListener('keydown', (e) => {
       if (!this.enabled) return;
       if (!this.keys.has(e.code)) {
+        this.anyPresses++;
         if (e.code === 'KeyQ') this.edges.ability = true;
         if (e.code === 'KeyF') this.edges.use = true;
         if (e.code === 'KeyR') this.edges.ability2 = true;
@@ -58,6 +60,7 @@ export class Controls {
         } catch {}
         return;
       }
+      this.anyPresses++;
       if (e.button === 0) { this.edges.attack = this.edges.next = true; this.mouseAttack = true; }
       if (e.button === 2) this.edges.ability = true; // habilidade 2 é só no R
     });
@@ -74,6 +77,7 @@ export class Controls {
     // toque: um lado = joystick, outro = olhar (canhoto troca os lados)
     surface.addEventListener('pointerdown', (e) => {
       if (!this.enabled || e.pointerType === 'mouse') return;
+      this.anyPresses++;
       const onJoySide = settings.leftHanded ? e.clientX > innerWidth * 0.58 : e.clientX < innerWidth * 0.42;
       if (onJoySide && this.joy.id === null) {
         this.joy = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0 };
@@ -118,7 +122,7 @@ export class Controls {
 
   // botões da tela (celular)
   bindHold(el, name) {
-    const on = (e) => { e.preventDefault(); e.stopPropagation(); this.hold[name] = true; if (name === 'interact') this.presses++; if (name === 'attack') this.edges.next = true; el.classList.add('on'); };
+    const on = (e) => { e.preventDefault(); e.stopPropagation(); this.anyPresses++; this.hold[name] = true; if (name === 'interact') this.presses++; if (name === 'attack') this.edges.next = true; el.classList.add('on'); };
     const off = (e) => { this.hold[name] = false; el.classList.remove('on'); };
     el.addEventListener('pointerdown', on);
     el.addEventListener('pointerup', off);
@@ -129,6 +133,7 @@ export class Controls {
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      this.anyPresses++;
       if (name === 'sprint') {
         this.sprintToggle = !this.sprintToggle;
         el.classList.toggle('on', this.sprintToggle);
@@ -158,8 +163,10 @@ export class Controls {
       lunge: this.edges.lunge,
       ping: this.edges.ping,
       presses: this.presses,
+      anyPresses: this.anyPresses,
     };
     this.presses = 0;
+    this.anyPresses = 0;
     this.lookX = this.lookY = 0;
     this.edges.attack = this.edges.ability = this.edges.ability2 = this.edges.next = this.edges.use = this.edges.slide = this.edges.lunge = this.edges.ping = false;
     return inp;
@@ -176,6 +183,7 @@ export class Controls {
     this.hold.attack = false;
     this.mouseAttack = false;
     this.presses = 0;
+    this.anyPresses = 0;
     this.sprintToggle = false;
     this.joy = { id: null, ox: 0, oy: 0, x: 0, y: 0, mag: 0 };
     this.lookId = null;

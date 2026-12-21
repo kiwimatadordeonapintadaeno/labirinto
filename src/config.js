@@ -16,15 +16,16 @@ export const ANT = {
 // Enterro e resgate
 export const BURY_TIME = 30;      // segundos enterrada até ser eliminada
 export const MAX_BURIALS = 3;     // na 3ª vez que é enterrada, a formiga é eliminada na hora
-// Carregada NÃO se solta sozinha: só uma colega mordendo o monstro (segurando E perto dele).
+// Carregada se solta SOZINHA se debatendo: qualquer botão, bem rápido. Colega NÃO salva carregada.
 export const LIFT_TIME = 3;        // segurar para levantar uma formiga caída
 export const DIG_TIME = 3;         // segurar para desenterrar
 export const RESCUE_REACH = 1.8;
 export const CARRY_SPEED = 0.92;   // monstro carregando anda um pouco mais devagar
 export const BURIAL_SPOTS = 18;     // lugares nas paredes onde o monstro pode enterrar (v2.2.1: eram 10)
 export const BURY_ANIM = 1.5;      // v2.2.1: segundos do monstro botando a formiga no casulo
-export const BITES_TO_DROP = 8;     // mordidas no monstro (carregando) para ele soltar a formiga (só colega solta)
-export const BITE_CD = 0.55;         // intervalo mínimo entre mordidas de uma formiga
+export const STRUGGLE_PRESSES = 28;  // toques (qualquer botão) pra carregada se soltar; sapo segura mais
+export const STRUGGLE_DECAY = 2.5;   // progresso/s que escorre: tem que apertar rápido de verdade
+export const STRUGGLE_BOT_RATE = [3.2, 5.2]; // toques/s simulados da bot carregada (sorteado por formiga)
 export const HEAL_TIME = 6;         // colega curando uma formiga ferida
 export const SELF_HEAL_TIME = 35;   // se curando sozinha perto de fungos brilhantes
 export const SHIELD_TIME = 4;       // escudo pós-resgate: aguenta 1 golpe nesse tempo
@@ -138,7 +139,7 @@ export const MONSTERS = {
     run: { mult: 1.25, stamina: 2.5, regen: 0.5 }, trait: 'lento · aguenta correr muito', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Língua', cd: 16, desc: 'Língua de 13 m: puxa até a boca JÁ AGARRANDO.' },
     ability2: { name: 'Coaxar', cd: 26, desc: 'Coaxo que treme o túnel: formigas a até 8 m ficam lentas e reveladas por 2 s.' },
-    passive: { name: 'Pele grossa', desc: 'Precisa de 11 mordidas (em vez de 8) para soltar quem carrega.' },
+    passive: { name: 'Pele grossa', desc: 'Quem ele carrega precisa se debater bem mais (36 toques) pra se soltar.' },
     color: '#e0b030',
   },
   grilo: {
@@ -181,8 +182,8 @@ export const MONSTERS = {
     speed: 2.72, eye: 0.8, radius: 0.55, range: 2.0, hits: 1, atkCd: 1.4, // v2.1.1: 20% abaixo da formiga andando (3,4), mantém hit-kill; // golpes p/ derrubar + ritmo (pedido do Mateus)
     run: { mult: 1.22, stamina: 2.5, regen: 0.4 }, trait: 'o mais lento · couraçado', // v1.10 vantagem/desvantagem de movimento
     ability: { name: 'Ferrão', cd: 12, desc: 'A cauda vem por cima e crava na frente: derruba todas na área, fura o escudo.' },
-    ability2: { name: 'Couraça', cd: 30, desc: 'Por 7 s não fica tonto e as mordidas não contam.' },
-    passive: { name: 'Pinças', desc: 'Mordidas não deixam ele mais lento enquanto carrega.' },
+    ability2: { name: 'Couraça', cd: 30, desc: 'Por 7 s não fica tonto e o debate da presa não avança.' },
+    passive: { name: 'Pinças', desc: 'O debate da presa não deixa ele mais lento enquanto carrega.' },
     color: '#b080c0',
   },
   leao: {

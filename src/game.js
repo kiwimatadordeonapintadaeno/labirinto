@@ -14,7 +14,7 @@ import {
   MON_SPRINT, monRun, MISS_CD, LUNGE_CD, LUNGE_SPEED, LUNGE_TIME, LUNGE_LIFT, LUNGE_RECOVER, PLAYER_MONSTER_SPEED, TRACK_RANGE, TRACK_TIME, BREAK_CD,
   ANT, EGGS, EGG_TIME, EGG_REACH, TERROR_RADIUS, ESCAPE_RADIUS, BOT_MONSTER_SPEED, ANT_NAMES, ANT_COLORS, ANT_COUNT, MONSTERS,
   BURY_TIME, MAX_BURIALS, LIFT_TIME, DIG_TIME, RESCUE_REACH, CARRY_SPEED, BURIAL_SPOTS, BURY_ANIM, VIEW,
-  BITES_TO_DROP, BITE_CD, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
+  STRUGGLE_PRESSES, STRUGGLE_DECAY, STRUGGLE_BOT_RATE, HEAL_TIME, SELF_HEAL_TIME, SHIELD_TIME, HIT_CD,
   ITEMS, ITEM_COUNT, SAP_SLOW, SAP_TIME, SPORE_STUN, HIDES, HIDE_REACH, SEARCH_MISS_CD, LEAF_DOORS, LEAF_HP, TWIGS, TWIG_HP, TWIG_STUN,
   EXIT_DIG_TIME, COLLAPSE_TIME, LATE_COLLAPSE_AT, LATE_COLLAPSE_TIME, LAST_STAND_TIME, MASH, HATCH_REACH,
   ATK_ANIM, ATK_BUFFER, HIT_SAFE, HIT_KNOCKBACK, DARK_START, DARK_FULL, DARK_ALPHA,
@@ -59,7 +59,6 @@ import { settings } from './settings.js'; // contrato: objeto vivo (reduceEffect
 const BARK_LINES = {
   flee: { cautious: ['socorro!!', 'ele tá aqui!!', 'não não não'], all: ['ele tá vindo!', 'corre!', 'monstro aqui!'] },
   rescue: { brave: ['aguenta, tô indo!', 'segura aí!'], helper: ['tô indo te ajudar!', 'calma, chego aí'], cautious: ['vou… acho que vou'] },
-  bite: { all: ['solta ela!', 'vou morder!', 'larga minha colega!'] },
   hide: { cautious: ['vou me esconder…', 'shhh'], all: ['shhh'] },
   egg: { all: ['peguei um ovo!', 'ovo comigo!'] },
   deliver: { all: ['ovo na rainha!', 'mais um salvo!'] },
@@ -277,7 +276,7 @@ export class Game {
     m.eye = m.def.eye;
     m.carrying = null;
     m.actReady = 0;
-    m.bites = 0;
+    
     m.lastBite = -99;
     m.run = monRun(m.def); // v1.10 fôlego/velocidade de corrida próprios
     m.stamina = m.run.stamina;
@@ -573,10 +572,8 @@ export class Game {
   }
 
   // o que a formiga pode fazer segurando/apertando E agora
-  //   bite (morder o monstro que carrega alguém), lift, dig, heal (colega), selfheal (fungo)
+  //   lift, dig, heal (colega), selfheal (fungo). Carregada: colega NÃO salva.
   helpTarget(e) {
-    const m = this.monster;
-    if (m.carrying && m.carrying !== e && hyp(m, e) < m.radius + 1.2) return { kind: 'bite', target: m };
     let best = null, bd = RESCUE_REACH;
     for (const a of this.ants) {
       if (a === e || a.hidden) continue;
@@ -1622,7 +1619,7 @@ export class Game {
     if (blk) return this.hitBlocker(m, blk);
     const clod = this.clodAhead(m); // v1.8.0 quebrar torrão de propósito
     if (clod && !m.carrying) return this.hitClod(m, clod);
-    // carregando: atacar solta a formiga no chão (para se livrar de quem está mordendo)
+    // carregando: atacar larga a formiga no chão (caída)
     if (m.carrying) return this.dropCarried(m);
     this.swingAnim(m);
     this.near(m) && this.sfx.swing();
@@ -1899,8 +1896,10 @@ export class Game {
   // + jumpscare na câmera da formiga jogadora capturada.
   grabAnt(a, m, direct = false) {
     m.carrying = a;
-    m.bites = 0;
+    
     a.state = 'carried';
+    a.struggle = 0;
+    a.struggleRate = STRUGGLE_BOT_RATE[0] + this.R() * (STRUGGLE_BOT_RATE[1] - STRUGGLE_BOT_RATE[0]);
     a.carryLookYaw = 0; // olhar a partir do rosto do monstro (v1.7.0)
     a.carryLookPitch = 0;
     a.rescue = 0;
@@ -1916,7 +1915,7 @@ export class Game {
       if (direct) { this.sfx.capture(1); this.jumpscare(true); }
       this.controls.stopSprint?.();
     }
-    if (!this.teamAlert(a, `${a.name} foi capturada! Mordam o monstro`))
+    if (!this.teamAlert(a, `${a.name} foi capturada!`))
       if (a !== this.local) this.ui.toast(m === this.local ? `Carregando ${a.name}. Leve até uma parede marcada.` : `${a.name} foi agarrada!`, m === this.local ? 'good' : 'bad', 3);
   }
 
@@ -1944,7 +1943,7 @@ export class Game {
     const s = this.nearestFreeSpot(m, RESCUE_REACH + 0.6);
     if (!s) return;
     // v2.2.1: o monstro ENFIA a formiga no casulo (BURY_ANIM s) em vez de teleportar;
-    // nesse tempo as colegas ainda podem morder pra soltar
+    // nesse tempo ela ainda pode se debater e se soltar
     m.burying = { s, t0: this.now, a: m.carrying, pushes: 0 };
     m.yaw = yawTo(s.x - m.x, s.z - m.z);
     s.mound.visible = true; s.pit.visible = false; s.mound.scale.setScalar(0.05);
@@ -2089,36 +2088,6 @@ export class Game {
     if (standing === 1 && !(this.role === 'ant' && this.local.inGame)) this.juice.banner('ÚLTIMA FORMIGA!', settings.colorblind ? '#ff8c1a' : '#ff5a4a', 'a escotilha vai abrir');
     this.releaseObjective(a);
     this.ui.toast(msg || (a === this.local ? 'Você foi eliminada. Assistindo as outras...' : `${a.name} foi eliminada!`), this.role === 'monster' ? 'good' : 'bad', 4);
-  }
-
-  // formiga mordendo o monstro que carrega alguém
-  bite(a, m) {
-    if (this.now < a.biteReady || !m.carrying) return;
-    a.biteReady = this.now + BITE_CD;
-    if (this.now - m.lastBite > 10) m.bites = 0;
-    if (this.now < m.armorUntil) {
-      if (a === this.local) this.ui.toast('A couraça segura a mordida!', 'bad', 1);
-      return;
-    }
-    m.bites++;
-    this.pts(a, 'cor', 60, 'Mordida');
-    // combo: duas formigas mordendo juntas (segurando) contam uma extra, sem exigir apertar rápido
-    if (m.lastBiter && m.lastBiter !== a && this.now - m.lastBite < 1.2) {
-      m.bites++;
-      this.pts(a, 'cor', 150, 'Mordida dupla');
-    }
-    m.lastBiter = a;
-    m.lastBite = this.now;
-    if (this.near(a)) this.sfx.hit();
-    if (m === this.local) this.ui.flash();
-    if (m.bites >= this.bitesToDrop()) {
-      const c = m.carrying;
-      const clutch = !!this.nearestFreeSpot(m, 3.5);
-      this.dropFree(c);
-      if (clutch) this.heroMoment(a, c, 'arrancou {a} da boca do monstro!');
-      this.pts(a, 'alt', 500, `Libertou ${c.name}`);
-      this.ui.toast(`${a === this.local ? 'Você mordeu' : a.name + ' mordeu'} o monstro e ele soltou ${c === this.local ? 'você' : c.name}!`, this.role === 'monster' ? 'bad' : 'good', 3);
-    } else if (a === this.local) this.ui.toast(`Mordida ${m.bites}/${this.bitesToDrop()}`, 'good', 1.2);
   }
 
   ability(m) {
@@ -2314,7 +2283,7 @@ export class Game {
     return best;
   }
 
-  bitesToDrop() { return this.monster.type === 'sapo' ? 11 : BITES_TO_DROP; }
+  struggleNeed() { return this.monster.type === 'sapo' ? 36 : STRUGGLE_PRESSES; }
   terrorRadius() { return TERROR_RADIUS * (this.monster.type === 'louva' ? 0.55 : 1); }
   // grilo sente formigas perto mesmo através das paredes
   senses(m, a) { return m.type === 'grilo' && hyp(m, a) < 4.5; }
@@ -2643,7 +2612,15 @@ export class Game {
 
   step(e, inp, dt) {
     if (e.kind === 'ant' && e.state === 'carried') {
-      // carregada: não anda nem se solta, mas pode olhar ao redor do rosto
+      // carregada se debatendo: qualquer botão conta; bot simula ritmo.
+      // Couraça do escorpião congela o debate. Soltou = de pé, só ferida.
+      const armor = this.now < (this.monster.armorUntil || 0);
+      if (!armor) {
+        const taps = e.ctrl ? ((e.struggleRate || 4) + STRUGGLE_DECAY) * dt : Math.min((inp.anyPresses || 0) + (inp.presses || 0), 12);
+        e.struggle = Math.max(0, (e.struggle || 0) + taps - STRUGGLE_DECAY * dt);
+        if (e.struggle >= this.struggleNeed()) { this.dropFree(e); return; }
+      }
+      // pode olhar ao redor do rosto
       // do monstro com limites (±37° lado, ±26° cima/baixo) — sem enjoo
       e.carryLookYaw = clamp((e.carryLookYaw || 0) + inp.dyaw, -0.65, 0.65);
       e.carryLookPitch = clamp((e.carryLookPitch || 0) + inp.dpitch, -0.45, 0.45);
@@ -2686,7 +2663,7 @@ export class Game {
       if (inp.ping && e.inGame) this.antPing(e);
       // estados em que a formiga não anda de pé
       if (e.state === 'carried') {
-        // não dá para se soltar sozinha: só uma colega mordendo o monstro
+        // carregada: debate tratado no topo do step
         return;
       }
       if (e.state === 'buried') {
@@ -2748,7 +2725,6 @@ export class Game {
           else if (t && t.kind === 'hide') { if (rising) this.enterHide(e, t.target); }
           else if (t && t.kind === 'feign') { if (rising) this.feign.start(e); }
           else if (t && t.kind === 'egg' && !t.taken) { if (rising || e.ctrl) this.takeEgg(t, e); } // ovo: um toque, player e bot igual
-          else if (t && t.kind === 'bite') { this.bite(e, t.target); mx = mz = 0; } // segurar perto, cooldown BITE_CD
           else if (t && t.kind === 'ant') e.action = this.helpFor(e, t);
           else if (t && t.kind) e.action = t;
           if (e.action) mx = mz = 0;
@@ -2852,7 +2828,7 @@ export class Game {
       const asleep = this.now < (e.sleepUntil || 0);
       sp = e.def.speed * (e.ctrl ? BOT_MONSTER_SPEED : PLAYER_MONSTER_SPEED);
       if (e.burying) sp = 0;
-      if (e.carrying) sp *= CARRY_SPEED * (e.type === 'escorpiao' ? 1 : 1 - 0.02 * Math.min(e.bites, 8));
+      if (e.carrying) sp *= CARRY_SPEED * (e.type === 'escorpiao' ? 1 : 1 - 0.12 * Math.min(1, (e.carrying.struggle || 0) / this.struggleNeed())); // debate freia o monstro
       sp *= this.events.slow(e);
       const run = inp.sprint && (mx || mz) && !e.carrying && !e.exhausted && e.stamina > 0 && !asleep;
       if (run) {
@@ -2991,16 +2967,18 @@ export class Game {
     a.rescue = 0;
   }
 
-  // formiga carregada se soltou (se debatendo ou pelas mordidas)
+  // formiga carregada se soltou se debatendo: cai de pé, só ferida
   dropFree(a) {
     const m = this.monster;
     m.carrying = null;
-    m.bites = 0;
+    
     m.recoverUntil = this.now + 2;
     m.actReady = this.now + 2;
     this.place(a, m.x + fwdX(m.yaw) * 0.8, m.y, m.z + fwdZ(m.yaw) * 0.8);
     a.yaw = m.yaw + Math.PI;
     a.carryLookYaw = a.carryLookPitch = 0;
+    a.struggle = 0;
+    this.pts(a, 'cor', 300, 'Se soltou se debatendo');
     this.standUp(a, null);
   }
 
@@ -3112,12 +3090,13 @@ export class Game {
       ability2: pend.ability2 || raw.ability2, use: pend.use || raw.use, ping: pend.ping || raw.ping,
       slide: pend.slide || raw.slide, lunge: pend.lunge || raw.lunge, next: pend.next || raw.next,
       presses: (pend.presses || 0) + (raw.presses || 0),
+      anyPresses: (pend.anyPresses || 0) + (raw.anyPresses || 0),
     });
     let steps = 0;
     if (this.hitStopUntil && performance.now() < this.hitStopUntil) this.acc = 0; // v1.8 hit-stop do herói
     while (this.acc >= STEP && steps < 5) {
-      const inp = steps === 0 ? { ...pend } : { ...pend, attack: false, ability: false, ability2: false, use: false, slide: false, lunge: false, next: false, ping: false, presses: 0, dyaw: 0, dpitch: 0 };
-      if (steps === 0) { pend.dyaw = pend.dpitch = 0; pend.attack = pend.ability = pend.ability2 = pend.use = pend.slide = pend.lunge = pend.next = pend.ping = false; pend.presses = 0; }
+      const inp = steps === 0 ? { ...pend } : { ...pend, attack: false, ability: false, ability2: false, use: false, slide: false, lunge: false, next: false, ping: false, presses: 0, anyPresses: 0, dyaw: 0, dpitch: 0 };
+      if (steps === 0) { pend.dyaw = pend.dpitch = 0; pend.attack = pend.ability = pend.ability2 = pend.use = pend.slide = pend.lunge = pend.next = pend.ping = false; pend.presses = 0; pend.anyPresses = 0; }
       this.sim(STEP, inp);
       this.acc -= STEP;
       steps++;
@@ -3790,7 +3769,7 @@ export class Game {
     }
     this.vmEgg.visible = showVm && v.kind === 'ant' && !!v.egg;
     if (showVm) {
-      if (v.kind === 'ant') animateViewmodel(this.viewmodel, v.collecting || v.action ? (this.now * 3) % 1 : v.biteReady > this.now ? (v.biteReady - this.now) / BITE_CD : 0, bob * 0.5);
+      if (v.kind === 'ant') animateViewmodel(this.viewmodel, v.collecting || v.action ? (this.now * 3) % 1 : 0, bob * 0.5);
       else {
         animateViewmodel(this.viewmodel, v.lungeT > 0 ? 0.55 : v.atkT >= 0 ? Math.min(v.atkT, 1) : 0, bob * 0.5, v.atkSide || -1, this.reduceFx(), v.atkCombo || 0);
         if (this.viewmodel.userData.stinger) { const th = v.sting ? this.stingTail(v) : null; const st = this.viewmodel.userData.stinger; st.rotation.x = th !== null ? th * 0.32 : Math.sin(this.now * 1.4) * 0.05; st.rotation.y = th !== null && th < 0 ? -th * 0.45 : 0; }

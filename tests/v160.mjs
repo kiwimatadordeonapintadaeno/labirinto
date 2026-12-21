@@ -79,15 +79,15 @@ assert.ok(AUDIO_ASSETS.capture.bytes <= 160_000 && AUDIO_ASSETS.proximity.bytes 
   assert.ok(sfx.calls.some(([n, v]) => n === 'capture' && v === 1), 'som de captura em volume cheio');
   console.log('agarrão direto + jumpscare da jogadora OK');
 
-  // resgate mordendo continua soltando a carregada
-  const biter = g.ants.find((a) => a !== me);
-  biter.state = 'ok'; biter.hp = 2; biter.biteReady = 0;
-  g.place(biter, m.x + 0.8, m.y, m.z);
-  m.bites = g.bitesToDrop() - 1; m.lastBite = g.now - 1; m.lastBiter = null; m.armorUntil = 0;
-  g.bite(biter, m);
-  assert.equal(m.carrying, null, 'mordidas soltaram');
-  assert.equal(me.state, 'hurt', 'solta de pé (ferida), como antes');
-  console.log('resgate mordendo a carregada OK');
+  // colega NÃO salva carregada; ela se debate apertando tudo e solta ferida
+  const mate = g.ants.find((a) => a !== me);
+  mate.state = 'ok'; g.place(mate, m.x + 0.8, m.y, m.z);
+  assert.notEqual(g.helpTarget(mate)?.kind, 'bite', 'sem mordida/resgate de carregada');
+  me.struggle = g.struggleNeed() - 1;
+  g.step(me, { ...emptyInput(), anyPresses: 3 }, 0.016);
+  assert.equal(m.carrying, null, 'debate soltou');
+  assert.equal(me.state, 'hurt', 'solta de pé, só ferida (não caída)');
+  console.log('debate da carregada OK');
 }
 
 // --- monstro já carregando outra: vítima cai caída (exceção) ---

@@ -252,20 +252,6 @@ export class AntBot {
       }
     }
 
-    // monstro carregando uma colega: as duas mais próximas vão morder
-    if (m.carrying && m.carrying !== e && dm < 12 && this.brave > 0.15) {
-      const closer = g.ants.filter((a) => a !== e && a.alive && hyp(a, m) < dm).length;
-      if (closer < 2) {
-        if (dm < m.radius + 1.1) {
-          face(e, inp, m, dt);
-          inp.interact = true; // segurar mordendo; cooldown no game
-          inp.target = { kind: 'bite', target: m };
-        } else this.go(e, g, m, 'bite', 0.4, inp, dt);
-        inp.sprint = e.stamina > 1;
-        return inp;
-      }
-    }
-
     if (this.seenT > this.react) {
       if (this.flee <= 0) {
         this.repath = 0;
@@ -585,7 +571,7 @@ export class MonsterBot {
     }
 
     // carregando: compromisso único — ir enterrar pela rota real mais curta,
-    // sem perseguir outra formiga no caminho (só a defesa contra mordidas).
+    // sem perseguir outra formiga no caminho.
     if (m.carrying) {
       if (this.carryFor !== m.carrying) {
         this.carryFor = m.carrying;
@@ -598,9 +584,8 @@ export class MonsterBot {
         this.carryEscape = null;
         this.carryRetry = 0;
       }
-      // muitas mordidas: larga e bate em quem está mordendo
-      if (m.type === 'escorpiao' && m.bites > 0 && g.now >= m.ability2Ready) inp.ability2 = true;
-      if (m.bites >= Math.max(3, g.bitesToDrop() - 2) && g.ants.some((a) => a.alive && hyp(a, m) < 2.2)) { inp.attack = true; return inp; }
+      // presa quase se soltando: escorpião usa Couraça pra congelar o debate
+      if (m.type === 'escorpiao' && (m.carrying.struggle || 0) > g.struggleNeed() * 0.5 && g.now >= m.ability2Ready) inp.ability2 = true;
       // passou do lado de um ponto livre: enterra ali mesmo
       const nearSpot = g.nearestFreeSpot(m, 2);
       if (nearSpot) { face(m, inp, nearSpot, dt); inp.interact = true; return inp; }
