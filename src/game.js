@@ -2491,7 +2491,7 @@ export class Game {
   // de zerar), empurrão suave para fora da parede e funil na boca da fresta.
   move(e, dx, dz) {
     const map = this.map, mon = e.kind === 'monster' && e.type !== 'lacraia'; // lacraia passa em todo buraco
-    const r = e.kind === 'monster' ? (e.type === 'lacraia' ? 0.22 : 0.46) : e.radius * 0.86; // folga: quina não pode virar parede invisível
+    const r = e.kind === 'monster' ? (e.type === 'lacraia' ? 0.22 : 0.46) : e.radius * 0.6; // folga: quina não pode virar parede invisível; v2.3.19: 0.86→0.6, formiga passa em rasgo mais estreito (Mateus)
     const want0 = Math.hypot(dx, dz);
     const steps = Math.min(28, Math.max(1, Math.ceil(want0 / 0.045)));
     const sx = e.x, sz = e.z;
@@ -3697,7 +3697,7 @@ export class Game {
     // (v2.3.14: antes era um filtro de tela que girava junto com a câmera)
     {
       const inCocoon = v === this.local && v.state === 'buried' && !!v.spot;
-      if (inCocoon && !this.cocoonShell) this.cocoonShell = new CocoonShell(this.scene);
+      if (inCocoon && this.cocoonShell === undefined) { try { this.cocoonShell = new CocoonShell(this.scene); } catch { this.cocoonShell = null; } } // sem WebGL/canvas (testes): segue sem casca
       if (this.cocoonShell) {
         const s = v.spot;
         const pos = inCocoon ? (this._cocoonPos || (this._cocoonPos = new THREE.Vector3())).set(s.x + s.nx * 0.3, s.y + 0.55, s.z + s.nz * 0.3) : null;
