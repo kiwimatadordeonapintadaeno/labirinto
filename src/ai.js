@@ -681,7 +681,7 @@ export class MonsterBot {
       // bot voltava a patrulhar — o vai-e-vem na frente do jogador.
       const keep = a === prev && d < 14 && g.map.sees(m, a);
       if (g.feign && g.feign.fools(m, a, keep)) continue; // #8 fingindo de morta (Claude): de longe ele acredita
-      const vis = (d < 9 && g.map.sees(m, a)) || keep || (g.now < a.revealUntil && d < 14) || (a.item === 'vagalume' && d < (a.hidden ? 7 : 14)) || d < 2.2 || heard || g.senses(m, a) || (d < 6 && g.map.field(a.x, a.y + 0.45, a.z) < 0.55); // v1.8.0 ouve arranhão na fresta e espera na boca; v1.9.8 a luz do vagalume denuncia a portadora a <14 m
+      const vis = (d < 9 && g.map.sees(m, a)) || keep || (g.now < a.revealUntil && d < 14) || g.now < (a.furyPingUntil || 0) || (a.item === 'vagalume' && d < (a.hidden ? 7 : 14)) || d < 2.2 || heard || g.senses(m, a) || (d < 6 && g.map.field(a.x, a.y + 0.45, a.z) < 0.55); // v1.8.0 ouve arranhão na fresta e espera na boca; v1.9.8 a luz do vagalume denuncia a portadora a <14 m
       if (g.now < a.safeUntil - 1) continue; // depois de acertar, dá um respiro para a presa
       // entrou DE VERDADE numa passagem estreita (não só passou perto da boca):
       // perde de vista. Perto da boca, continua alvo — senão o alvo piscava.

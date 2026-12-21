@@ -191,6 +191,7 @@ export class Game {
     this.snap = null;          // foto do momento (jpeg) para a tela de derrota
     this.snapAt = null;
     this.eggsTaken = 0;
+    this.fury = false; this.furyRevealAt = Infinity; // FURIA DO MONSTRO (Mateus): faltam 3 ovos
     this.exitsPowered = false; // 7 ovos entregues: dá para cavar as saídas
     this.collapseEnd = null;   // hora em que o formigueiro desaba
     this.collapseLen = 0;
@@ -667,11 +668,29 @@ export class Game {
     this.pts(e, 'obj', 300, 'Ovo na rainha');
     this.bark(e, 'deliver');
     this.burst.emit(e.x, e.y + 0.6, e.z, 0xffd34d, 60, 3, 5);
+    if (!this.fury && this.eggs.length - this.eggsTaken <= 3) this.startFury();
     if (this.eggsTaken >= this.eggs.length) {
       this.powerExits();
       this.juice.banner(this.role === 'ant' ? 'SAÍDAS LIBERADAS!' : 'ELAS VÃO FUGIR!', settings.colorblind ? '#ff8c1a' : this.role === 'ant' ? '#58ffc8' : '#ff5a4a', 'encostou na saída, fugiu; todas escapam ou morrem');
     }
   }
+
+  startFury() {
+    this.fury = true;
+    this.furyRevealAt = this.now; // localiza todas ja, depois a cada 18 s
+    this.juice.banner('🔥 FÚRIA DO MONSTRO!', '#ff5a4a', 'ele sabe onde vocês estão');
+    this.caption('[fúria do monstro]');
+    this.sfx.lungeWarn?.();
+    const m = this.monster;
+    this.burst.emit(m.x, m.y + 0.8, m.z, 0xff3b1f, 90, 4, 5);
+  }
+  updateFury() {
+    if (!this.fury || this.over || this.now < this.furyRevealAt) return;
+    this.furyRevealAt = this.now + 18;
+    for (const a of this.ants) if (a.inGame) { a.furyPingUntil = this.now + 3; this.reveal(a, 3, 'fúria do monstro', true); }
+    if (this.role === 'ant' && this.local.inGame) this.caption('[ele localizou todas]');
+  }
+  cdScale() { return this.fury ? 1 / 1.5 : 1; }
 
   // derrubada com ovo: ele cai no chão e pode ser pego de novo
   dropEgg(a) {
@@ -1695,7 +1714,7 @@ export class Game {
     m.lungeDX = fwdX(yaw);
     m.lungeDZ = fwdZ(yaw);
     m.lungeT = m.lungeDur = LUNGE_TIME;
-    m.lungeReady = this.now + LUNGE_CD;
+    m.lungeReady = this.now + LUNGE_CD * this.cdScale();
     m.dashT = 0; // investida manda no corpo (não mistura com salto da espécie)
     m.atkReady = Math.max(m.atkReady, this.now + LUNGE_TIME); // comba ao pousar
     this.swingAnim(m);
@@ -1783,7 +1802,7 @@ export class Game {
       this.ui.toast(a === this.local ? 'O escudo te protegeu! Corra!' : `${a.name} aguentou o golpe`, a === this.local ? 'good' : '');
       return;
     }
-    a.hp -= ANT.hp / (m.def.hits || ANT.hp); // golpes p/ derrubar por monstro (louva 6, escorpiao 1)
+    a.hp -= (ANT.hp / (m.def.hits || ANT.hp)) * (this.fury ? 2 : 1); // furia: 2x dano // golpes p/ derrubar por monstro (louva 6, escorpiao 1)
     if (m.type === 'louva' && (m.camo || m.camoStrike)) { a.hp = 0; m.camoStrike = false; this.ui.toast(a === this.local ? 'Emboscada do louva-a-deus!' : 'O louva-a-deus derrubou da camuflagem!', a === this.local ? 'bad' : ''); } // assinatura: golpe invisivel = derruba direto
     if (a === this.local && !this.reduceFx()) this.ui.flash();
     this.pts(m, 'bru', 200, 'Golpe certeiro');
@@ -2104,7 +2123,7 @@ export class Game {
       if (m.type === 'louva' && m.camo) this.endCamo(m);
       return;
     }
-    const cd = m.def.ability.cd, fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
+    const cd = m.def.ability.cd * this.cdScale(), fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
     if (m.type === 'aranha') {
       // v2.2 #13: o botão arma a ARMADILHA (a teia de chão virou passiva, dropWeb)
       this.webtrap.place(m);
@@ -2300,7 +2319,7 @@ export class Game {
   ability2(m) {
     if (this.now < m.ability2Ready || m.lungeT > 0 || (m.carrying && m.type !== 'escorpiao')) return;
     const d = m.def.ability2;
-    m.ability2Ready = this.now + d.cd;
+    m.ability2Ready = this.now + d.cd * this.cdScale();
     const fx = fwdX(m.yaw), fz = fwdZ(m.yaw);
     const youAnt = this.role === 'ant' && this.local.alive;
     if (m.type === 'aranha') {
@@ -2346,7 +2365,7 @@ export class Game {
 
   endCamo(m) {
     m.camo = false;
-    m.abilityReady = this.now + m.def.ability.cd;
+    m.abilityReady = this.now + m.def.ability.cd * this.cdScale();
   }
 
   land(m) {
@@ -2834,7 +2853,7 @@ export class Game {
       e.prevInteract = !!inp.interact;
     } else {
       const asleep = this.now < (e.sleepUntil || 0);
-      sp = e.def.speed * (e.ctrl ? BOT_MONSTER_SPEED : PLAYER_MONSTER_SPEED);
+      sp = e.def.speed * (e.ctrl ? BOT_MONSTER_SPEED : PLAYER_MONSTER_SPEED) * (this.fury ? 1.6 : 1); // furia: 1,6x andar e correr
       if (e.burying) sp = 0;
       if (e.carrying) sp *= CARRY_SPEED * (e.type === 'escorpiao' ? 1 : 1 - 0.12 * Math.min(1, (e.carrying.struggle || 0) / this.struggleNeed())); // debate freia o monstro
       sp *= this.events.slow(e);
@@ -3118,6 +3137,7 @@ export class Game {
   sim(dt, inpL) {
     this.now += dt;
     if (this.net) this.net.localInput(inpL);
+    this.updateFury();
     if (!this.netClient) this.events.update(dt); // online: eventos da partida só no host
     else this.events.updateClient(dt); // cliente: replay visual (netevents.js)
     this.netEvents?.frame(); // online: host difunde o mundo que mudou

@@ -17,7 +17,7 @@ const SKIP = new Set(['model', 'ctrl', 'netIn', 'def', 'run', 'kind', 'idx', 'co
 const LOCAL_KEEP = new Set([...POS, 'vy', 'air', 'lift', 'stamina', 'exhausted', 'speedNow', 'stepT', 'prevInteract', 'running', 'carryLookYaw', 'carryLookPitch', 'climb', 'unstickTo', 'dashT', 'slideT', 'lungeT', 'atkT', 'tongueT', 'tongueLen', 'slideVX', 'slideVZ']);
 const EDGES = ['attack', 'ability', 'ability2', 'use', 'slide', 'lunge', 'ping', 'next', 'prev'];
 const HELD = ['mx', 'mz', 'sprint', 'interact'];
-const GLOBALS = ['eggsTaken', 'collapseEnd', 'collapseLen', 'lastStand', 'lastStandWon', 'lastEscapeWin', 'over', 'exitsPowered'];
+const GLOBALS = ['eggsTaken', 'collapseEnd', 'collapseLen', 'lastStand', 'lastStandWon', 'lastEscapeWin', 'over', 'exitsPowered', 'fury'];
 
 const isPlain = (v) => v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype;
 const lerpAng = (a, b, k) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return a + d * k; };
@@ -246,6 +246,7 @@ export class NetSync {
     }
     const w = m.w || {};
     if ('eggsTaken' in w) g.eggsTaken = w.eggsTaken;
+    if (w.fury && !g.fury) { g.fury = true; g.juice.banner('🔥 FÚRIA DO MONSTRO!', '#ff5a4a', 'ele sabe onde vocês estão'); g.sfx.lungeWarn?.(); }
     if (w.exitsPowered && !g.exitsPowered) {
       g.powerExits();
       g.juice.banner(g.role === 'ant' ? 'SAÍDAS LIBERADAS!' : 'ELAS VÃO FUGIR!', g.role === 'ant' ? '#58ffc8' : '#ff5a4a', 'encostou na saída, fugiu; todas escapam ou morrem');
