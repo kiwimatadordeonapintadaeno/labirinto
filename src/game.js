@@ -173,7 +173,7 @@ export function crumbPoints(path, cap = 240) {
 }
 
 export class Game {
-  constructor({ renderer, ui, sfx, controls, role, monsterType, seed, onEnd, tutorial = false, balance = 0, coarse = false, themeId = null, intro = false }) {
+  constructor({ renderer, ui, sfx, controls, role, monsterType, seed, onEnd, tutorial = false, balance = 0, coarse = false, themeId = null, intro = false, net = null }) {
     Object.assign(this, { renderer, ui, sfx, controls, role, onEnd });
     this.seed = seed;
     this.now = 0;
@@ -260,8 +260,11 @@ export class Game {
       spawnPts.push({ x: sp.x + Math.cos(a) * 2.6, y: sp.f, z: sp.z + Math.sin(a) * 2.6 });
     }
     for (let i = 0; i < ANT_COUNT; i++) {
-      const name = role === 'ant' && i === 0 ? 'Você' : ANT_NAMES[i];
-      const cust = i === 0 ? getCustom() : null;
+      const mySlot = net ? net.slot : 0; // online #14: a formiga do jogador pode ser qualquer uma
+      const name = role === 'ant' && i === mySlot ? 'Você' : (net && net.humans[i] ? net.humans[i].nick : ANT_NAMES[i]);
+      // personalização (Muse): offline só a tua; online a de cada jogador (look da sala)
+      const lk = net && net.humans[i] && net.humans[i].look;
+      const cust = net ? (lk && Number.isInteger(lk.color) ? lk : null) : i === 0 ? getCustom() : null;
       const a = this.makeEntity('ant', { name, color: cust ? cust.color : ANT_COLORS[i], idx: i });
       this.place(a, spawnPts[i].x, spawnPts[i].y, spawnPts[i].z);
       a.yaw = this.R() * Math.PI * 2;
@@ -302,8 +305,10 @@ export class Game {
     scene.add(m.model.root);
     this.entities = [...this.ants, m];
 
-    this.local = role === 'ant' ? this.ants[0] : m;
-    for (const e of this.entities) if (e !== this.local) e.ctrl = e.kind === 'ant' ? new AntBot(this.R) : new MonsterBot(this.R);
+    this.local = role === 'ant' ? this.ants[net ? net.slot : 0] : m;
+    // online: bots com rng próprio, pro mundo sair igual em todos (cada um tem um local diferente)
+    const botR = net ? rng(seed + 7) : this.R;
+    for (const e of this.entities) if (e !== this.local) e.ctrl = e.kind === 'ant' ? new AntBot(botR) : new MonsterBot(botR);
     this.viewmodel = makeViewmodel(role === 'ant' ? 'ant' : monsterType);
     look.sweep(this.viewmodel, role === 'ant' ? 'ant' : 'mon');
     this.camera.add(this.viewmodel);
@@ -3104,13 +3109,15 @@ export class Game {
       steps++;
     }
     if (this.acc >= STEP) this.acc = 0;
+    if (this.net) this.net.frame(frameDt);
     this.render(Math.min(frameDt, 0.05));
     return this.danger;
   }
 
   sim(dt, inpL) {
     this.now += dt;
-    this.events.update(dt);
+    if (this.net) this.net.localInput(inpL);
+    if (!this.netClient) this.events.update(dt); // online: eventos da partida só no host
     this.trails.update(dt);
     this.burst.update(dt);
     this.debris?.update(dt);
@@ -3148,8 +3155,10 @@ export class Game {
     }
     for (const e of this.entities) {
       if (e.kind === 'ant' && !e.inGame) continue;
-      const inp = e === this.local ? inpL : e.ctrl ? e.ctrl.update(e, this, dt) : emptyInput();
+      if (this.netClient && e !== this.local) continue; // online: cliente só move o próprio boneco
+      const inp = e === this.local ? inpL : e.netIn ? e.netIn.update() : e.ctrl ? e.ctrl.update(e, this, dt) : emptyInput();
       this.step(e, inp, dt);
+      if (e.netIn) e.netIn.after(e);
     }
     if (this.role === 'ant') this.barkModes();
     // separação suave entre formigas (sem amontoar nem atravessar)
@@ -3237,7 +3246,7 @@ export class Game {
     this.updateEndgame(dt);
     // última formiga: sobrou só uma em jogo e alguma já foi eliminada ->
     // o jogo não acaba; ela tem 5:00 para sobreviver (o desabamento é cancelado)
-    if (!this.over && !this.lastStand) {
+    if (!this.over && !this.lastStand && !this.netClient) {
       const left = this.ants.filter((a) => a.inGame);
       if (left.length === 1 && left[0].alive && this.ants.some((a) => a.state === 'caught')) {
         this.lastStand = { ant: left[0], end: this.now + LAST_STAND_TIME };
@@ -3248,7 +3257,7 @@ export class Game {
       }
     }
     // fim sem travar: todas resolvidas, ninguém mais pode ser salvo, ou a última sobreviveu ao timer
-    if (!this.over) {
+    if (!this.over && !this.netClient) { // online: o fim vem do host
       const eg = this.escapeGoal();
       const ls = this.lastStand;
       const nobodyLeft = !this.ants.some((a) => a.alive || a.state === 'down' || a.state === 'carried' || a.state === 'buried');
@@ -3712,7 +3721,8 @@ export class Game {
       if (v.hidden) { cam.position.x += v.hidden.nx * 0.35; cam.position.z += v.hidden.nz * 0.35; }
     }
     // desabamento: a terra treme cada vez mais
-    if (!this.reduceFx() && this.collapseStarted && this.collapseEnd !== null && this.collapseEnd > this.now) {
+    // última formiga põe collapseEnd = Infinity: sem isso a câmera virava NaN (tela preta/som mudo)
+    if (!this.reduceFx() && this.collapseStarted && Number.isFinite(this.collapseEnd) && this.collapseLen > 0 && this.collapseEnd > this.now) {
       const k = 0.012 + 0.04 * (1 - (this.collapseEnd - this.now) / this.collapseLen);
       cam.position.x += (Math.random() - 0.5) * k;
       cam.position.y += (Math.random() - 0.5) * k;
@@ -3948,6 +3958,7 @@ export class Game {
   }
 
   dispose() {
+    this.net?.dispose();
     this.intro?.dispose();
     this.scene.traverse((o) => {
       o.geometry && o.geometry.dispose();

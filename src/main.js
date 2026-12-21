@@ -10,6 +10,8 @@ import { silStage } from './revealsil.js';
 import { settings, saveSettings, onSettings } from './settings.js';
 import { STYLES } from './styles.js';
 import { CUSTOM_COLORS, ACCESSORIES, getCustom, saveCustom } from './custom.js';
+import { Room, MIN_PLAYERS, MAX_PLAYERS, cleanNick, cleanCode } from './net.js';
+import { NetSync, MONSTER_SLOT } from './netsync.js';
 
 const $ = (id) => document.getElementById(id);
 const coarse = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -574,7 +576,7 @@ controls.bindTap($('bLunge'), 'lunge'); // v1.5.0 pulo imediato, recarga 8 s
 let game = null, running = false, paused = false, last = performance.now();
 
 function show(id) {
-  for (const s of ['menu', 'pick', 'reveal', 'end', 'pause', 'rotate', 'settings', 'visuals', 'custom']) $(s).hidden = s !== id;
+  for (const s of ['menu', 'pick', 'reveal', 'end', 'pause', 'rotate', 'settings', 'visuals', 'custom', 'online']) $(s).hidden = s !== id;
   if (id === 'menu') menuEnter();
 }
 
@@ -861,6 +863,7 @@ function chooseMonster(type) {
 }
 
 function again() {
+  if (lastMode === 'online') { leaveRoom(); openOnline(); return; }
   if (lastMode === 'ant') beginAnt();
   else if (lastMode === 'monster') chooseMonster(lastType);
   else begin();
@@ -892,7 +895,7 @@ function pulse(el, glow) {
     { transform: 'scale(1)', filter: 'brightness(1)' },
   ], { duration: 520, easing: 'cubic-bezier(.2,1.4,.4,1)' });
 }
-function reveal(role, type) {
+function reveal(role, type, onGo = null) {
   const run = ++rvRun;
   show('reveal');
   $('rvBody').hidden = true;
@@ -900,7 +903,7 @@ function reveal(role, type) {
   const roll = $('rvRoll'), stageEl = $('rvStage'), name = $('rvName');
   stageEl.hidden = true; stageEl.classList.remove('lit'); name.textContent = ''; name.classList.remove('on');
   roll.classList.add('huge');
-  const go = (ms) => setTimeout(() => { if (run === rvRun) viaWipe(() => { roll.classList.remove('huge'); start(role, type); }, { lock: true })(); }, ms);
+  const go = (ms) => setTimeout(() => { if (run === rvRun) viaWipe(() => { roll.classList.remove('huge'); onGo ? onGo() : start(role, type); }, { lock: true })(); }, ms);
   roulette(run, ['FORMIGA', 'MONSTRO'], role === 'monster' ? 'MONSTRO' : 'FORMIGA', (w) => {
     roll.textContent = w;
     roll.style.color = w === 'MONSTRO' ? '#ff5a4a' : '#ffd34d';
@@ -975,10 +978,10 @@ const urlSeed = (() => {
 })();
 let currentSeed = urlSeed;
 
-function start(role, type, tutorial = false, themeId = null) {
+function start(role, type, tutorial = false, themeId = null, net = null) {
   if (game) { game.dispose(); game = null; }
   lastTutorial = tutorial;
-  currentSeed = urlSeed !== null ? urlSeed : (Math.random() * 1e9) | 0;
+  currentSeed = net ? net.seed : urlSeed !== null ? urlSeed : (Math.random() * 1e9) | 0;
   sfx.start();
   sfx.applySettings();
   applyQuality();
@@ -987,7 +990,8 @@ function start(role, type, tutorial = false, themeId = null) {
   }
   ui.endFx(null);
   clearTimeout(winTimer);
-  game = new Game({ renderer, ui, sfx, controls, role, monsterType: type, seed: currentSeed, onEnd: end, tutorial, coarse, themeId, settings, intro: true });
+  game = new Game({ renderer, ui, sfx, controls, role, monsterType: type, seed: currentSeed, onEnd: end, tutorial, coarse, themeId, settings, intro: !net, net: net && { slot: net.slot, humans: net.humans } });
+  if (net) new NetSync(game, { room: net.room, slot: net.slot, humans: net.humans });
   if (game.camera) { game.camera.fov = settings.fov; game.camera.updateProjectionMatrix(); }
   minimap.build(game.map);
   minimap.toggle(false);
@@ -1168,6 +1172,7 @@ function pause(on) {
 }
 
 function toMenu() {
+  leaveRoom();
   ui.endFx(null);
   clearTimeout(winTimer);
   running = false;
@@ -1178,6 +1183,134 @@ function toMenu() {
   if (game) { game.dispose(); game = null; }
   show('menu');
 }
+
+// ---------- online (issue #14) ----------
+let room = null;
+const NICK_KEY = 'formigueiro.nick';
+function leaveRoom() { if (room) { room.leave(); room = null; } }
+function openOnline(msg = '') {
+  sfx.start();
+  show('online');
+  $('olStart').hidden = false;
+  $('olRoom').hidden = true;
+  olBusy(false, msg);
+  try { if (!$('olNick').value) $('olNick').value = localStorage.getItem(NICK_KEY) || getCustom().nick || ''; } catch {}
+  (coarse ? $('olCreate') : $('olNick')).focus();
+}
+function olNick() {
+  const n = cleanNick($('olNick').value);
+  $('olNick').value = n;
+  try { localStorage.setItem(NICK_KEY, n); } catch {}
+  return n;
+}
+function olBusy(on, msg = '') {
+  $('olCreate').disabled = $('olJoin').disabled = on;
+  $('olMsg').textContent = msg;
+  $('olMsg').style.color = on ? 'var(--dim)' : '';
+}
+const olErr = (e) => (e && e.type === 'browser-incompatible' ? 'Este navegador não suporta o online' : e && e.type === 'network' ? 'Sem conexão com o servidor de salas' : (e && e.message) || 'Não deu pra conectar');
+function bindRoom(r) {
+  r.on('lobby', (players) => { if (r === room) renderLobby(players); });
+  r.on('msg', (m) => { if (r === room && m.t === 'go') netStart(m); });
+  r.on('hostLeft', () => {
+    if (r !== room) return;
+    const over = game && game.net && game.over;
+    leaveRoom();
+    if (over) return; // fim de partida: o host só fechou a sala
+    if (game && game.net) toMenu();
+    openOnline('O host saiu da sala.');
+  });
+  r.on('kicked', (msg) => { if (r === room) { leaveRoom(); openOnline(msg); } });
+}
+async function olEnter(join) {
+  const code = cleanCode($('olCode').value);
+  if (join && code.length < 5) { $('olMsg').textContent = 'Digita o código de 5 letras'; $('olCode').focus(); return; }
+  const nick = olNick();
+  leaveRoom();
+  olBusy(true, join ? 'Entrando na sala…' : 'Criando sala…');
+  const r = (room = new Room());
+  bindRoom(r);
+  const c = getCustom(), look = { color: c.color, accessory: c.accessory }; // cor/acessório da "Minha formiga" (Muse)
+  try { if (join) await r.join(code, nick, look); else await r.create(nick, look); } catch (e) {
+    if (r === room) { leaveRoom(); olBusy(false, olErr(e)); }
+    return;
+  }
+  if (r !== room) return;
+  olBusy(false);
+  $('olStart').hidden = true;
+  $('olRoom').hidden = false;
+  $('olCodeShow').textContent = r.code;
+  $('olGo').hidden = !r.isHost;
+  renderLobby(r.players);
+  (r.isHost ? $('olCopy') : $('olLeave')).focus();
+}
+function renderLobby(players) {
+  if (!room) return;
+  const list = $('olList');
+  list.innerHTML = '';
+  for (const p of players) {
+    const li = document.createElement('li');
+    li.innerHTML = `<span>${esc(p.nick)}</span><small>${p.host ? 'host' : ''}${p.id === room.myId ? (p.host ? ' · tu' : 'tu') : ''}</small>`;
+    list.appendChild(li);
+  }
+  for (let i = players.length; i < MAX_PLAYERS; i++) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.innerHTML = '<span>vaga</span><small>bot</small>';
+    list.appendChild(li);
+  }
+  const enough = players.length >= MIN_PLAYERS;
+  $('olGo').disabled = !enough;
+  $('olWait').style.color = 'var(--dim)';
+  $('olWait').textContent = room.isHost
+    ? (enough ? `${players.length} jogadores · as vagas viram bots` : 'Esperando mais alguém entrar…')
+    : 'Esperando o host começar…';
+}
+function olCopy() {
+  if (!room) return;
+  const code = room.code, b = $('olCopy');
+  const ok = () => { b.classList.add('ok'); b.setAttribute('aria-label', 'Código copiado'); setTimeout(() => { b.classList.remove('ok'); b.setAttribute('aria-label', 'Copiar código'); }, 1400); };
+  try { navigator.clipboard.writeText(code).then(ok, () => fallbackCopy(code) && ok()); } catch { if (fallbackCopy(code)) ok(); }
+}
+function fallbackCopy(text) {
+  const t = document.createElement('textarea');
+  t.value = text; t.style.cssText = 'position:fixed;opacity:0';
+  document.body.appendChild(t); t.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch {}
+  t.remove();
+  return ok;
+}
+// host: sorteia papéis (6 vagas: 5 formigas + monstro; cada um tem 1/6 de ser o monstro, igual ao offline)
+function olStart() {
+  if (!room || !room.isHost || room.players.length < MIN_PLAYERS || room.started) return;
+  room.started = true;
+  const slots = [0, 1, 2, 3, 4, MONSTER_SLOT];
+  for (let i = slots.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [slots[i], slots[j]] = [slots[j], slots[i]]; }
+  const humans = {};
+  room.players.forEach((p, i) => { humans[slots[i]] = { id: p.id, nick: p.nick, look: p.look || {} }; });
+  const m = { t: 'go', seed: (Math.random() * 1e9) | 0, type: randomMonster(), humans };
+  room.broadcast(m);
+  netStart(m);
+}
+function netStart(m) {
+  if (!room) return;
+  const mine = Object.keys(m.humans).find((s) => m.humans[s].id === room.myId);
+  if (mine === undefined) return;
+  const slot = +mine, role = slot === MONSTER_SLOT ? 'monster' : 'ant';
+  lastMode = 'online';
+  goFull();
+  const net = { room, slot, humans: m.humans, seed: m.seed };
+  reveal(role, m.type, () => start(role, m.type, false, null, net));
+}
+$('playOnline').onclick = viaWipe(() => openOnline());
+$('olBack').onclick = viaWipe(() => { leaveRoom(); show('menu'); });
+$('olCreate').onclick = () => olEnter(false);
+$('olJoin').onclick = () => olEnter(true);
+$('olCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') olEnter(true); });
+$('olCode').addEventListener('input', () => { const v = cleanCode($('olCode').value); if (v !== $('olCode').value) $('olCode').value = v; });
+$('olCopy').onclick = olCopy;
+$('olGo').onclick = olStart;
+$('olLeave').onclick = () => { leaveRoom(); openOnline(); };
 
 $('play').onclick = viaWipe(begin);
 $('playAnt').onclick = viaWipe(beginAnt);
@@ -1204,6 +1337,7 @@ document.addEventListener('pointerlockchange', () => {
 addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && !$('settings').hidden) { closeSettings(); return; }
   if (e.code === 'Escape' && !$('visuals').hidden) { show(visualsReturn); return; }
+  if (e.code === 'Escape' && !$('online').hidden && !running) { leaveRoom(); show('menu'); return; }
   if (e.code === 'Escape' && running) pause(!paused);
   if (e.code === 'KeyM' && running && !paused) minimap.toggle();
   if (e.code === 'KeyP' && running && !paused && game && game.tut && !game.tut.done) { game.tut.skip(); $('tutSkip').hidden = true; }
@@ -1238,10 +1372,17 @@ function loop(t) {
   requestAnimationFrame(loop);
   const dt = (t - last) / 1000;
   last = t;
-  if (game && running && !paused) { adaptResolution(dt); game.update(dt * (game.over ? 0.35 : 1)); }
+  if (game && running && (!paused || game.net)) { adaptResolution(dt); game.update(dt * (game.over ? 0.35 : 1)); }
   else if (game && !running) game.render(0);
 }
 requestAnimationFrame(loop);
+// online: aba escondida não roda requestAnimationFrame; a partida segue (o host não congela a sala)
+setInterval(() => {
+  if (!document.hidden || !game || !running || !game.net) return;
+  const t = performance.now(), dt = (t - last) / 1000;
+  last = t;
+  game.update(Math.min(dt, 0.25) * (game.over ? 0.35 : 1));
+}, 50);
 
 // menu pronto: some a tela de carregamento (o vigia no index.html cuida de falhas)
 syncSettingsUi();
