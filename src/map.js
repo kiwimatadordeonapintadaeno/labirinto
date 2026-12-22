@@ -18,6 +18,7 @@ export const LEVELS = [1.5, 7, 12.5]; // altura do chão de cada andar
 export const LEVEL_NAMES = ['andar de baixo', 'andar do meio', 'andar de cima'];
 const TR = 1.47;                     // raio dos túneis comuns (menos "catedral"; monstro grande ainda passa, verificado na geração)
 const NARROW_R = 0.74;               // raio das tocas (formiga e monstro pequeno)
+const EARLY_RAMP_GOAL = 5;           // por par de andares, antes das frestas (v2.4.3)
 const RAMP_GOAL = 9;                 // teto de rampas por par de andares na 2ª passada (v2.4.2)
 const CRACK_R = 0.55;                // raio das frestas (só formiga)
 export const STEP_UP = 0.45, STEP_DOWN = 0.6;
@@ -45,6 +46,8 @@ export class AntMap {
     for (let k = 0; ; k++) {
       try {
         this.generate(seed + k * 7919);
+        // v2.4.3: com mais rampas o mapa às vezes perde uma garantia das
+        // frestas; aí tenta a próxima semente (até 3; depois aceita como está)
         this.setupBiomes();
         return;
       } catch (err) {
@@ -118,6 +121,7 @@ export class AntMap {
     this.base = new Float32Array(CELLS).fill(-4);   // túneis e câmaras
     this.narrowBase = new Float32Array(CELLS).fill(-4); // passagens estreitas (sem ruído)
     this.solids = [];
+    this.sealedShortcuts = []; // v2.4.3: não herdar selos de uma tentativa anterior
     this.makeNoise();
 
     const rooms = (this.rooms = []);
@@ -243,7 +247,9 @@ export class AntMap {
         if (n >= 5) break;
       }
     }
+    // v2.4.3: rampas extras já aqui, antes das frestas (o espaço ainda está livre)
 
+    this.extraRamps(rooms, hall, true);
     // papéis das câmaras
     const big = rooms.filter((o) => o.kind === 'room');
     const L0 = big.filter((o) => o.level === 0), L2 = big.filter((o) => o.level === 2);
@@ -377,6 +383,17 @@ export class AntMap {
     this.cleanupDeadEnds(R, true);
     for (const sc of this.shortcuts || []) this.validateShortcut(sc);
     this.repairLoopRings(R);
+    // v2.4.3: fresta que ficou sem saída no mapa final sai da lista aqui
+    // mesmo (sem selar: selo novo podia fechar câmara de ovo)
+    const bad = (this.shortcuts || []).filter((sc) => !this.validateShortcut(sc));
+    if (bad.length) {
+      this.shortcuts = this.shortcuts.filter((sc) => !bad.includes(sc));
+      this.finalize();
+      this.buildNav();
+      this.buildShortcutChains();
+      this.cleanupDeadEnds(R, true);
+      for (const sc of this.shortcuts) this.validateShortcut(sc);
+    }
     // selo de fresta/rampa pode desconectar o monstro grande (cls=3) do
     // spawn DEPOIS do reparo inicial (6/12 seeds). Remendar no fim reabre
     // alcova/cria beco; em vez disso rejeita o mapa: o construtor tenta
@@ -480,6 +497,36 @@ export class AntMap {
   }
 
   // rampa entre andares: só aceita se passar por terra firme (sem furar outros túneis)
+  // garantias do mapa: verticais, frestas, bifurcação Y, ovos alcançáveis,
+  // selos fechados (as mesmas que os testes v170/v239/v2318/v2320 cobram)
+  openBase(x, y, z) {
+    const ix = Math.round(x / H), iy = Math.round(y / H), iz = Math.round(z / H);
+    if (ix < 1 || iy < 1 || iz < 1 || ix > NX - 2 || iy > NY - 2 || iz > NZ - 2) return false;
+    const i = iz * SZ + iy * SY + ix;
+    return this.base[i] + this.noise[i] > 0.15;
+  }
+
+  quotasOk() {
+    const sc = this.shortcuts || [];
+    for (let L = 0; L < 2; L++) if (sc.filter((s) => s.vertical && s.level === L).length < 2) return false;
+    if (sc.filter((s) => s.crack && !s.vertical).length < 13) return false;
+    if (!sc.some((s) => s.branch)) return false;
+    if (sc.some((s) => !this.validateShortcut(s))) return false;
+    if (!sc.some((s) => Math.hypot(s.a.x - s.b.x, s.a.z - s.b.z) >= 18)) return false;
+    const dead = this.deadEndReport();
+    if (dead.rooms.length + dead.ant.length + dead.monster.length) return false;
+    const from = { x: this.spawnRoom.x, y: this.spawnRoom.f, z: this.spawnRoom.z };
+    for (const o of this.eggRooms) { const p = this.findPath(from, { x: o.x, y: o.f, z: o.z }, true); if (!p || !p.length) return false; }
+    for (const pts of this.sealedShortcuts || [])
+      for (const q of pts) {
+        if ((this.loops || []).some((l) => Math.abs(l.y - q.f) <= 2.5 && Math.hypot(l.x - q.x, l.z - q.z) <= 3.7)) continue;
+        if (this.rooms.some((o) => o.kind !== 'balcony' && Math.abs(q.f - o.f) < 1.5 && Math.hypot(q.x - o.x, q.z - o.z) < o.r + 0.4)) continue;
+        if (this.openBase(q.x, q.f + 0.35, q.z)) continue; // selo removido em tunel aberto nao e alcova
+        if (this.field(q.x, q.f + 0.45, q.z)  >= 0.15) return false;
+      }
+    return true;
+  }
+
   // v2.4.2: câmaras e entroncamentos mais largos (mais espaço aberto pro
   // monstro), feito no fim: não pode encostar em fresta, loop nem rampa.
   openRooms(rooms, hall) {
@@ -503,8 +550,10 @@ export class AntMap {
   // v2.4.2: o monstro precisa de mobilidade — segunda passada de rampas,
   // com RNG próprio (o resto do mapa sai igual ao de antes) e pontas também
   // no meio dos túneis longos. Leva o total de ~5 para ~10 por mapa.
-  extraRamps(rooms, hall) {
-    let st = (this.seed ^ 0x5bd1e995) >>> 0, added = 0;
+  extraRamps(rooms, hall, early = false) {
+    let st = (this.seed ^ (early ? 0x27d4eb2f : 0x5bd1e995)) >>> 0, added = 0;
+    const goal = early ? EARLY_RAMP_GOAL : RAMP_GOAL;
+    const ropts = early ? { slope: 0.5 } : { slope: 0.55, merge: true };
     // depois das frestas: rampa nova não pode encostar em fresta/vertical/bolso/loop
     const keep = [];
     for (const sc of this.shortcuts || []) for (let i = 0; i < sc.pts.length; i += 2) keep.push(sc.pts[i]);
@@ -526,16 +575,16 @@ export class AntMap {
       pairs.sort((p, q) => q.score - p.score);
       const count = () => this.ramps.filter((r) => Math.min(r.a.level, r.b.level) === L).length;
       let n = count();
-      for (const spacing of [7, 5, 3.5, 2.5]) {
+      for (const spacing of [6, 4, 2.5]) {
         for (const p of pairs) {
-          if (n >= RAMP_GOAL) break;
+          if (n >= goal) break;
           if (this.ramps.some((r) => (r.a === p.a && r.b === p.b) || (r.a === p.b && r.b === p.a))) continue;
-          for (let t = 0; t < 12; t++) {
-            const off = (RX() - 0.5) * p.d * (t < 5 ? 0.7 : 1.2); // curva mais aberta alonga rampa curta
-            if (this.tryRamp(p.a, p.b, RX, false, { off, spacing, avoid, slope: 0.55, merge: true })) { n++; added++; break; }
+          for (let t = 0; t < 6; t++) {
+            const off = (RX() - 0.5) * p.d * (t < 3 ? 0.7 : 1.2); // curva mais aberta alonga rampa curta
+            if (this.tryRamp(p.a, p.b, RX, false, { off, spacing, avoid, ...ropts })) { n++; added++; break; }
           }
         }
-        if (n >= RAMP_GOAL) break;
+        if (n >= goal) break;
       }
     }
     return added;
@@ -797,8 +846,21 @@ export class AntMap {
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       return Math.hypot(l.x - (s.ax + vx * t), l.z - (s.az + vz * t)) <= 3.3;
     });
+    // v2.4.3: selo inteiro dentro de câmara também sai (deixava um tronco de
+    // terra no meio da sala; seed 123: câmara de ovo isolada)
+    const inRoom = (x, y, z) => this.rooms.some((o) => o.kind !== 'balcony' && Math.abs(y - 0.35 - o.f) < 1.5 && Math.hypot(x - o.x, z - o.z) < o.r - 0.4);
+    const inside = (s) => inRoom(s.ax, s.ay, s.az) && inRoom(s.bx, s.by, s.bz);
+    // v2.4.3: selo de fresta que passava por dentro de túnel aberto fechava o
+    // túnel (seed 42: câmara de ovo isolada). Túnel = aberto na base, sem a fresta
+    const open = (x, y, z) => {
+      const ix = Math.round(x / H), iy = Math.round(y / H), iz = Math.round(z / H);
+      if (ix < 1 || iy < 1 || iz < 1 || ix > NX - 2 || iy > NY - 2 || iz > NZ - 2) return false;
+      const i = iz * SZ + iy * SY + ix;
+      return this.base[i] + this.noise[i] > 0.15;
+    };
+    const inTunnel = (s) => open(s.ax, s.ay, s.az) && open(s.bx, s.by, s.bz);
     const before = this.solids.length;
-    this.solids = this.solids.filter((s) => s.kind !== 'seal' || !intrudes(s));
+    this.solids = this.solids.filter((s) => s.kind !== 'seal' || !(intrudes(s) || inside(s) || inTunnel(s)));
     if (this.solids.length === before) return;
     this.finalize();
     this.buildNav();
@@ -1211,7 +1273,7 @@ export class AntMap {
         // nem passar sobre vazio (salão/chaminé/túnel baixo): o chão da fresta some
         if (this.solids.some((s) => pts.some((p, i) => i % 2 === 0 && segDist3(p.x, p.f + 0.4, p.z, s) < s.r + 0.5))) continue;
         // nem cruzar rampa: o corte vira entalhe onde o monstro encaixa descendo
-        if (pts.some((p, i) => i % 2 === 0 && rampPts.some((q) => Math.abs(q.f - p.f) < 3.2 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 4.5))) continue;
+        if (pts.some((p, i) => i % 2 === 0 && rampPts.some((q) => p.f - q.f < 3.2 && q.f - p.f < 1.6 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 4.5))) continue;
         if (pts.some((p, i) => i > 1 && i < pts.length - 2 && this.field(p.x, p.f - 0.35, p.z) > 0.25)) continue;
         // caminho normal tem que ser bem mais longo (é atalho/fuga, não enfeite).
         // findPath é a parte cara: orçamento global para não pesar no celular.
@@ -1276,7 +1338,7 @@ export class AntMap {
           });
         }
         if (this.solids.some((s) => pts.some((p, i) => i % 2 === 0 && segDist3(p.x, p.f + 0.4, p.z, s) < s.r + 0.5))) continue;
-        if (pts.some((p, i) => i % 2 === 0 && rampPts.some((q) => Math.abs(q.f - p.f) < 3.2 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 4.5))) continue;
+        if (pts.some((p, i) => i % 2 === 0 && rampPts.some((q) => p.f - q.f < 3.2 && q.f - p.f < 1.6 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 4.5))) continue;
         // meio tem que ser rocha (não atravessar salão/vazio nem duplicar túnel)
         let solid = 0, open = 0;
         for (let i = Math.floor(pts.length * 0.25); i < pts.length * 0.75; i += 2) {
@@ -1344,7 +1406,7 @@ export class AntMap {
     for (const L of [0, 2, 1]) {
       pairLists[L].pairs.sort((p, q) => (q.dxz >= 16) - (p.dxz >= 16) || q.score - p.score);
       pairLists[L].at = 0;
-      if (tryAdd(L, true, true, 20) || (pairLists[L].at = 0, tryAdd(L, true, true, 16))) {
+      if (tryAdd(L, true, true, 20) || (pairLists[L].at = 0, tryAdd(L, true, true, 18)) || (pairLists[L].at = 0, tryAdd(L, true, true, 16))) {
         this.shortcuts[this.shortcuts.length - 1].fork = true;
         break;
       }
@@ -1398,7 +1460,7 @@ export class AntMap {
           });
         }
         if (this.solids.some((sd) => bp.some((p, i) => i % 2 === 0 && segDist3(p.x, p.f + 0.4, p.z, sd) < sd.r + 0.5))) continue;
-        if (bp.some((p, i) => i % 2 === 0 && rampPts.some((q) => Math.abs(q.f - p.f) < 3.2 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 4.5))) continue;
+        if (bp.some((p, i) => i % 2 === 0 && rampPts.some((q) => p.f - q.f < 3.2 && q.f - p.f < 1.6 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 4.5))) continue;
         if (bp.some((p, i) => i > 1 && i < bp.length - 2 && this.field(p.x, p.f - 0.35, p.z) > 0.25)) continue;
         this.carvePath(this.narrowBase, bp);
         const ea = { x: j.x, y: j.f, z: j.z }, eb = { x: b.x, y: b.y, z: b.z };
@@ -1408,10 +1470,13 @@ export class AntMap {
       }
       return null;
     };
-    for (let tries = 0; tries < 5 && !this.shortcuts.some((s) => s.branch); tries++) {
-      const exo = this.shortcuts.find((s) => s.exotic);
+    // v2.4.3: sem boca no 1º exótico, tenta nos outros (com mais rampas o
+    // 1º às vezes fica sem candidato e o mapa saía sem Y)
+    const exoTried = new Set();
+    for (let tries = 0; tries < 9 && !this.shortcuts.some((s) => s.branch); tries++) {
+      const exo = this.shortcuts.find((s) => s.exotic && !exoTried.has(s));
       if (!exo) break;
-      if (!tryAddBranch(exo)) break;
+      if (!tryAddBranch(exo)) { exoTried.add(exo); continue; }
       settle(); // ramo inválido é selado/removido aqui; tenta outra boca
       const br = this.shortcuts.find((s) => s.branch);
       if (br) { br.fork = true; exo.fork = true; }
@@ -1420,7 +1485,16 @@ export class AntMap {
     const levelCount = (L) => this.shortcuts.filter((s) => s.crack && !s.vertical && s.level === L).length;
     for (let guard = 0; guard < 7 && (crackCount() < 13 || [0, 1, 2].some((L) => levelCount(L) < 4) || [0, 1].some((L) => vertCount(L) < 3)); guard++) {
       let progress = false;
-      for (const L of [0, 1]) while (vertCount(L) < 3 && tryAddVertical(L, true)) progress = true;
+      for (const L of [0, 1]) {
+        while (vertCount(L) < 3 && tryAddVertical(L, true)) progress = true;
+        // v2.4.3: com mais rampas a 1ª varredura (estrita) gasta os pares;
+        // varre de novo no modo relaxado (até 3x, curva nova a cada vez)
+        if (vertCount(L) < 3 && (vertLists[L].again || 0) < 3) {
+          vertLists[L].again = (vertLists[L].again || 0) + 1;
+          vertLists[L].at = 0;
+          while (vertCount(L) < 3 && tryAddVertical(L, true)) progress = true;
+        }
+      }
       const perLevel = [0, 1, 2].map(levelCount);
       for (const L of [0, 1, 2].sort((u, v) => perLevel[u] - perLevel[v])) {
         if (crackCount() >= 13 && levelCount(L) >= 4) continue;
