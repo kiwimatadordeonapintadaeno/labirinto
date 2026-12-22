@@ -46,9 +46,8 @@ export class AntMap {
     for (let k = 0; ; k++) {
       try {
         this.generate(seed + k * 7919);
-        // v2.4.3: com mais rampas o mapa às vezes perde uma garantia das
-        // frestas; aí tenta a próxima semente (até 3; depois aceita como está)
         this.setupBiomes();
+        this._navF = this._navCols = null; // cache da geração (v2.4.8)
         return;
       } catch (err) {
         if (k >= 9) throw err;
@@ -496,35 +495,12 @@ export class AntMap {
     }
   }
 
-  // rampa entre andares: só aceita se passar por terra firme (sem furar outros túneis)
-  // garantias do mapa: verticais, frestas, bifurcação Y, ovos alcançáveis,
-  // selos fechados (as mesmas que os testes v170/v239/v2318/v2320 cobram)
+  // aberto na base (túnel/câmara), sem contar fresta nem selo
   openBase(x, y, z) {
     const ix = Math.round(x / H), iy = Math.round(y / H), iz = Math.round(z / H);
     if (ix < 1 || iy < 1 || iz < 1 || ix > NX - 2 || iy > NY - 2 || iz > NZ - 2) return false;
     const i = iz * SZ + iy * SY + ix;
     return this.base[i] + this.noise[i] > 0.15;
-  }
-
-  quotasOk() {
-    const sc = this.shortcuts || [];
-    for (let L = 0; L < 2; L++) if (sc.filter((s) => s.vertical && s.level === L).length < 2) return false;
-    if (sc.filter((s) => s.crack && !s.vertical).length < 13) return false;
-    if (!sc.some((s) => s.branch)) return false;
-    if (sc.some((s) => !this.validateShortcut(s))) return false;
-    if (!sc.some((s) => Math.hypot(s.a.x - s.b.x, s.a.z - s.b.z) >= 18)) return false;
-    const dead = this.deadEndReport();
-    if (dead.rooms.length + dead.ant.length + dead.monster.length) return false;
-    const from = { x: this.spawnRoom.x, y: this.spawnRoom.f, z: this.spawnRoom.z };
-    for (const o of this.eggRooms) { const p = this.findPath(from, { x: o.x, y: o.f, z: o.z }, true); if (!p || !p.length) return false; }
-    for (const pts of this.sealedShortcuts || [])
-      for (const q of pts) {
-        if ((this.loops || []).some((l) => Math.abs(l.y - q.f) <= 2.5 && Math.hypot(l.x - q.x, l.z - q.z) <= 3.7)) continue;
-        if (this.rooms.some((o) => o.kind !== 'balcony' && Math.abs(q.f - o.f) < 1.5 && Math.hypot(q.x - o.x, q.z - o.z) < o.r + 0.4)) continue;
-        if (this.openBase(q.x, q.f + 0.35, q.z)) continue; // selo removido em tunel aberto nao e alcova
-        if (this.field(q.x, q.f + 0.45, q.z)  >= 0.15) return false;
-      }
-    return true;
   }
 
   // v2.4.2: câmaras e entroncamentos mais largos (mais espaço aberto pro
@@ -638,6 +614,8 @@ export class AntMap {
       const t = clamp((acc - s0) / run, 0, 1);
       pts[s].f = a.f + (b.f - a.f) * t;
     }
+    // v2.4.8: rejeições baratas primeiro (só reordena; o resultado é o mesmo)
+    if (!force && this.ramps.some((r) => d2(r.mid, pts[pts.length >> 1]) < (opts.spacing ?? 7))) return false;
     {
       // terra firme no meio (não furar outro túnel), tolerando encostar de
       // leve: a regra antiga rejeitava quase toda rampa e sobrava 1 por par.
@@ -661,7 +639,6 @@ export class AntMap {
             return false;
           }
       }
-      if (!force && this.ramps.some((r) => d2(r.mid, pts[pts.length >> 1]) < (opts.spacing ?? 7))) return false;
       if (opts.avoid && pts.some(opts.avoid)) return false;
       // merge: não cruzar o meio de outra rampa (o piso inclinado de uma corta o da outra)
       if (opts.merge && this.ramps.some((r) => r.pts.some((q, i) => i > r.pts.length * 0.15 && i < r.pts.length * 0.85
@@ -1215,8 +1192,11 @@ export class AntMap {
     // pares candidatos por andar, embaralhados com viés p/ perto de objetivo.
     // Pré-computar é bem mais barato que sortear pares ao acaso (a maioria
     // cai longe demais) e cada par é tentado uma vez só.
+    // v2.4.8: ~150 mil pares por andar; em arrays (sem um objeto por par) e
+    // o objeto só nasce quando o par é lido. Mesma ordem e mesmos sorteios.
     const pairLists = byLevel.map((pool) => {
-      const pairs = [];
+      const cap = 1 << 16;
+      let PA = new Int32Array(cap), PB = new Int32Array(cap), PD = new Float64Array(cap), PS = new Float64Array(cap), n = 0;
       for (let i = 0; i < pool.length; i++)
         for (let j = i + 1; j < pool.length; j++) {
           const a = pool[i], b = pool[j];
@@ -1225,10 +1205,21 @@ export class AntMap {
           if (ddx > 24 || ddx < -24 || ddz > 24 || ddz < -24) continue; // exotico: cruza metade do mapa
           const dxz = Math.sqrt(ddx * ddx + ddz * ddz);
           if (dxz < 4.5 || dxz > 24) continue;
-          pairs.push({ a, b, dxz, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }, score: R() + (a._anchor || b._anchor ? 0.4 : 0) - (dxz > 14 ? 0.2 : 0) });
+          if (n === PA.length) {
+            const grow = (A, T) => { const B = new T(A.length * 2); B.set(A); return B; };
+            PA = grow(PA, Int32Array); PB = grow(PB, Int32Array); PD = grow(PD, Float64Array); PS = grow(PS, Float64Array);
+          }
+          PA[n] = i; PB[n] = j; PD[n] = dxz;
+          PS[n] = R() + (a._anchor || b._anchor ? 0.4 : 0) - (dxz > 14 ? 0.2 : 0);
+          n++;
         }
-      pairs.sort((p, q) => q.score - p.score);
-      return { pairs, at: 0 };
+      const order = Array.from({ length: n }, (_, k) => k).sort((p, q) => PS[q] - PS[p] || p - q);
+      return {
+        n, at: 0, order,
+        get(k) { const t = order[k], a = pool[PA[t]], b = pool[PB[t]]; return { a, b, dxz: PD[t], mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 } }; },
+        // reordena estável: chave nova, depois a ordem atual
+        resort(key) { const pos = new Int32Array(n); order.forEach((t, k) => { pos[t] = k; }); order.sort((p, q) => key(PD[q], PS[q]) - key(PD[p], PS[p]) || pos[p] - pos[q]); },
+      };
     });
 
     // boca de fresta longe de rampa: o funil perto da saída vira bolso onde
@@ -1237,8 +1228,8 @@ export class AntMap {
     const nearRamp = (p) => rampPts.some((q) => Math.abs(q.f - p.y) < 2 && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 2.8);
     const tryAdd = (L, crack, relax = false, minLen = 0) => {
       const list = pairLists[L];
-      for (let scanned = 0; list.at < list.pairs.length && scanned < 1400; scanned++) {
-        const { a, b, dxz, mid } = list.pairs[list.at++];
+      for (let scanned = 0; list.at < list.n && scanned < 1400; scanned++) {
+        const { a, b, dxz, mid } = list.get(list.at++);
         if (dxz < minLen) continue;
         stats.attempts++;
         if (this.shortcuts.some((s) => Math.hypot(s.x - mid.x, s.y - mid.y, s.z - mid.z) < (relax ? 4.5 : 5.8))) continue;
@@ -1404,7 +1395,7 @@ export class AntMap {
       }
     // exótico garantido + bifurcação
     for (const L of [0, 2, 1]) {
-      pairLists[L].pairs.sort((p, q) => (q.dxz >= 16) - (p.dxz >= 16) || q.score - p.score);
+      pairLists[L].resort((dxz) => (dxz >= 16 ? 1 : 0)); // longos (>=16) na frente, resto na ordem atual
       pairLists[L].at = 0;
       if (tryAdd(L, true, true, 20) || (pairLists[L].at = 0, tryAdd(L, true, true, 18)) || (pairLists[L].at = 0, tryAdd(L, true, true, 16))) {
         this.shortcuts[this.shortcuts.length - 1].fork = true;
@@ -1785,12 +1776,44 @@ export class AntMap {
   }
 
   // ================= navegação =================
+  // v2.4.8: a geração chama buildNav dezenas de vezes e cada chamada só muda
+  // um pedaço do campo. Coluna de nós só depende das células da própria
+  // coluna; elo só das células entre as duas colunas. O que não mudou desde a
+  // última chamada é reaproveitado (resultado idêntico ao refeito do zero).
   buildNav() {
+    const F = this.F, prev = this._navF, cache = this._navCols;
+    let nodeDirty = null, edgeDirty = null;
+    if (prev && cache && !globalThis.__NAVFULL) {
+      nodeDirty = new Uint8Array(SIZE * SIZE); edgeDirty = new Uint8Array(SIZE * SIZE);
+      const chg = new Uint8Array(NX * NZ);
+      for (let iz = 0; iz < NZ; iz++)
+        for (let iy = 0; iy < NY; iy++) {
+          const b = iz * SZ + iy * SY;
+          for (let ix = 0; ix < NX; ix++) if (F[b + ix] !== prev[b + ix]) chg[iz * NX + ix] = 1;
+        }
+      for (let iz = 0; iz < NZ; iz++)
+        for (let ix = 0; ix < NX; ix++) {
+          if (!chg[iz * NX + ix]) continue;
+          if (ix & 1 && iz & 1) { const cx = (ix - 1) >> 1, cz = (iz - 1) >> 1; if (cx < SIZE && cz < SIZE) nodeDirty[cz * SIZE + cx] = 1; }
+          const x0 = Math.max(0, Math.ceil((ix - 4) / 2)), x1 = Math.min(SIZE - 1, Math.floor((ix + 1) / 2));
+          const z0 = Math.max(0, Math.ceil((iz - 4) / 2)), z1 = Math.min(SIZE - 1, Math.floor((iz + 1) / 2));
+          for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) edgeDirty[cz * SIZE + cx] = 1;
+        }
+    }
     const nodes = (this.nodes = []);
     const cols = (this.cols = new Array(SIZE * SIZE));
     for (let cz = 0; cz < SIZE; cz++)
       for (let cx = 0; cx < SIZE; cx++) {
         const x = cx + 0.5, z = cz + 0.5, list = [];
+        if (nodeDirty && !nodeDirty[cz * SIZE + cx]) {
+          for (const c of cache[cz * SIZE + cx]) {
+            const node = { i: nodes.length, x, y: c.y, z, cx, cz, ant: true, sz: c.sz, mon: c.sz >= (this.monCls || 2), narrow: false, nb: [] };
+            nodes.push(node);
+            list.push(node);
+          }
+          cols[cz * SIZE + cx] = list;
+          continue;
+        }
         let s = TOP - 0.3, prev = this.field(x, s, z) >= 0;
         for (; s > 0.4; s -= 0.25) {
           const n = s - 0.25, cur = this.field(x, n, z) >= 0;
@@ -1811,7 +1834,12 @@ export class AntMap {
         }
         cols[cz * SIZE + cx] = list;
       }
-    for (const n of nodes)
+    for (const n of nodes) {
+      const ci = n.cz * SIZE + n.cx;
+      if (edgeDirty && !edgeDirty[ci]) {
+        for (const [c, k] of cache[ci][cols[ci].indexOf(n)].nbs) n.nb.push(cols[c][k].i);
+        continue;
+      }
       for (let dz = -1; dz <= 1; dz++)
         for (let dx = -1; dx <= 1; dx++) {
           if (!dx && !dz) continue;
@@ -1825,6 +1853,11 @@ export class AntMap {
           if (!this.stepOk(n, best)) continue;
           n.nb.push(best.i);
         }
+    }
+    // guarda antes de alguém mexer nos nós (cadeias de fresta, poda)
+    const at = (m) => cols[m.cz * SIZE + m.cx].indexOf(m);
+    this._navCols = cols.map((list) => list.map((n) => ({ y: n.y, sz: n.sz, nbs: n.nb.map((j) => { const m = nodes[j]; return [m.cz * SIZE + m.cx, at(m)]; }) })));
+    this._navF = this._navF && this._navF.length === F.length ? (this._navF.set(F), this._navF) : F.slice();
   }
 
   stepOk(a, b, slack = 0.9) {
